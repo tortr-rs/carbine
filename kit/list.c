@@ -2,13 +2,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "impl.h"
-
-#define HEAD 26
+#include "look.h"
 
 struct list {
 	struct kw w;
@@ -29,10 +29,12 @@ struct list {
 
 static const struct kcol onecol[] = { { "", 0, 0 }, { 0 } };
 
+static int get(struct list *, int, int, struct kcell *);
+
 static int
 rowh(struct list *l)
 {
-	return l->view == KSIDEBAR ? 28 : l->view == KGRID ? l->icon + 48 : 24;
+	return l->view == KSIDEBAR ? look.siderow : l->view == KGRID ? l->icon + look.gridtext : look.row;
 }
 
 static int
@@ -42,19 +44,33 @@ across(struct list *l)
 }
 
 static int
+titles(struct list *l)
+{
+	return l->view == KLIST && l->o->cols && l->o->cols[0].title && l->o->cols[0].title[0];
+}
+
+static int
 head(struct list *l)
 {
-	return l->view == KLIST && l->o->cols && l->o->cols[0].title && l->o->cols[0].title[0] ? HEAD :
-	    l->view == KSIDEBAR ? 6 : l->view == KGRID ? 10 : 4;
+	return titles(l) ? look.head : l->view == KGRID ? 10 : 0;
 }
 
 static struct box
 rowbox(struct list *l, int i)
 {
-	int a = across(l), w = l->view == KGRID ? (l->w.w - 16) / a : l->w.w;
-	int x = l->view == KGRID ? 8 + i % a * w : 0, y = head(l) + i / a * rowh(l);
+	int j, a = across(l), w = l->view == KGRID ? (l->w.w - 16) / a : l->w.w, h = rowh(l);
+	int x = l->view == KGRID ? 8 + i % a * w : 0, y = head(l) + i / a * h;
+	struct kcell c;
 
-	return (struct box){ x, y, x + w, y + rowh(l) };
+	if (l->view == KSIDEBAR)
+		for (j = 0; j <= i && j < l->n; j++)
+			if (!get(l, j, 0, &c)) {	/* headings are higher */
+				if (j < i)
+					y += look.sidehead - h;
+				else
+					h = look.sidehead;
+			}
+	return (struct box){ x, y, x + w, y + h };
 }
 
 static int
@@ -64,8 +80,13 @@ rowat(struct list *l, double x, double y)
 	struct box b;
 
 	k_visible(&l->w, &vx, &vy, &vw, &vh);
-	if (y < head(l) || (head(l) == HEAD && y < vy + HEAD))
+	if (y < head(l) || (titles(l) && y < vy + look.head))
 		return -1;
+	if (l->view == KSIDEBAR) {
+		for (i = 0; i < l->n && y >= rowbox(l, i).y1; i++)
+			;
+		return i < l->n ? i : -1;
+	}
 	i = (int)(y - head(l)) / rowh(l) * a;
 	if (l->view == KGRID) {
 		b = rowbox(l, 0);
@@ -111,35 +132,38 @@ draw_image(cairo_t *cr, struct kcell *c, int x, int y, int size)
 	cairo_restore(cr);
 }
 
+static int
+lit(struct list *l, int i)
+{
+	return (l->w.win->active ? LACTIVE : 0) | (l->w.focus ? LFOCUS : 0) | (i < l->n && l->sel[i] ? LON : 0) |
+	    (l->drop == i ? LDROP : 0) | (i % 2 ? LODD : 0);
+}
+
 static void
 draw_grid(struct list *l, cairo_t *cr, int i, struct box b)
 {
 	struct kcell c;
 	PangoLayout *p;
 	PangoRectangle r;
-	int w = b.x1 - b.x0, mid = (b.x0 + b.x1) / 2, on = l->sel[i];
+	int w = b.x1 - b.x0, mid = (b.x0 + b.x1) / 2, st = lit(l, i);
 
 	get(l, i, 0, &c);
-	if (on || l->drop == i) {
-		cairo_set_source_rgba(cr, 0, 0, 0.05, l->drop == i ? 0.16 : 0.08);
-		k_rrect(cr, mid - l->icon / 2 - 5, b.y0, l->icon + 10, l->icon + 8, 7);
-		cairo_fill(cr);
-	}
+	if (st & (LON | LDROP))
+		look_picked(cr, mid - l->icon / 2 - 5, b.y0, l->icon + 10, l->icon + 8, st);
 	draw_image(cr, &c, mid - l->icon / 2, b.y0 + 4, l->icon);
 	if (l->edit && l->editrow == i)
 		return;
-	p = k_layout(KCENTER | KWRAP);
+	p = k_layout(KCENTER | KWRAP | look.gridstyle);
 	pango_layout_set_width(p, (w - 14) * PANGO_SCALE);
 	pango_layout_set_height(p, -2);
 	pango_layout_set_ellipsize(p, PANGO_ELLIPSIZE_MIDDLE);
 	pango_layout_set_text(p, c.text, -1);
 	pango_layout_get_pixel_extents(p, NULL, &r);
-	if (on) {
-		k_color(cr, l->w.focus ? KC_SEL : KC_SELOFF);
-		k_rrect(cr, b.x0 + 7 + r.x - 6, b.y0 + l->icon + 11, r.width + 12, r.height + 1, 5);
-		cairo_fill(cr);
-	}
-	k_color(cr, on && l->w.focus ? KC_SELTEXT : c.dim ? KC_DIM : KC_TEXT);
+	if (st & LON)
+		look_name(cr, b.x0 + 7 + r.x - 6, b.y0 + l->icon + 11, r.width + 12, r.height + 1, st);
+	look_nameink(cr, st);
+	if (c.dim && !(st & LON))
+		k_color(cr, KC_DIM);
 	cairo_move_to(cr, b.x0 + 7, b.y0 + l->icon + 11);
 	pango_cairo_show_layout(cr, p);
 	g_object_unref(p);
@@ -148,7 +172,7 @@ draw_grid(struct list *l, cairo_t *cr, int i, struct box b)
 static int
 colw(struct list *l, const struct kcol *cols, int j)
 {
-	int i, left = l->w.w - 20, nfree = 0;
+	int i, left = l->w.w, nfree = 0;
 
 	for (i = 0; cols[i].title; i++) {
 		left -= cols[i].width;
@@ -162,42 +186,27 @@ draw_row(struct list *l, cairo_t *cr, int i, struct box b)
 {
 	const struct kcol *cols = l->view == KLIST && l->o->cols ? l->o->cols : onecol;
 	struct kcell c;
-	int j, x = 10, w, tx, on = l->sel[i], h = b.y1 - b.y0, side = l->view == KSIDEBAR;
+	int j, x = 0, w, tx, st = lit(l, i), h = b.y1 - b.y0, side = l->view == KSIDEBAR;
 
-	if (!side && i % 2 && head(l) == HEAD) {
-		cairo_set_source_rgb(cr, 0.965, 0.967, 0.974);
-		k_rrect(cr, 6, b.y0, l->w.w - 12, h, 5);
-		cairo_fill(cr);
-	}
-	if (on || l->drop == i) {
-		if (side || l->drop == i)
-			cairo_set_source_rgba(cr, 0, 0, 0.05, l->drop == i ? 0.18 : 0.10);
-		else
-			k_color(cr, l->w.focus ? KC_SEL : KC_SELOFF);
-		k_rrect(cr, side ? 8 : 6, b.y0, l->w.w - (side ? 16 : 12), h, side ? 6 : 5);
-		cairo_fill(cr);
-	}
+	look_row(cr, l->view, b.y0, l->w.w, h, st);
 	for (j = 0; cols[j].title; j++, x += w) {
 		w = colw(l, cols, j);
 		get(l, i, j, &c);
 		if (c.head) {
-			k_text(cr, c.text, 16, b.y0 + 10, l->w.w - 30, KSMALL | KBOLD | KDIM);
+			look_section(cr, c.text, b.y0, l->w.w, h);
 			return;
 		}
-		tx = x + (side ? 7 : 4);
+		tx = x + (side ? look.sidein : j ? 5 : 8);
 		if (c.icon || c.image) {
-			if (side) {
-				k_color(cr, KC_ACCENT);
-				k_symbol(cr, c.icon, tx, b.y0 + (h - 16) / 2, 16);
-			} else
+			if (c.image || k_iconimg(c.icon, 16, 1))
 				draw_image(cr, &c, tx, b.y0 + (h - 16) / 2, 16);
-			tx += 23;
+			else
+				look_symbol(cr, c.icon, tx, b.y0 + (h - 16) / 2, st);
+			tx += side ? 20 : 21;
 		}
 		if (l->edit && l->editrow == i && j == 0)
 			continue;
-		k_color(cr, on && l->w.focus && !side ? KC_SELTEXT :
-		    c.dim || cols[j].style & KDIM ? KC_DIM : KC_TEXT);
-		k_text(cr, c.text, tx, b.y0 + (h - 17) / 2, x + w - tx - 8, cols[j].style & ~KDIM);
+		look_rowtext(cr, c.text, l->view, tx, b.y0, x + w - tx - 6, h, cols[j].style | (c.dim ? KDIM : 0), st);
 	}
 }
 
@@ -205,27 +214,12 @@ static void
 draw_head(struct list *l, cairo_t *cr, int y)
 {
 	const struct kcol *cols = l->o->cols;
-	int j, x = 10, w, tw;
+	int j, x = 0, w;
 
-	cairo_set_source_rgba(cr, 1, 1, 1, 0.96);
-	cairo_rectangle(cr, 0, y, l->w.w, HEAD);
-	cairo_fill(cr);
-	k_color(cr, KC_LINE);
-	cairo_rectangle(cr, 0, y + HEAD - 1, l->w.w, 1);
-	cairo_fill(cr);
+	look_head(cr, y, l->w.w);
 	for (j = 0; cols[j].title; j++, x += w) {
 		w = colw(l, cols, j);
-		if (j) {
-			k_color(cr, KC_LINE);
-			cairo_rectangle(cr, x - 4, y + 6, 1, HEAD - 13);
-			cairo_fill(cr);
-		}
-		k_color(cr, l->sortcol == j ? KC_TEXT : KC_DIM);
-		tw = k_text(cr, cols[j].title, x + 4, y + 6, w - 22,
-		    KSMALL | (l->sortcol == j ? KBOLD : KMEDIUM) | (cols[j].style & KRIGHT));
-		if (l->sortcol == j)
-			k_symbol(cr, l->down ? "down" : "up",
-			    cols[j].style & KRIGHT ? x + w - 16 : x + 8 + MIN(tw, w - 22), y + 8, 10);
+		look_headcell(cr, cols[j].title, x, y, w, cols[j].style, l->sortcol != j ? 0 : l->down ? -1 : 1);
 	}
 }
 
@@ -235,37 +229,26 @@ list_draw(struct kw *w, cairo_t *cr)
 	struct list *l = (struct list *)w;
 	double x0, y0, x1, y1;
 	int i, a = across(l), vx, vy, vw, vh;
+	struct box b;
 
-	k_color(cr, l->view == KSIDEBAR ? KC_SIDE : KC_BASE);
-	cairo_paint(cr);
+	look_list(cr, l->view);
 	cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
-	i = MAX((int)(y0 - head(l)) / rowh(l), 0) * a;
-	for (; i < l->n && rowbox(l, i).y0 < y1; i++)
+	i = l->view == KSIDEBAR ? 0 : MAX((int)(y0 - head(l)) / rowh(l), 0) * a;
+	for (; i < l->n && (b = rowbox(l, i)).y0 < y1; i++)
 		if (l->view == KGRID)
-			draw_grid(l, cr, i, rowbox(l, i));
+			draw_grid(l, cr, i, b);
 		else
-			draw_row(l, cr, i, rowbox(l, i));
+			draw_row(l, cr, i, b);
+	/* the stripes go on below the last row */
+	for (; l->view == KLIST && (b = rowbox(l, i)).y0 < y1; i++)
+		look_row(cr, KLIST, b.y0, w->w, b.y1 - b.y0, i % 2 ? LODD : 0);
 	k_visible(w, &vx, &vy, &vw, &vh);
-	if (head(l) == HEAD)
+	if (titles(l))
 		draw_head(l, cr, vy);
-	if (l->band) {
-		x0 = MIN(l->px, l->bx);
-		y0 = MIN(l->py, l->by);
-		x1 = MAX(l->px, l->bx);
-		y1 = MAX(l->py, l->by);
-		cairo_rectangle(cr, x0 + 0.5, y0 + 0.5, x1 - x0, y1 - y0);
-		cairo_set_source_rgba(cr, 0.23, 0.36, 1, 0.12);
-		cairo_fill_preserve(cr);
-		cairo_set_source_rgba(cr, 0.23, 0.36, 1, 0.5);
-		cairo_set_line_width(cr, 1);
-		cairo_stroke(cr);
-	}
-	if (l->drop == -1) {
-		cairo_set_source_rgba(cr, 0.23, 0.36, 1, 0.7);
-		cairo_set_line_width(cr, 3);
-		cairo_rectangle(cr, vx + 1.5, vy + 1.5, vw - 3, vh - 3);
-		cairo_stroke(cr);
-	}
+	if (l->band)
+		look_band(cr, MIN(l->px, l->bx), MIN(l->py, l->by), fabs(l->px - l->bx), fabs(l->py - l->by));
+	if (l->drop == -1)
+		look_drop(cr, vx, vy, vw, vh);
 }
 
 /* selection */
@@ -371,8 +354,8 @@ edit_place(struct list *l)
 	if (l->view == KGRID)
 		place(l->edit, l->w.x + b.x0 + 4, l->w.y + b.y0 + l->icon + 9, b.x1 - b.x0 - 8, 22);
 	else
-		place(l->edit, l->w.x + 34, l->w.y + b.y0 + 1,
-		    MIN(colw(l, l->o->cols ? l->o->cols : onecol, 0) - 36, 320), rowh(l) - 2);
+		place(l->edit, l->w.x + 25, l->w.y + b.y0,
+		    MIN(colw(l, l->o->cols ? l->o->cols : onecol, 0) - 28, 320), rowh(l));
 }
 
 static void
@@ -474,8 +457,8 @@ press(struct list *l, struct kev *e)
 	unlater(l);
 	k_visible(&l->w, &vx, &vy, &vw, &vh);
 	l->press = -2;
-	if (head(l) == HEAD && e->y < vy + HEAD) {
-		for (j = 0, x = 10; l->o->sort && l->o->cols[j].title; j++) {
+	if (titles(l) && e->y < vy + look.head) {
+		for (j = 0, x = 0; l->o->sort && l->o->cols[j].title; j++) {
 			x += colw(l, l->o->cols, j);
 			if (e->x < x) {
 				l->o->sort(&l->w, j);
@@ -694,7 +677,7 @@ list_layout(struct kw *w)
 	struct list *l = (struct list *)w;
 	int a = across(l);
 
-	w->minh = head(l) + (l->n + a - 1) / a * rowh(l) + 6;
+	w->minh = l->view == KSIDEBAR && l->n ? rowbox(l, l->n - 1).y1 : head(l) + (l->n + a - 1) / a * rowh(l);
 	if (l->edit)
 		edit_place(l);
 }

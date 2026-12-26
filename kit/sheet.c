@@ -5,50 +5,48 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "impl.h"
+#include "look.h"
 
 /* a sheet covers the window, so what is under it gets nothing */
 
 #define SLIDE 200		/* ms */
+#define ALERTW	420
+#define ALERTX	106		/* its text */
 
 struct sheet { struct kw w; int cw, ch; uint32_t t0; double t; struct kw *was; };
 
+/* in a window it hangs from the title bar; alone on the screen it is a panel */
+/*
+ * In a window it hangs from under the toolbar, and slides out of there: the
+ * kid, below the toolbar, cuts it off.  Alone on the screen it is a panel.
+ */
 static void
 sheet_layout(struct kw *w)
 {
 	struct sheet *s = (struct sheet *)w;
-	int cw = MIN(s->cw, w->w - 24), ch = MIN(s->ch, w->h - 16), y;
+	int top = w->win->s->top != NULL, bar = top ? win_toolbar(w->win) : 0;
+	int cw = MIN(s->cw, w->w - 24), ch = MIN(s->ch, w->h - bar - 16), y;
 
-	y = w->win->s->top ? MIN(20, (w->h - ch) / 2) : (w->h - ch) * 2 / 5;
-	place(w->kids, w->x + (w->w - cw) / 2, w->y + y, cw, ch);
+	place(w->kids, w->x, w->y + bar, w->w, w->h - bar);
+	y = top ? -lround((1 - s->t) * ch) : (w->h - ch) * 2 / 5;
+	place(w->kids->kids, w->x + (w->w - cw) / 2, w->y + bar + y, cw, ch);
 }
 
 static void
 sheet_draw(struct kw *w, cairo_t *cr)
 {
-	struct sheet *s = (struct sheet *)w;
 	struct kw *b = w->kids;
 
-	cairo_set_source_rgba(cr, 0.05, 0.06, 0.1, (w->win->s->top ? 0.14 : 0.28) * s->t);
-	cairo_paint(cr);
-	if (s->t < 1)
-		cairo_push_group(cr);
-	k_shadow(cr, b->x, b->y, b->w, b->h, 12, 40, 0.38);
-	k_color(cr, KC_BG);
-	k_rrect(cr, b->x, b->y, b->w, b->h, 12);
-	cairo_fill(cr);
-	cairo_set_source_rgba(cr, 0, 0, 0.05, 0.14);
-	cairo_set_line_width(cr, 1);
-	k_rrect(cr, b->x + 0.5, b->y + 0.5, b->w - 1, b->h - 1, 11.5);
-	cairo_stroke(cr);
-	if (s->t < 1) {
-		cairo_pop_group_to_source(cr);
-		cairo_paint_with_alpha(cr, s->t);
-	}
+	if (w->win->s->top)
+		look_sheet(cr, b->x - w->x, b->y - w->y, b->w, b->h);
+	else
+		look_panel(cr, NULL, b->x, b->y - look.paneltitle, b->w, b->h + look.paneltitle, 0);
 }
 
 static int
@@ -61,7 +59,7 @@ sheet_event(struct kw *w, struct kev *e)
 			s->t0 = e->time;
 		s->t = MIN((e->time - s->t0) / (double)SLIDE, 1);
 		s->t = 1 - (1 - s->t) * (1 - s->t);
-		w->kids->hidden = s->t < 0.6;
+		sheet_layout(w);
 		k_dirty(w);
 		if (s->t < 1)
 			k_animate(w);
@@ -114,9 +112,9 @@ k_sheet(struct kwin *win, struct kw *body, int cw, int ch)
 	s->cw = cw;
 	s->ch = ch;
 	s->was = win->focus;
-	s->w.draw = sheet_draw;
+	k_add(&s->w, k_new(sizeof(struct kw)), 0)->draw = sheet_draw;
 	s->w.event = sheet_event;
-	k_add(&s->w, body, 0);
+	k_add(s->w.kids, body, 0);
 	s->w.layout = sheet_layout;
 	k_add(win->root, &s->w, 0);
 	if ((f = firstfocus(body)))
@@ -138,11 +136,11 @@ alert_draw(struct kw *w, cairo_t *cr)
 	struct alert *a = (struct alert *)w;
 	int h;
 
-	k_icon(cr, "alert", 20, 20, 52);
+	k_icon(cr, app_icon(), 24, 18, 64);
 	k_color(cr, KC_TEXT);
-	k_textsize(a->title, KBOLD | KWRAP, w->w - 112, NULL, &h);
-	k_text(cr, a->title, 90, 20, w->w - 112, KBOLD | KWRAP);
-	k_text(cr, a->text, 90, 26 + h, w->w - 112, KSMALL | KWRAP);
+	k_textsize(a->title, KBOLD | KWRAP, w->w - ALERTX - 24, NULL, &h);
+	k_text(cr, a->title, ALERTX, 18, w->w - ALERTX - 24, KBOLD | KWRAP);
+	k_text(cr, a->text, ALERTX, 26 + h, w->w - ALERTX - 24, KSMALL | KWRAP);
 }
 
 static void
@@ -172,7 +170,7 @@ alert_done(struct kw *b)
 static void
 alert_layout(struct kw *w)
 {
-	place(w->kids, w->x + 16, w->y + w->h - 43, w->w - 32, 28);
+	place(w->kids, w->x + 20, w->y + w->h - look.buttonh - 16, w->w - 40, look.buttonh);
 }
 
 void
@@ -180,7 +178,7 @@ k_alert(struct kwin *win, const char *title, const char *text, const char *const
     void (*done)(int, void *), void *u)
 {
 	struct alert *a = k_new(sizeof *a);
-	struct kw *row = k_row(10, 0), *b;
+	struct kw *row = k_row(12, 0), *b;
 	int i, n, th, h;
 
 	a->title = xstrdup(title);
@@ -203,14 +201,14 @@ k_alert(struct kwin *win, const char *title, const char *text, const char *const
 	}
 	k_add(&a->w, row, 0);
 	a->w.layout = alert_layout;
-	k_textsize(title, KBOLD | KWRAP, 430 - 112, NULL, &th);
-	k_textsize(text, KSMALL | KWRAP, 430 - 112, NULL, &h);
-	h = MAX(26 + th + h, 72) + 62;
+	k_textsize(title, KBOLD | KWRAP, ALERTW - ALERTX - 24, NULL, &th);
+	k_textsize(text, KSMALL | KWRAP, ALERTW - ALERTX - 24, NULL, &h);
+	h = MAX(26 + th + h, 82) + 18 + look.buttonh + 16;
 	if (win) {
-		k_sheet(win, &a->w, 430, h);
+		k_sheet(win, &a->w, ALERTW, h);
 		return;
 	}
-	win = k_window(title, 430, h);
+	win = k_window("", ALERTW, h);
 	win->close = win_cancel;
 	k_content(win, &a->w);
 }
@@ -278,7 +276,7 @@ ask_read(struct ask *a, const char *dir)
 	struct dirent *e;
 	struct stat st;
 	DIR *d;
-	int n, home;
+
 
 	if ((d = opendir(dir)) == NULL)
 		return;
@@ -296,10 +294,8 @@ ask_read(struct ask *a, const char *dir)
 	}
 	closedir(d);
 	qsort(a->v, a->n, sizeof *a->v, entcmp);
-	n = getenv("HOME") ? strlen(getenv("HOME")) : 0;
-	home = n && strncmp(a->dir, getenv("HOME"), n) == 0 && (a->dir[n] == '/' || a->dir[n] == 0);
-	snprintf(p, sizeof p, "%s%s", home ? "~" : "", a->dir + (home ? n : 0));
-	k_label_set(a->where, p);
+
+	k_label_set(a->where, a->dir);
 	k_list_rows(a->list, a->n);
 	ask_state(a);
 }
@@ -407,6 +403,9 @@ static void ask_home(struct kw *w) { ask_read(w->u, getenv("HOME") ? getenv("HOM
 static const struct klist asklist = { .cell = ask_cell, .select = ask_select, .open = ask_open };
 
 static void
+frame_draw(struct kw *w, cairo_t *cr) { look_frame(cr, w->w, w->h); }
+
+static void
 ask_build(struct ask *a)
 {
 	struct kw *col = k_col(10, 16), *row, *b;
@@ -428,8 +427,11 @@ ask_build(struct ask *a)
 	k_add(row, a->where, 1);
 	k_add(col, row, 0);
 	a->list = k_list(&asklist, KLIST, a);
-	k_add(col, k_scroll(a->list), 1);
-	row = k_row(10, 0);
+	row = k_col(0, 1);
+	row->draw = frame_draw;
+	k_add(row, k_scroll(a->list), 1);
+	k_add(col, row, 1);
+	row = k_row(12, 0);
 	k_add(row, k_space(0), 1);
 	b = k_button("Cancel", ask_cancel, a);
 	k_button_key(b, 2);

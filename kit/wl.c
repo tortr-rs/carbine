@@ -295,6 +295,9 @@ surf_paint(struct ksurf *s)
 	s->frame = wl_surface_frame(s->wl);
 	wl_callback_add_listener(s->frame, &frame_listener, s);
 	wl_surface_commit(s->wl);
+	/* the title bar is drawn as one piece with the toolbar; only a window with contents can say so */
+	if (s->top && desk && desk_app_v1_get_version(desk) >= 2 && (i = win_toolbar(s->win)) != s->toolbar)
+		desk_app_v1_toolbar(desk, s->wl, s->toolbar = i);
 }
 
 void
@@ -1087,7 +1090,7 @@ reg_global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uin
 		{ &zwlr_layer_shell_v1_interface, (void **)&layershell, 4 },
 		{ &zxdg_decoration_manager_v1_interface, (void **)&decoman, 1 },
 		{ &wp_cursor_shape_manager_v1_interface, (void **)&shapes, 1 },
-		{ &desk_app_v1_interface, u ? (void **)&desk : NULL, 1 },
+		{ &desk_app_v1_interface, u ? (void **)&desk : NULL, 2 },
 	};
 
 	for (i = 0; i < nitems(want); i++)

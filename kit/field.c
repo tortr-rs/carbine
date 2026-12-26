@@ -8,6 +8,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "impl.h"
+#include "look.h"
 
 enum { PLAIN, SEARCH, BARE };
 
@@ -35,8 +36,8 @@ layout(struct field *f)
 	return l;
 }
 
-static int left(struct field *f) { return f->kind == SEARCH ? 27 : f->kind == BARE ? 4 : 8; }
-static int right(struct field *f) { return f->kind == SEARCH ? 24 : f->kind == BARE ? 4 : 8; }
+static int left(struct field *f) { return f->kind == SEARCH ? look.searchin : f->kind == BARE ? 4 : look.fieldin; }
+static int right(struct field *f) { return f->kind == SEARCH ? look.searchend : f->kind == BARE ? 4 : look.fieldin; }
 
 static double
 xof(struct field *f, PangoLayout *l, int i)
@@ -184,59 +185,30 @@ field_draw(struct kw *w, cairo_t *cr)
 {
 	struct field *f = (struct field *)w;
 	PangoLayout *l;
-	int h, a = MIN(f->cur, f->mark), b = MAX(f->cur, f->mark);
-	double r = f->kind == BARE ? 3 : 6, m = f->kind == BARE ? 0 : 3, x, y;
+	int h, st = w->focus ? LFOCUS : 0, a = MIN(f->cur, f->mark), b = MAX(f->cur, f->mark);
+	double x, y;
 
-	if (w->focus && f->kind != BARE) {
-		cairo_set_source_rgba(cr, 0.23, 0.36, 1, 0.35);
-		k_rrect(cr, 0, 0, w->w, w->h, r + m);
-		cairo_fill(cr);
-	}
-	if (f->kind == SEARCH && !w->focus)
-		cairo_set_source_rgba(cr, 0, 0, 0.05, 0.06);
+	if (f->kind == BARE)
+		look_rename(cr, w->w, w->h);
+	else if (f->kind == SEARCH)
+		look_search(cr, w->w, w->h, st, f->text[0]);
 	else
-		k_color(cr, KC_BASE);
-	k_rrect(cr, m, m, w->w - 2 * m, w->h - 2 * m, r);
-	cairo_fill(cr);
-	if (f->kind != SEARCH || w->focus) {
-		if (w->focus)
-			k_color(cr, KC_ACCENT);
-		else
-			cairo_set_source_rgba(cr, 0, 0, 0.05, 0.2);
-		cairo_set_line_width(cr, 1);
-		k_rrect(cr, m + 0.5, m + 0.5, w->w - 2 * m - 1, w->h - 2 * m - 1, r - 0.5);
-		cairo_stroke(cr);
-	}
-	if (f->kind == SEARCH) {
-		k_color(cr, KC_DIM);
-		k_symbol(cr, "search", 8, (w->h - 14) / 2, 14);
-		if (f->text[0])
-			k_symbol(cr, "clear", w->w - 21, (w->h - 14) / 2, 14);
-	}
+		look_field(cr, w->w, w->h, st);
 	cairo_rectangle(cr, left(f), 0, w->w - left(f) - right(f) + 1, w->h);
 	cairo_clip(cr);
-	if (f->text[0] == 0 && f->hint)
-		k_text(cr, f->hint, left(f), (w->h - 17) / 2, w->w - left(f) - right(f), KDIM);
 	l = layout(f);
 	pango_layout_get_pixel_size(l, NULL, &h);
 	y = (w->h - h) / 2;
 	x = left(f) - f->off;
-	if (a != b) {
-		if (w->focus)
-			cairo_set_source_rgba(cr, 0.23, 0.36, 1, 0.28);
-		else
-			k_color(cr, KC_SELOFF);
-		cairo_rectangle(cr, x + xof(f, l, a), y, xof(f, l, b) - xof(f, l, a), h);
-		cairo_fill(cr);
-	}
+	if (f->text[0] == 0 && f->hint)
+		k_text(cr, f->hint, left(f), y, w->w - left(f) - right(f), KDIM);
+	if (a != b)
+		look_marked(cr, x + xof(f, l, a), y, xof(f, l, b) - xof(f, l, a), h, st);
 	k_color(cr, w->off ? KC_DIM : KC_TEXT);
 	cairo_move_to(cr, x, y);
 	pango_cairo_show_layout(cr, l);
-	if (w->focus && !f->blink && a == b) {
-		k_color(cr, KC_ACCENT);
-		cairo_rectangle(cr, floor(x + xof(f, l, f->cur)), y, 1.5, h);
-		cairo_fill(cr);
-	}
+	if (w->focus && !f->blink && a == b)
+		look_caret(cr, x + xof(f, l, f->cur), y, h);
 	g_object_unref(l);
 }
 
@@ -430,7 +402,7 @@ field(int kind, const char *hint, void (*change)(struct kw *), void (*enter)(str
 	f->w.canfocus = 1;
 	f->w.cursor = KIBEAM;
 	f->w.minw = 160;
-	f->w.minh = kind == BARE ? 20 : 32;
+	f->w.minh = kind == BARE ? 20 : look.fieldh;
 	f->w.draw = field_draw;
 	f->w.event = field_event;
 	f->w.free = field_free;

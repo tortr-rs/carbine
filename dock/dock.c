@@ -12,13 +12,9 @@
 #include <string.h>
 
 #include "dock.h"
+#include "look.h"
 
 #define TALL	210		/* of the surface: room for big icons and names */
-#define BIG	92
-#define PAD	7
-#define GAP	8
-#define FOOT	12		/* below the icons, for the dot */
-#define EDGE	5		/* between dock and screen edge */
 #define REACH	150.0		/* how far from the pointer icons still grow */
 #define BOUNCE	620.0		/* ms, up and down */
 
@@ -39,7 +35,7 @@ struct item {
 static struct kwin *win, *askwin;
 static struct kw *dock;
 static struct item *items, *hot, *held, *menuof, *dropon;
-static int base = 48, inside, menuopen, moved, dragoff, full;
+static int base, inside, menuopen, moved, dragoff, full;
 static double mx, my, zoom, px, pw;
 static double downx, downy;
 static uint32_t last;
@@ -254,7 +250,7 @@ launch(struct item *i, char **files)
 static double
 slot(struct item *i)
 {
-	return (i->kind == LINE ? 17 : base + GAP) * i->grow;
+	return (i->kind == LINE ? look.dockline : base + look.dockgap) * i->grow;
 }
 
 static double
@@ -262,10 +258,10 @@ swell(struct item *i, double centre)
 {
 	double d = fabs(mx - centre), t;
 
-	if (i->kind == LINE || d > REACH || base >= BIG)
+	if (i->kind == LINE || d > REACH || base >= look.dockbig)
 		return 1;
 	t = cos(d / REACH * M_PI / 2);
-	return 1 + (BIG - base) / (double)base * t * t * zoom;
+	return 1 + (look.dockbig - base) / (double)base * t * t * zoom;
 }
 
 /*
@@ -281,7 +277,7 @@ arrange(void)
 
 	for (i = items; i; i = i->next)
 		n += i->kind != LINE;
-	base = MIN(48, (dock->w - 120) / MAX(n, 1) - GAP);
+	base = MIN(look.dockicon, (dock->w - 120) / MAX(n, 1) - look.dockgap);
 	base = MAX(base, 16);
 	for (i = items; i; i = i->next)
 		all += slot(i);
@@ -309,7 +305,7 @@ arrange(void)
 static int
 top(void)
 {
-	return dock->h - EDGE - FOOT - base - PAD;
+	return dock->h - look.dockfoot - base;
 }
 
 static struct item *
@@ -318,7 +314,7 @@ at(double x, double y)
 	struct item *i;
 
 	for (i = items; i; i = i->next)
-		if (i->kind != LINE && !i->gone && fabs(x - i->x) <= i->w / 2 && y > top() - (BIG - base) * zoom - 8)
+		if (i->kind != LINE && !i->gone && fabs(x - i->x) <= i->w / 2 && y > top() - (look.dockbig - base) * zoom - 8)
 			return i;
 	return NULL;
 }
@@ -382,9 +378,9 @@ frame(uint32_t now)
 	arrange();
 	if (inside && !held)
 		hot = at(mx, my);
-	x = px - PAD;
-	w = pw + 2 * PAD;
-	y = top() - (zoom > 0.02 ? (BIG - base) * zoom + 6 : 0);
+	x = px - look_shelfside(base);
+	w = pw + 2 * look_shelfside(base);
+	y = top() - (zoom > 0.02 ? (look.dockbig - base) * zoom + 6 : 0);
 	if (x != ix || w != iw || y != iy)
 		k_input(win, ix = x, iy = y, iw = w, dock->h);
 	k_dirty(dock);
@@ -399,6 +395,7 @@ frame(uint32_t now)
 static void
 image(cairo_t *cr, const char *name, double x, double y, double size, double alpha)
 {
+	const double big = look.dockbig;
 	cairo_surface_t *s;
 
 	if (size < 1)
@@ -407,112 +404,65 @@ image(cairo_t *cr, const char *name, double x, double y, double size, double alp
 		k_icon(cr, name, x, y, size);
 		return;
 	}
-	if ((s = k_iconimg(name, BIG, win->scale)) == NULL &&
-	    (s = k_iconimg("application-x-executable", BIG, win->scale)) == NULL)
+	if ((s = k_iconimg(name, big, win->scale)) == NULL &&
+	    (s = k_iconimg("application-x-executable", big, win->scale)) == NULL)
 		return;
 	cairo_save(cr);
 	cairo_translate(cr, x, y);
-	cairo_scale(cr, size / BIG, size / BIG);
+	cairo_scale(cr, size / big, size / big);
 	cairo_set_source_surface(cr, s, 0, 0);
 	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
 	cairo_paint_with_alpha(cr, alpha);
 	cairo_restore(cr);
 }
 
+static double size(struct item *i) { return MAX(i->w - look.dockgap * i->w / (base + look.dockgap), 0); }
+
 static void
 draw_item(cairo_t *cr, struct item *i, uint32_t now)
 {
-	double s = i->kind == LINE ? 0 : MAX(i->w - GAP * i->w / (base + GAP), 0);
-	double x = i->x + i->slide - s / 2, y = dock->h - EDGE - FOOT - s;
+	double s = size(i), x = i->x + i->slide - s / 2, y = dock->h - look.dockfoot - s - hop(i, now);
 
-	if (i->kind == LINE) {
-		cairo_set_source_rgba(cr, 0, 0, 0.05, 0.22);
-		cairo_rectangle(cr, floor(i->x), top() + PAD + 2, 1, base - 2);
-		cairo_fill(cr);
+	if (i->kind == LINE || (i == held && moved))
 		return;
-	}
-	if (i == held && moved)
-		return;
-	y -= hop(i, now);
-	if (i->w == base + GAP) {
+	if (i->w == base + look.dockgap) {
 		x = round(x);
 		y = round(y);
 		s = base;
 	}
 	if (i->kind == MIN_) {
-		double w = s * 0.96, h = s * 0.74, wx = x + (s - w) / 2, wy = y + (s - h) * 0.6;
-
-		k_shadow(cr, wx, wy, w, h, s * 0.08, 5, 0.3);
-		k_color(cr, KC_BASE);
-		k_rrect(cr, wx, wy, w, h, s * 0.08);
-		cairo_fill(cr);
-		k_color(cr, KC_BG);
-		k_rrect(cr, wx, wy, w, h * 0.22, s * 0.08);
-		cairo_fill(cr);
-		for (int n = 0; n < 3; n++) {
-			cairo_set_source_rgb(cr, n == 0, n == 1 ? 0.75 : 0.2, n == 1 ? 0.39 : n == 0 ? 0.2 : 1);
-			cairo_arc(cr, wx + s * (0.08 + 0.09 * n), wy + h * 0.11, s * 0.03, 0, 7);
-			cairo_fill(cr);
-		}
-		image(cr, i->icon, x + s * 0.3, wy + h * 0.32, s * 0.4, 0.999);
-	} else {
-		if (i == dropon) {
-			cairo_set_source_rgba(cr, 0, 0, 0.05, 0.16);
-			k_rrect(cr, x - 4, y - 4, s + 8, s + 8, 12);
-			cairo_fill(cr);
-		}
-		image(cr, i->kind == TRASH ? (full ? "user-trash-full" : "user-trash") : i->icon, x, y, s, 1);
+		look_mini(cr, x, y, s);
+		image(cr, i->icon, x + s * 0.56, y + s * 0.56, s * 0.44, 0.999);
+		return;
 	}
-	if (i->kind == APP && i->app && !i->gone) {
-		cairo_set_source_rgba(cr, 0.13, 0.14, 0.17, 0.75);
-		cairo_arc(cr, round(i->x + i->slide), dock->h - EDGE - 5.5, 2, 0, 7);
-		cairo_fill(cr);
-	}
+	if (i == dropon)
+		look_target(cr, x, y, s);
+	image(cr, i->kind == TRASH ? (full ? "user-trash-full" : "user-trash") : i->icon, x, y, s, 1);
 }
 
-static void
-draw_name(cairo_t *cr, struct item *i)
-{
-	double s = i->w - GAP * i->w / (base + GAP), x, y;
-	int w, h;
-
-	k_textsize(i->name, KMEDIUM, 0, &w, &h);
-	w = MIN(w, 320);
-	x = CLAMP(round(i->x - w / 2.0 - 11), 4, dock->w - w - 26);
-	y = round(dock->h - EDGE - FOOT - s - 40);
-	k_shadow(cr, x, y, w + 22, h + 9, 7, 10, 0.3);
-	cairo_set_source_rgba(cr, 0.975, 0.975, 0.985, 0.97);
-	k_rrect(cr, x, y, w + 22, h + 9, 7);
-	cairo_move_to(cr, i->x - 6, y + h + 9);
-	cairo_line_to(cr, i->x + 6, y + h + 9);
-	cairo_line_to(cr, i->x, y + h + 15);
-	cairo_close_path(cr);
-	cairo_fill(cr);
-	k_color(cr, KC_TEXT);
-	k_text(cr, i->name, x + 11, y + 4, w + 1, KMEDIUM);
-}
 
 static void
 draw(struct kw *w, cairo_t *cr)
 {
 	uint32_t now = k_now();
 	struct item *i;
-	double x = round(px - PAD), y = top(), pwide = round(pw + 2 * PAD), tall = base + PAD + FOOT;
 
-	k_shadow(cr, x, y, pwide, tall, 17, 16, 0.26);
-	cairo_set_source_rgba(cr, 0.93, 0.94, 0.96, 0.66);
-	k_rrect(cr, x, y, pwide, tall, 17);
-	cairo_fill(cr);
-	cairo_set_line_width(cr, 1);
-	cairo_set_source_rgba(cr, 1, 1, 1, 0.55);
-	k_rrect(cr, x + 0.5, y + 0.5, pwide - 1, tall - 1, 16.5);
-	cairo_stroke(cr);
+	look_shelf(cr, round(px), round(pw), dock->h, base);
+	look_mirror(cr, dock->h, base);
+	for (i = items; i; i = i->next)
+		draw_item(cr, i, now);
+	look_mirrored(cr, dock->h);
+	for (i = items; i; i = i->next)
+		if (i->kind == LINE)
+			look_shelfline(cr, i->x, dock->h, base);
+		else if (i->kind == APP && i->app && !i->gone)
+			look_light(cr, round(i->x + i->slide), dock->h);
 	for (i = items; i; i = i->next)
 		draw_item(cr, i, now);
 	if (held && moved)
 		image(cr, held->icon, mx - base * 0.6, MAX(my - base * 0.6, 0), base * 1.2, 0.9);
 	else if (hot && !menuopen && zoom > 0.3)
-		draw_name(cr, hot);
+		look_bubble(cr, hot->name, hot->x, dock->h - look.dockfoot - size(hot) - 6, dock->w);
 }
 
 /* what the menu does */
@@ -608,7 +558,7 @@ context(struct item *i)
 			menu[n++] = (struct kitem){ "Quit", NULL, mi_quit, i };
 		}
 	}
-	k_popup(dock, i->x - 60, dock->h - EDGE - FOOT - BIG - 8, menu, menuclosed, NULL);
+	k_popup(dock, i->x - 60, dock->h - look.dockfoot - look.dockbig - 8, menu, menuclosed, NULL);
 	menuopen = 1;
 	menuof = i;
 }
@@ -780,7 +730,7 @@ layout(struct kw *w)
 }
 
 static int
-look(void *u)
+check(void *u)
 {
 	int was = full;
 
@@ -794,7 +744,7 @@ int
 main(void)
 {
 	k_init("carbine-dock");
-	win = k_layer("dock", 2, 2 | 4 | 8, 0, TALL, 48 + PAD + FOOT + EDGE + 3, 0);
+	win = k_layer("dock", 2, 2 | 4 | 8, 0, TALL, look.dockicon + look.dockfoot + 4, 0);
 	dock = k_new(sizeof *dock);
 	dock->w = 1000;
 	dock->h = TALL;
@@ -806,6 +756,6 @@ main(void)
 	k_content(win, dock);
 	if (!sh_init(changed, NULL))
 		warnx("no desk_shell_v1: only starts programs");
-	k_timer(2000, look, NULL);
+	k_timer(2000, check, NULL);
 	return k_loop();
 }

@@ -9,13 +9,15 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "impl.h"
+#include "look.h"
 
 struct boxw { struct kw w; int gap, pad, col, line; };
 struct splitw { struct kw w; int left; struct kw *grip; };
-struct scrollw { struct kw w; double ox, oy; struct kw *bar; };
-struct barw { struct kw w; int vert, grab; double off, alpha; uint32_t used; };
+struct scrollw { struct kw w; double ox, oy; int vw, vh; };
+struct barw { struct kw w; int vert, press, wait; double off, pos; struct ktimer *t; };
 struct labelw { struct kw w; char *text; int style; };
-struct buttonw { struct kw w; char *text, *symbol; void (*f)(struct kw *); int on, key, down; };
+struct buttonw { struct kw w; char *text, *symbol; void (*f)(struct kw *); int on, key, down; struct ktimer *t; };
+struct progw { struct kw w; int percent; struct ktimer *t; };
 
 static void box_layout(struct kw *);
 static void scroll_layout(struct kw *);
@@ -216,13 +218,15 @@ void
 k_visible(struct kw *w, int *x, int *y, int *ww, int *h)
 {
 	int x0 = w->x, y0 = w->y, x1 = x0 + w->w, y1 = y0 + w->h;
+	struct scrollw *s;
 	struct kw *k;
 
 	for (k = w->up; k; k = k->up) {
+		s = k->layout == scroll_layout ? (struct scrollw *)k : NULL;
 		x0 = MAX(x0, k->x);
 		y0 = MAX(y0, k->y);
-		x1 = MIN(x1, k->x + k->w);
-		y1 = MIN(y1, k->y + k->h);
+		x1 = MIN(x1, k->x + (s ? s->vw : k->w));
+		y1 = MIN(y1, k->y + (s ? s->vh : k->h));
 	}
 	*x = x0 - w->x;
 	*y = y0 - w->y;
@@ -276,7 +280,7 @@ box_measure(struct kw *w)
 	along += MAX(n - 1, 0) * b->gap + 2 * b->pad;
 	across += 2 * b->pad;
 	w->minw = b->col ? across : along;
-	w->minh = b->col ? along : MAX(across, b->line ? 44 : 0);
+	w->minh = b->col ? along : b->line ? b->line : across;
 }
 
 static void
@@ -316,15 +320,10 @@ box_layout(struct kw *w)
 	}
 }
 
-static void
-bar_draw(struct kw *w, cairo_t *cr)
-{
-	k_color(cr, KC_BG);
-	cairo_paint(cr);
-	k_color(cr, KC_LINE);
-	cairo_rectangle(cr, 0, w->h - 1, w->w, 1);
-	cairo_fill(cr);
-}
+static int lit(struct kw *w) { return w->win->active ? LACTIVE : 0; }
+
+static void bar_draw(struct kw *w, cairo_t *cr) { look_toolbar(cr, w->w, w->h, lit(w)); }
+static void foot_draw(struct kw *w, cairo_t *cr) { look_foot(cr, w->w, w->h, lit(w)); }
 
 static struct kw *
 box(int col, int gap, int pad)
@@ -344,10 +343,20 @@ struct kw *k_col(int gap, int pad) { return box(1, gap, pad); }
 struct kw *
 k_bar(void)
 {
-	struct kw *w = box(0, 6, 8);
+	struct kw *w = box(0, 8, 8);
 
-	((struct boxw *)w)->line = 1;
+	((struct boxw *)w)->line = look.toolbar;
 	w->draw = bar_draw;
+	return w;
+}
+
+struct kw *
+k_foot(void)
+{
+	struct kw *w = box(0, 8, 8);
+
+	((struct boxw *)w)->line = look.foot;
+	w->draw = foot_draw;
 	return w;
 }
 
@@ -378,11 +387,8 @@ split_layout(struct kw *w)
 static void
 split_draw(struct kw *w, cairo_t *cr)
 {
-	struct kw *l = w->kids;
-
-	k_color(cr, KC_LINE);
-	cairo_rectangle(cr, l->w, 0, !l->hidden, w->h);
-	cairo_fill(cr);
+	if (!w->kids->hidden)
+		look_divider(cr, w->kids->w, w->h);
 }
 
 static int
@@ -417,9 +423,10 @@ k_split(struct kw *left, struct kw *right, int width)
 	return &s->w;
 }
 
-/* scroll view: the child, and two bars over it that fade */
-
-#define BARW 12
+/*
+ * scroll view: the child, a bar at the right and one at the foot, each there
+ * only when the child is bigger than what is left of the view
+ */
 
 static struct kw *vbar(struct kw *w) { return w->kids->next; }
 static struct kw *hbar(struct kw *w) { return w->kids->next->next; }
@@ -429,37 +436,35 @@ scroll_layout(struct kw *w)
 {
 	struct scrollw *s = (struct scrollw *)w;
 	struct kw *c = w->kids;
-	int i, cw, ch;
+	int i, cw, ch, v = 0, h = 0;
 
 	if (c == NULL || c->next == NULL)
 		return;
-	/* a child may change its height once it knows its width */
-	for (i = 0; i < 2; i++) {
-		cw = MAX(c->minw, w->w);
-		ch = MAX(c->minh, w->h);
-		s->ox = CLAMP(s->ox, 0, cw - w->w);
-		s->oy = CLAMP(s->oy, 0, ch - w->h);
+	/* a child may change its height once it knows its width, and a bar takes room */
+	for (i = 0; i < 4; i++) {
+		s->vw = MAX(w->w - v * look.scroll, 0);
+		s->vh = MAX(w->h - h * look.scroll, 0);
+		cw = MAX(c->minw, s->vw);
+		ch = MAX(c->minh, s->vh);
+		s->ox = CLAMP(s->ox, 0, cw - s->vw);
+		s->oy = CLAMP(s->oy, 0, ch - s->vh);
 		place(c, w->x - lround(s->ox), w->y - lround(s->oy), cw, ch);
-		if (ch == MAX(c->minh, w->h))
+		if (ch == MAX(c->minh, s->vh) && v >= (ch > s->vh) && h >= (cw > s->vw))
 			break;
+		v |= c->minh > s->vh;
+		h |= c->minw > s->vw;
 	}
-	place(vbar(w), w->x + w->w - BARW, w->y, BARW, w->h);
-	place(hbar(w), w->x, w->y + w->h - BARW, w->w, BARW);
+	vbar(w)->hidden = !v;
+	hbar(w)->hidden = !h;
+	place(vbar(w), w->x + s->vw, w->y, look.scroll, s->vh);
+	place(hbar(w), w->x, w->y + s->vh, s->vw, look.scroll);
 }
 
 static void
-bar_wake(struct kw *w)
+scroll_draw(struct kw *w, cairo_t *cr)
 {
-	struct barw *b = (struct barw *)w;
-	struct kw *c = w->up->kids;
-
-	if (b->vert ? c->h <= w->up->h : c->w <= w->up->w)
-		return;
-	b->alpha = 1;
-	b->used = k_now();
-	w->hidden = 0;
-	k_dirty(w);
-	k_animate(w);
+	if (!vbar(w)->hidden && !hbar(w)->hidden)
+		look_window(cr);
 }
 
 static int
@@ -473,10 +478,6 @@ scroll_to(struct kw *w, double x, double y)
 	scroll_layout(w);
 	if (s->ox == ox && s->oy == oy)
 		return 0;
-	if (s->ox != ox)
-		bar_wake(hbar(w));
-	if (s->oy != oy)
-		bar_wake(vbar(w));
 	k_dirty(w);
 	return 1;
 }
@@ -511,43 +512,68 @@ k_reveal(struct kw *w, int x, int y, int ww, int h)
 	oy = s->oy;
 	x += w->x - k->x + lround(ox);
 	y += w->y - k->y + lround(oy);
-	if (x + ww > ox + k->w)
-		ox = x + ww - k->w;
+	if (x + ww > ox + s->vw)
+		ox = x + ww - s->vw;
 	if (x < ox)
 		ox = x;
-	if (y + h > oy + k->h)
-		oy = y + h - k->h;
+	if (y + h > oy + s->vh)
+		oy = y + h - s->vh;
 	if (y < oy)
 		oy = y;
 	scroll_to(k, ox, oy);
 }
 
-static void
-thumb(struct kw *w, double *at, double *len)
+/* sizes of a bar: its view, all there is, its channel, the thumb in it */
+static double
+thumb(struct kw *w, double *view, double *all, double *at, double *len)
 {
 	struct barw *b = (struct barw *)w;
 	struct scrollw *s = (struct scrollw *)w->up;
-	struct kw *c = w->up->kids;
-	double view = b->vert ? w->up->h : w->up->w, all = b->vert ? c->h : c->w;
+	double room = (b->vert ? w->h : w->w) - 2 * look.arrow - 1;
 
-	*len = MAX(view * view / all, 24);
-	*at = all > view ? (b->vert ? s->oy : s->ox) / (all - view) * (view - *len) : 0;
+	*view = b->vert ? s->vh : s->vw;
+	*all = b->vert ? w->up->kids->h : w->up->kids->w;
+	*len = *all > *view && room > look.thumbmin ? MAX(room * *view / *all, look.thumbmin) : 0;
+	*at = *len ? (b->vert ? s->oy : s->ox) / (*all - *view) * (room - *len) : 0;
+	return room;
 }
 
 static void
 sbar_draw(struct kw *w, cairo_t *cr)
 {
 	struct barw *b = (struct barw *)w;
-	int wide = w->hover || seat.down == w;
-	double at, len, t = wide ? 8 : 6;
+	double view, all, at, len;
 
-	thumb(w, &at, &len);
-	cairo_set_source_rgba(cr, 0.1, 0.1, 0.13, (wide ? 0.55 : 0.4) * b->alpha);
-	if (b->vert)
-		k_rrect(cr, BARW - t - 2, at + 2, t, len - 4, t / 2);
-	else
-		k_rrect(cr, at + 2, BARW - t - 2, len - 4, t, t / 2);
-	cairo_fill(cr);
+	thumb(w, &view, &all, &at, &len);
+	look_scroll(cr, b->vert, b->vert ? w->h : w->w, at, len, b->press < 3 ? b->press : 0, lit(w));
+}
+
+/* press: an arrow, or the channel before or after the thumb until it is there */
+static int
+sbar_step(void *u)
+{
+	struct barw *b = u;
+	struct scrollw *s = (struct scrollw *)b->w.up;
+	double view, all, at, len, d;
+
+	if (b->wait > 0 && b->wait--)
+		return 1;
+	thumb(&b->w, &view, &all, &at, &len);
+	if (b->press == 3 ? b->pos >= at : b->press == 4 && b->pos < at + len)
+		return 1;
+	d = (b->press & 1 ? -1 : 1) * (b->press < 3 ? 20 : MAX(view - 20, 20));
+	scroll_to(&s->w, s->ox + (b->vert ? 0 : d), s->oy + (b->vert ? d : 0));
+	return 1;
+}
+
+static void
+sbar_free(struct kw *w)
+{
+	struct barw *b = (struct barw *)w;
+
+	k_untimer(b->t);
+	b->t = NULL;
+	b->press = 0;
 }
 
 static int
@@ -555,42 +581,35 @@ sbar_event(struct kw *w, struct kev *e)
 {
 	struct barw *b = (struct barw *)w;
 	struct scrollw *s = (struct scrollw *)w->up;
-	struct kw *c = w->up->kids;
-	double at, len, p = b->vert ? e->y : e->x, room, v;
-	uint32_t idle;
+	double view, all, at, len, room = thumb(w, &view, &all, &at, &len), v, p = b->vert ? e->y : e->x;
 
 	switch (e->type) {
-	case KFRAME:
-		idle = e->time - b->used;
-		if (!w->hover && seat.down != w && idle > 700)
-			b->alpha = 1 - (idle - 700) / 250.0;
-		if (b->alpha <= 0) {
-			k_dirty(w);
-			w->hidden = 1;
-			return 1;
-		}
-		if (idle > 700)
-			k_dirty(w);
-		k_animate(w);
-		return 1;
-	case KENTER:
-	case KLEAVE:
-		bar_wake(w);
-		return 1;
 	case KDOWN:
-		thumb(w, &at, &len);
-		b->off = p >= at && p < at + len ? p - at : len / 2;
-		/* FALLTHROUGH */
-	case KMOVE:
-		if (e->type == KMOVE && seat.down != w)
+		if (e->button != 1 || len == 0)
 			return 1;
-		thumb(w, &at, &len);
-		room = (b->vert ? w->h : w->w) - len;
-		v = room > 0 ? (p - b->off) / room * (b->vert ? c->h - w->up->h : c->w - w->up->w) : 0;
-		scroll_to(w->up, b->vert ? s->ox : v, b->vert ? v : s->oy);
+		b->off = p - at;
+		b->pos = p;
+		b->press = p >= room + look.arrow ? 2 : p >= room ? 1 : p < at ? 3 : p >= at + len ? 4 : 0;
+		if (b->press) {
+			b->wait = 0;
+			sbar_step(b);
+			b->wait = 5;
+			b->t = k_timer(50, sbar_step, b);
+		}
+		k_dirty(w);
+		return 1;
+	case KMOVE:
+		if (seat.down != w || len == 0)
+			return 1;
+		b->pos = p;
+		if (b->press == 0) {
+			v = room > len ? (p - b->off) / (room - len) * (all - view) : 0;
+			scroll_to(w->up, b->vert ? s->ox : v, b->vert ? v : s->oy);
+		}
 		return 1;
 	case KUP:
-		bar_wake(w);
+		sbar_free(w);
+		k_dirty(w);
 		return 1;
 	}
 	return 0;
@@ -603,6 +622,7 @@ k_scroll(struct kw *c)
 	struct barw *b;
 	int i;
 
+	s->w.draw = scroll_draw;
 	s->w.event = scroll_event;
 	k_add(&s->w, c, 0);
 	for (i = 1; i >= 0; i--) {
@@ -611,6 +631,7 @@ k_scroll(struct kw *c)
 		b->w.hidden = 1;
 		b->w.draw = sbar_draw;
 		b->w.event = sbar_event;
+		b->w.free = sbar_free;
 		k_add(&s->w, &b->w, 0);
 	}
 	s->w.layout = scroll_layout;
@@ -666,49 +687,48 @@ k_label_set(struct kw *w, const char *text)
 
 /* button */
 
+/* icon buttons side by side in a row without gaps are one piece */
+static int
+joins(struct kw *w)
+{
+	struct boxw *b = (struct boxw *)w->up;
+	struct kw *k, *before = NULL, *after = NULL;
+	int past = 0;
+
+	if (w->up->layout != box_layout || b->col || b->gap)
+		return 0;
+	for (k = w->up->kids; k; k = k->next) {
+		if (k == w)
+			past = 1;
+		else if (!k->hidden && !past)
+			before = k;
+		else if (!k->hidden && after == NULL)
+			after = k;
+	}
+	return (before && before->draw == button_draw ? LLEFT : 0) | (after && after->draw == button_draw ? LRIGHT : 0);
+}
+
 static void
 button_draw(struct kw *w, cairo_t *cr)
 {
 	struct buttonw *b = (struct buttonw *)w;
-	int press = b->down && w->hover, y;
+	int st = lit(w) | (b->down && w->hover ? LDOWN : 0) | (b->on ? LON : 0) | (w->off ? LOFF : 0) |
+	    (w->focus ? LFOCUS : 0) | (b->key == 1 ? LMAIN : 0);
 
-	if (b->symbol) {
-		if (press || b->on || (w->hover && !w->off)) {
-			cairo_set_source_rgba(cr, 0, 0, 0.05, press ? 0.16 : b->on ? 0.11 : 0.06);
-			k_rrect(cr, 0, 0, w->w, w->h, 6);
-			cairo_fill(cr);
-		}
-		k_color(cr, w->off ? KC_LINE : KC_TEXT);
-		k_symbol(cr, b->symbol, (w->w - 16) / 2, (w->h - 16) / 2, 16);
-		return;
-	}
-	cairo_set_source_rgba(cr, 0, 0, 0.05, w->off ? 0.03 : 0.10);
-	k_rrect(cr, 1, 2, w->w - 2, w->h - 3, 6.5);
-	cairo_fill(cr);
-	if (b->key == 1 && w->win->active && !w->off)
-		k_color(cr, KC_ACCENT);
+	if (b->symbol)
+		look_tool(cr, w->w, w->h, b->symbol, st | joins(w));
 	else
-		k_color(cr, KC_BASE);
-	k_rrect(cr, 1, 1, w->w - 2, w->h - 3, 6);
-	cairo_fill_preserve(cr);
-	if (press || b->on) {
-		cairo_set_source_rgba(cr, 0, 0, 0.05, 0.12);
-		cairo_fill_preserve(cr);
-	}
-	cairo_new_path(cr);
-	k_rrect(cr, 1.5, 1.5, w->w - 3, w->h - 4, 5.5);
-	cairo_set_source_rgba(cr, 0, 0, 0.05, 0.13);
-	cairo_set_line_width(cr, 1);
-	cairo_stroke(cr);
-	if (w->focus) {
-		cairo_set_source_rgba(cr, 0.23, 0.36, 1, 0.5);
-		cairo_set_line_width(cr, 2);
-		k_rrect(cr, 1, 1, w->w - 2, w->h - 3, 6);
-		cairo_stroke(cr);
-	}
-	k_color(cr, w->off ? KC_DIM : b->key == 1 && w->win->active ? KC_SELTEXT : KC_TEXT);
-	k_textsize(b->text, KMEDIUM, 0, NULL, &y);
-	k_text(cr, b->text, 8, (w->h - 1 - y) / 2, w->w - 16, KCENTER | KMEDIUM);
+		look_button(cr, w->w, w->h, b->text, st, (1 - cos(k_now() % 1200 * M_PI / 600)) / 2);
+}
+
+static int
+breathe(void *u)
+{
+	struct kw *w = u;
+
+	if (w->win && w->win->active && !w->off)
+		k_dirty(w);
+	return 1;
 }
 
 static int
@@ -757,6 +777,7 @@ button_free(struct kw *w)
 {
 	free(((struct buttonw *)w)->text);
 	free(((struct buttonw *)w)->symbol);
+	k_untimer(((struct buttonw *)w)->t);
 }
 
 static struct buttonw *
@@ -778,9 +799,9 @@ k_button(const char *text, void (*f)(struct kw *), void *u)
 	struct buttonw *b = button(f, u);
 
 	b->text = xstrdup(text);
-	k_textsize(text, KMEDIUM, 0, &b->w.minw, NULL);
-	b->w.minw = MAX(b->w.minw + 30, 76);
-	b->w.minh = 27;
+	k_textsize(text, 0, 0, &b->w.minw, NULL);
+	b->w.minw = MAX(b->w.minw + 2 * look.buttonpad, look.buttonmin);
+	b->w.minh = look.buttonh;
 	return &b->w;
 }
 
@@ -790,8 +811,8 @@ k_iconbutton(const char *symbol, void (*f)(struct kw *), void *u)
 	struct buttonw *b = button(f, u);
 
 	b->symbol = xstrdup(symbol);
-	b->w.minw = 32;
-	b->w.minh = 28;
+	b->w.minw = look.toolw;
+	b->w.minh = look.toolh;
 	return &b->w;
 }
 
@@ -805,7 +826,41 @@ k_button_on(struct kw *w, int on)
 void
 k_button_key(struct kw *w, int key)
 {
-	((struct buttonw *)w)->key = key;
+	struct buttonw *b = (struct buttonw *)w;
+
+	b->key = key;
+	k_untimer(b->t);
+	b->t = key == 1 && b->text ? k_timer(60, breathe, w) : NULL;
+	k_dirty(w);
+}
+
+/* progress */
+
+static void
+prog_draw(struct kw *w, cairo_t *cr)
+{
+	look_progress(cr, w->w, w->h, ((struct progw *)w)->percent, k_now() % 1000 / 1000.0);
+}
+
+static void prog_free(struct kw *w) { k_untimer(((struct progw *)w)->t); }
+
+struct kw *
+k_progress(void)
+{
+	struct progw *p = k_new(sizeof *p);
+
+	p->w.minw = 160;
+	p->w.minh = look.progress;
+	p->w.draw = prog_draw;
+	p->w.free = prog_free;
+	p->t = k_timer(50, breathe, p);
+	return &p->w;
+}
+
+void
+k_progress_set(struct kw *w, int percent)
+{
+	((struct progw *)w)->percent = percent;
 	k_dirty(w);
 }
 
@@ -882,12 +937,22 @@ paint(struct kw *w, cairo_t *cr)
 void
 win_draw(struct ksurf *s, cairo_t *cr)
 {
-	if (s->opaque) {
-		k_color(cr, KC_BG);
-		cairo_paint(cr);
-	}
+	if (s->opaque)
+		look_window(cr);
 	if (s->win->root)
 		paint(s->win->root, cr);
+}
+
+/* the toolbar at the top, which the title bar is one piece with */
+int
+win_toolbar(struct kwin *win)
+{
+	struct kw *w = win->root;
+
+	while (w && w->draw != bar_draw)
+		for (w = w->kids; w && w->hidden; w = w->next)
+			;
+	return w && w->y == 0 ? w->h : 0;
 }
 
 static struct kw *

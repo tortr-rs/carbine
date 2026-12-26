@@ -23,9 +23,9 @@ static const struct kcol cols[] = {
 static const char *kinds[] = { "Folder", "Text", "Picture", "Music", "Film", "Archive", "Program" };
 static const char *icons[] = { "folder", "text-x-generic", "image-x-generic", "audio-x-generic",
 	"video-x-generic", "package-x-generic", "application-x-executable" };
-static const char *places[][2] = { { "Places" }, { "Home", "home" }, { "Desktop", "desktop" },
-	{ "Documents", "document" }, { "Downloads", "download" }, { "Pictures", "picture" },
-	{ "Music", "music" }, { "Devices" }, { "Chamesle", "drive" } };
+static const char *places[][2] = { { "Places" }, { "Home", "user-home" }, { "Desktop", "user-desktop" },
+	{ "Documents", "folder-documents" }, { "Downloads", "folder-downloads" }, { "Pictures", "folder-pictures" },
+	{ "Music", "folder-music" }, { "Devices" }, { "Chamesle", "drive-harddisk" } };
 
 #define say(...) (printf(__VA_ARGS__), putchar('\n'), fflush(stdout))
 
@@ -132,26 +132,27 @@ static void closed(struct kwin *w) { win = NULL; k_close(w); say("closed, %d lef
 static void
 reopen(void)
 {
-	struct kw *col = k_col(0, 0), *bar, *side, *right;
+	struct kw *col = k_col(0, 0), *bar, *row, *side, *right;
 
 	win = k_window("Demo", 760, 460);
 	win->close = closed;
 	bar = k_add(col, k_bar(), 0);
-	k_add(bar, k_iconbutton("left", NULL, NULL), 0);
-	k_off(k_add(bar, k_iconbutton("right", NULL, NULL), 0), 1);
-	k_add(bar, k_space(8), 0);
-	asgrid = k_add(bar, k_iconbutton("grid", setview, NULL), 0);
-	aslist = k_add(bar, k_iconbutton("list", setview, NULL), 0);
+	row = k_add(bar, k_row(0, 0), 0);
+	k_add(row, k_iconbutton("left", NULL, NULL), 0);
+	k_off(k_add(row, k_iconbutton("right", NULL, NULL), 0), 1);
+	row = k_add(bar, k_row(0, 0), 0);
+	asgrid = k_add(row, k_iconbutton("grid", setview, NULL), 0);
+	aslist = k_add(row, k_iconbutton("list", setview, NULL), 0);
 	k_button_on(aslist, 1);
 	k_add(bar, k_space(0), 1);
 	k_add(bar, k_search("Search", search, NULL), 0);
 	side = k_list(&places_ops, KSIDEBAR, NULL);
 	list = k_list(&ops, KLIST, NULL);
-	status = k_label("", KSMALL | KDIM | KCENTER);
+	status = k_label("", KSMALL | KCENTER);
 	right = k_col(0, 0);
 	k_add(right, k_scroll(list), 1);
-	k_add(k_add(right, k_row(0, 5), 0), status, 1);
 	k_add(col, k_split(k_scroll(side), right, 180), 1);
+	k_add(k_add(col, k_foot(), 0), status, 1);
 	k_content(win, col);
 	k_list_rows(side, 9);
 	k_list_set(side, 1, 1);

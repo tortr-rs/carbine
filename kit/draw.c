@@ -2,8 +2,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <librsvg/rsvg.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,26 +14,13 @@
 #include <unistd.h>
 
 #include "impl.h"
+#include "look.h"
 
 #ifndef DATADIR
 #define DATADIR "/usr/local/share/carbine"
 #endif
 
 static double devscale(cairo_t *);
-
-static const uint32_t palette[] = {
-	[KC_BG] = 0xf2f2f4, [KC_BASE] = 0xffffff, [KC_SIDE] = 0xe8e9ed, [KC_LINE] = 0xd6d7dc,
-	[KC_TEXT] = 0x22242a, [KC_DIM] = 0x7b7e88, [KC_ACCENT] = 0x3b5bff,
-	[KC_SEL] = 0x3b5bff, [KC_SELOFF] = 0xd9dbe2, [KC_SELTEXT] = 0xffffff
-};
-
-void
-k_color(cairo_t *cr, enum kcolor c)
-{
-	uint32_t v = palette[c];
-
-	cairo_set_source_rgb(cr, (v >> 16) / 255.0, (v >> 8 & 255) / 255.0, (v & 255) / 255.0);
-}
 
 void
 k_rrect(cairo_t *cr, double x, double y, double w, double h, double r)
@@ -135,16 +125,8 @@ PangoLayout *
 k_layout(int style)
 {
 	PangoLayout *l = pango_layout_new(textctx());
-	PangoFontDescription *d;
 
-	d = pango_font_description_from_string(style & KMONO ? "JetBrains Mono,Noto Sans Mono,DejaVu Sans Mono,monospace" :
-	    "Geist,Noto Sans,sans-serif");
-	pango_font_description_set_absolute_size(d,
-	    (style & KSMALL ? 11 : style & KLARGE ? 17 : 13) * PANGO_SCALE);
-	pango_font_description_set_weight(d, style & KBOLD ? PANGO_WEIGHT_SEMIBOLD :
-	    style & KMEDIUM ? PANGO_WEIGHT_MEDIUM : PANGO_WEIGHT_NORMAL);
-	pango_layout_set_font_description(l, d);
-	pango_font_description_free(d);
+	look_type(l, style);
 	pango_layout_set_alignment(l, style & KCENTER ? PANGO_ALIGN_CENTER :
 	    style & KRIGHT ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
 	if (style & KWRAP)
@@ -200,12 +182,13 @@ k_textsize(const char *s, int style, int wrap, int *w, int *h)
 	g_object_unref(l);
 }
 
-/* icons: ours first, then the themes; of the sizes found the best one wins */
+/* icons: the first theme that has it, there the size that fits best */
 
 struct icon { char *name; int px, sym; cairo_surface_t *img; struct icon *next; };
-struct dir { char *path; int size; struct dir *next; };	/* size 0: drawn for any */
+struct dir { char *path; int size, theme; struct dir *next; };	/* size 0: drawn for any */
 
 static struct dir *dirs, **dirtail = &dirs;
+static int theme;
 
 static void
 dir_add(const char *path, int size)
@@ -218,6 +201,7 @@ dir_add(const char *path, int size)
 	d = xmalloc(sizeof *d);
 	d->path = xstrdup(path);
 	d->size = size;
+	d->theme = theme;
 	*dirtail = d;
 	dirtail = &d->next;
 }
@@ -254,30 +238,46 @@ theme_add(const char *base, const char *theme)
 	fclose(f);
 }
 
+/* installed, or run from the tree: out/carbine-bar, out/kit/demo */
 static const char *
 datadir(void)
 {
-	const char *d = getenv("CARBINE_DATA");
+	static char dir[PATH_MAX + 32];
+	int mib[] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+	char prog[PATH_MAX], *env = getenv("CARBINE_DATA"), *s;
+	size_t n = sizeof prog;
 
-	return d ? d : DATADIR;
+	if (env)
+		return env;
+	if (dir[0])
+		return dir;
+	if (sysctl(mib, 4, prog, &n, NULL, 0) == 0 && (s = strstr(prog, "/out/"))) {
+		snprintf(dir, sizeof dir, "%.*s/kit/share", (int)(s - prog), prog);
+		if (access(dir, R_OK) == 0)
+			return dir;
+	}
+	return strcpy(dir, DATADIR);
 }
 
 static void
 dirs_init(void)
 {
 	const char *xdg = getenv("XDG_DATA_DIRS"), *home = getenv("HOME");
-	const char *names[] = { getenv("CARBINE_ICONS"), "hicolor", "elementary", "Papirus", "Adwaita", "AdwaitaLegacy" };
-	char buf[1024], path[1024], *p, *d;
+	const char *names[] = { getenv("CARBINE_ICONS"), "Carbine", "hicolor", "elementary", "Papirus", "Adwaita", "AdwaitaLegacy" };
+	char buf[2048], path[1024], *p, *d;
 	size_t i;
 
 	snprintf(path, sizeof path, "%s/icons", datadir());
 	dir_add(path, 0);
 	for (i = 0; i < nitems(names); i++) {
-		snprintf(buf, sizeof buf, "%s/.local/share:%s", home ? home : "",
-		    xdg && *xdg ? xdg : "/usr/local/share:/usr/share");
+		theme++;
+		/* the last one is there when run from the tree */
+		snprintf(buf, sizeof buf, "%s/.local/share:%s:%s/../../art", home ? home : "",
+		    xdg && *xdg ? xdg : "/usr/local/share:/usr/share", datadir());
 		for (p = buf; names[i] && (d = strsep(&p, ":")); )
 			theme_add(d, names[i]);
 	}
+	theme++;
 	dir_add("/usr/local/share/pixmaps", 48);
 }
 
@@ -326,17 +326,18 @@ find(const char *name, int px, char *best, size_t n)
 	static const char *ext[] = { "svg", "png" };
 	char path[1024];
 	struct dir *d;
-	int i, score, top = 0;
+	int i, score, top = 0, in = 0;
 
 	if (dirs == NULL)
 		dirs_init();
-	for (d = dirs; d; d = d->next) {
-		score = d->size == 0 ? 3000 : d->size >= px ? 2000 - d->size : d->size;
+	for (d = dirs; d && (top == 0 || d->theme == in); d = d->next) {
+		score = d->size == px ? 4000 : d->size == 0 ? 3000 : d->size > px ? 2000 - d->size : d->size;
 		for (i = 0; score > top && i < 2; i++) {
 			snprintf(path, sizeof path, "%s/%s.%s", d->path, name, ext[i]);
 			if (access(path, R_OK) == 0) {
 				strlcpy(best, path, n);
 				top = score;
+				in = d->theme;
 			}
 		}
 	}

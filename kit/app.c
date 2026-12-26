@@ -15,6 +15,8 @@
 #include "impl.h"
 
 static struct kapp *app;
+
+const char *app_icon(void) { return app ? app->icon : "dialog-warning"; }
 static struct kitem *byid[1024];
 static uint32_t nid;
 static struct kwin *front, *aboutwin;

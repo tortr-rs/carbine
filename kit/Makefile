@@ -1,6 +1,6 @@
 .include "kit.mk"
 
-SRCS=	wl.c draw.c widget.c field.c list.c menu.c sheet.c clip.c app.c shell.c trash.c
+SRCS=	wl.c draw.c look.c widget.c field.c list.c menu.c sheet.c clip.c app.c shell.c trash.c
 WP=	${PREFIX}/share/wayland-protocols
 XML=	../proto/desk.xml:desk \
 	wlr-layer-shell-unstable-v1.xml:wlr-layer-shell \

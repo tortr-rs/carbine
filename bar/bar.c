@@ -13,13 +13,12 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "bar.h"
-
-#define H 27
+#include "look.h"
 
 enum { LOGOUT, RESTART, SHUTDOWN };
 
 /* what can be clicked: 0 the logo, then the app's menus, then what is on the right */
-struct spot { int x, w, tx, style; const char *text, *symbol; struct kitem *menu; };
+struct spot { int x, w, style; const char *text, *symbol; struct kitem *menu; };
 
 static struct kwin *win, *askwin;
 static struct kw *bar;
@@ -166,13 +165,14 @@ add(int *x, int right, const char *text, const char *symbol, struct kitem *menu,
 
 	if (nspots == (int)(sizeof spots / sizeof spots[0]))
 		return;
+	style |= look.menubarstyle;
 	if (text)
 		k_textsize(text, style, 0, &w, NULL);
 	s->text = text;
 	s->symbol = symbol;
 	s->menu = menu;
 	s->style = style;
-	s->w = w + (symbol ? 17 : 0) + (menu == batmenu ? 4 : 0) + (text && symbol ? 5 : 0) + 20;
+	s->w = w + (symbol ? text ? 27 : 16 : 0) + (right && !text ? 14 : 20);
 	if (right)
 		*x -= s->w;
 	s->x = *x;
@@ -185,13 +185,13 @@ static void
 layout(struct kw *w)
 {
 	struct kitem *m;
-	int x = 6, i;
+	int x = 9;
 
 	nspots = 0;
 	add(&x, 0, NULL, "chamesle", logomenu, 0);
 	for (m = sh_menus; m && m->title && nspots < 30; m++)
 		add(&x, 0, m->title, NULL, m->sub, m == sh_menus ? KBOLD : 0);
-	x = w->w - 6;
+	x = w->w - 4;
 	add(&x, 1, clocktext, NULL, clockmenu, 0);
 	if (st.battery >= 0)
 		add(&x, 1, battext, "battery", batmenu, 0);
@@ -199,64 +199,36 @@ layout(struct kw *w)
 	if (st.volume >= 0)
 		add(&x, 1, NULL, st.mute || st.volume == 0 ? "sound-off" : st.volume < 50 ? "sound-low" :
 		    "sound", soundmenu, 0);
-	for (i = 0; i < nspots; i++)
-		spots[i].tx = spots[i].x + 10;
 	if (open >= nspots)
 		open = -1;
 }
 
-static void
-battery(cairo_t *cr, double x, double y)
-{
-	double fill = 17 * st.battery / 100.0;
-
-	cairo_set_line_width(cr, 1);
-	k_rrect(cr, x - 2.5, y + 3.5, 20, 9, 2.8);
-	cairo_stroke(cr);
-	k_rrect(cr, x + 18.6, y + 6, 1.8, 4, 0.9);
-	cairo_fill(cr);
-	if (st.battery <= 10 && !st.plugged)
-		cairo_set_source_rgb(cr, 1, 0.2, 0.2);
-	else if (st.plugged)
-		cairo_set_source_rgb(cr, 0, 0.75, 0.39);
-	k_rrect(cr, x - 1, y + 5, MAX(fill, 2), 6, 1.4);
-	cairo_fill(cr);
-}
 
 static void
 draw(struct kw *w, cairo_t *cr)
 {
 	struct spot *s;
-	int i, x;
+	int i, x, h;
 
-	cairo_set_source_rgba(cr, 0.965, 0.968, 0.98, 0.86);
-	cairo_paint(cr);
-	cairo_set_source_rgba(cr, 0, 0, 0.05, 0.13);
-	cairo_rectangle(cr, 0, H - 1, w->w, 1);
-	cairo_fill(cr);
+	look_menubar(cr, w->w);
 	for (i = 0; i < nspots; i++) {
 		s = &spots[i];
-		if (i == open) {
-			cairo_set_source_rgba(cr, 0, 0, 0.05, 0.12);
-			k_rrect(cr, s->x, 2, s->w, H - 5, 5);
-			cairo_fill(cr);
+		if (i == open)
+			look_menubaropen(cr, s->x, s->w);
+		x = s->x + 10;
+		if (s->symbol && strcmp(s->symbol, "chamesle") == 0)
+			look_logo(cr, x, 3, i == open);
+		else if (s->symbol && strcmp(s->symbol, "battery") == 0)
+			look_battery(cr, x, 3, st.battery, st.plugged, i == open);
+		else if (s->symbol) {
+			look_menubarink(cr, i == open);
+			k_symbol(cr, s->symbol, x, 3, 16);
 		}
-		k_color(cr, KC_TEXT);
-		x = s->tx;
-		if (s->symbol) {
-			if (strcmp(s->symbol, "chamesle") == 0)
-				k_icon(cr, "chamesle", x, 5, 16);
-			else if (strcmp(s->symbol, "battery") == 0) {
-				battery(cr, x, 5);
-				k_color(cr, KC_TEXT);
-				x += 4;
-			}
-			else
-				k_symbol(cr, s->symbol, x, 5, 16);
-			x += 22;
+		if (s->text) {
+			look_menubarink(cr, i == open);
+			k_textsize(s->text, s->style, 0, NULL, &h);
+			k_text(cr, s->text, x + (s->symbol ? 27 : 0), (look.menubar - h) / 2, 0, s->style);
 		}
-		if (s->text)
-			k_text(cr, s->text, x, 4, 0, s->style);
 	}
 }
 
@@ -287,7 +259,7 @@ pull(int i)
 			netmenu[0] = (struct kitem){ "Not connected", .flags = KOFF };
 	} else if (spots[i].menu == logomenu)
 		logomenu[4].flags = have("carbine-lock") ? 0 : KOFF;
-	k_popup(bar, spots[i].x, H + 1, spots[i].menu, closed, NULL);
+	k_popup(bar, spots[i].x, look.menubar, spots[i].menu, closed, NULL);
 	open = i;
 	k_dirty(bar);
 }
@@ -301,7 +273,7 @@ event(struct kw *w, struct kev *e)
 		return 0;
 	for (i = 0; i < nspots && (e->x < spots[i].x || e->x >= spots[i].x + spots[i].w); i++)
 		;
-	if (e->y < 0 || e->y >= H || i == nspots)
+	if (e->y < 0 || e->y >= look.menubar || i == nspots)
 		return e->type == KDOWN;
 	if (e->type == KSCROLL) {
 		static double left;
@@ -365,7 +337,7 @@ tick(void *u)
 	struct tm *tm = localtime(&t);
 	int new = 0;
 
-	strftime(s, sizeof s, "%a %e %b   %H:%M", tm);
+	strftime(s, sizeof s, "%a %e %b  %H:%M", tm);
 	if (strcmp(s, clocktext)) {
 		strcpy(clocktext, s);
 		strftime(datetext, sizeof datetext, "%A, %e %B %Y", tm);
@@ -391,7 +363,8 @@ main(void)
 {
 	setlocale(LC_ALL, "");
 	k_init("carbine-bar");
-	win = k_layer("bar", 2, 1 | 4 | 8, 0, H, H, 0);
+	win = k_layer("bar", 2, 1 | 4 | 8, 0, look.menubar + look.menubarshade, look.menubar, 0);
+	k_input(win, 0, 0, 1 << 16, look.menubar);
 	win->key = key;
 	bar = k_new(sizeof *bar);
 	bar->draw = draw;

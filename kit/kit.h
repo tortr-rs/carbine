@@ -135,7 +135,8 @@ void	k_reveal(struct kw *, int x, int y, int w, int h);	/* scroll there */
 
 struct kw *k_row(int gap, int pad);
 struct kw *k_col(int gap, int pad);
-struct kw *k_bar(void);			/* row that continues the title bar */
+struct kw *k_bar(void);			/* toolbar, in one piece with the title bar */
+struct kw *k_foot(void);		/* the same at the foot of a window, for a line of text */
 struct kw *k_space(int size);		/* 0: takes what is left */
 struct kw *k_split(struct kw *left, struct kw *right, int width);
 struct kw *k_scroll(struct kw *);	/* child as big as its minw, minh */
@@ -144,9 +145,11 @@ void	k_scrollto(struct kw *scroll, int x, int y);
 struct kw *k_label(const char *, int style);
 void	k_label_set(struct kw *, const char *);
 struct kw *k_button(const char *, void (*f)(struct kw *), void *u);
-struct kw *k_iconbutton(const char *symbol, void (*f)(struct kw *), void *u);
+struct kw *k_iconbutton(const char *symbol, void (*f)(struct kw *), void *u);	/* in k_row(0, 0): joined */
 void	k_button_on(struct kw *, int);	/* pressed in */
 void	k_button_key(struct kw *, int);	/* 1: blue, answers Return; 2: answers Escape */
+struct kw *k_progress(void);
+void	k_progress_set(struct kw *, int percent);	/* -1: busy, no end known */
 
 struct kw *k_field(const char *hint, void (*change)(struct kw *),
 	    void (*enter)(struct kw *), void *u);

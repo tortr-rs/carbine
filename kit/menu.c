@@ -10,18 +10,13 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "impl.h"
+#include "look.h"
 
-#define MARGIN	30		/* the shadow */
-#define PAD	5
-#define ROW	24
-#define LINE	11
-#define SLIDER	34
-#define RAD	9
 
 struct menu {
 	struct ksurf *s;
 	struct kitem *items;
-	int	n, sel, w, h, tick;
+	int	n, sel, w, h, keyw;
 	struct menu *up, *sub;
 };
 
@@ -38,10 +33,11 @@ int menu_open(void) { return root != NULL; }
 
 static int isline(struct kitem *i) { return strcmp(i->title, "-") == 0; }
 static int usable(struct kitem *i) { return !isline(i) && !(i->flags & (KOFF | KSLIDER)); }
-static int high(struct kitem *i) { return isline(i) ? LINE : i->flags & KSLIDER ? SLIDER : ROW; }
+static int high(struct kitem *i) { return isline(i) ? look.menuline : i->flags & KSLIDER ? look.menuslider : look.menurow; }
 
-static int
-keytext(cairo_t *cr, const char *k, int x, int y)
+/* keys stand in one column that starts at x, what is held down before it; tells both widths */
+static void
+keytext(cairo_t *cr, const char *k, int x, int y, int *pre, int *key)
 {
 	static const struct { const char *pre, *s; } mods[] = {
 		{ "Shift+", "⇧" }, { "Alt+", "Alt " }, { "Ctrl+", "Ctrl " }
@@ -50,109 +46,78 @@ keytext(cairo_t *cr, const char *k, int x, int y)
 		{ XKB_KEY_BackSpace, "⌫" }, { XKB_KEY_Return, "↩" }, { XKB_KEY_Left, "←" },
 		{ XKB_KEY_Right, "→" }, { XKB_KEY_Up, "↑" }, { XKB_KEY_Down, "↓" }, { XKB_KEY_space, "Space" }
 	};
-	char s[64] = "", u[8];
+	char m[64] = "", u[8];
+	const char *s = u;
 	xkb_keysym_t sym;
 	size_t i;
-	int w;
 
 	for (i = 0; i < nitems(mods); i++)
 		if (strncmp(k, mods[i].pre, strlen(mods[i].pre)) == 0) {
-			strlcat(s, mods[i].s, sizeof s);
+			strlcat(m, mods[i].s, sizeof m);
 			k += strlen(mods[i].pre);
 		}
 	sym = xkb_keysym_from_name(k, XKB_KEYSYM_CASE_INSENSITIVE);
 	for (i = 0; i < nitems(names) && names[i].sym != sym; i++)
 		;
 	if (i < nitems(names))
-		strlcat(s, names[i].s, sizeof s);
-	else if (xkb_keysym_to_utf8(xkb_keysym_to_upper(sym), u, sizeof u) > 1 && (unsigned char)u[0] > ' ')
-		strlcat(s, u, sizeof s);
-	else
-		strlcat(s, k, sizeof s);
-	k_textsize(s, 0, 0, &w, NULL);
+		s = names[i].s;
+	else if (xkb_keysym_to_utf8(xkb_keysym_to_upper(sym), u, sizeof u) <= 1 || (unsigned char)u[0] <= ' ')
+		s = k;
+	k_textsize(s, look.menutext, 0, key, NULL);
+	k_textsize(m, look.menutext, 0, pre, NULL);
+	*pre += 16;
 	if (cr) {
-		k_symbol(cr, "super", x - w - 16, y + 2, 13);
-		k_text(cr, s, x - w, y, 0, 0);
+		k_text(cr, m, x - *pre, y, 0, look.menutext);
+		k_symbol(cr, "super", x - 15, y + 2, 13);
+		k_text(cr, s, x, y, 0, look.menutext);
 	}
-	return w + 16;
 }
 
 static int
 rowy(struct menu *m, int n)
 {
-	int i, y = PAD;
+	int i, y = look.menupad;
 
 	for (i = 0; i < n; i++)
 		y += high(&m->items[i]);
 	return y;
 }
 
-static void
-draw_slider(cairo_t *cr, struct kitem *it, int y, int w)
-{
-	double x = 34, len = w - 34 - 20, at = x + len * CLAMP(*(int *)it->u, 0, 100) / 100;
-
-	k_color(cr, KC_DIM);
-	k_symbol(cr, it->title, 11, y + 9, 16);
-	cairo_set_source_rgba(cr, 0, 0, 0.05, 0.14);
-	k_rrect(cr, x, y + 15, len, 4, 2);
-	cairo_fill(cr);
-	k_color(cr, KC_ACCENT);
-	k_rrect(cr, x, y + 15, at - x, 4, 2);
-	cairo_fill(cr);
-	k_shadow(cr, at - 8, y + 9, 16, 16, 8, 4, 0.3);
-	k_color(cr, KC_BASE);
-	cairo_arc(cr, at, y + 17, 8, 0, 7);
-	cairo_fill(cr);
-}
 
 static void
 menu_draw(struct ksurf *s, cairo_t *cr)
 {
 	struct menu *m = s->u;
+	struct ksurf *from = root ? root->s->parent : s->parent;
 	struct kitem *it;
-	int i, y, on;
+	int i, y, ty, h, on, st, dark = from->bottom ? LDARK : 0;
 
-	cairo_translate(cr, MARGIN, MARGIN);
-	k_shadow(cr, 0, 0, m->w, m->h, RAD, 24, 0.30);
-	cairo_set_source_rgba(cr, 0.975, 0.975, 0.98, 0.97);
-	k_rrect(cr, 0, 0, m->w, m->h, RAD);
-	cairo_fill(cr);
-	cairo_set_source_rgba(cr, 0, 0, 0.05, 0.16);
-	cairo_set_line_width(cr, 1);
-	k_rrect(cr, 0.5, 0.5, m->w - 1, m->h - 1, RAD - 0.5);
-	cairo_stroke(cr);
-	for (i = 0, y = PAD; i < m->n; y += high(&m->items[i]), i++) {
+	cairo_translate(cr, look.menushadow, look.menushadow);
+	look_menu(cr, m->w, m->h, s->parent == from && from->layer && !dark, dark);
+	k_textsize("X", look.menutext, 0, NULL, &h);
+	for (i = 0, y = look.menupad; i < m->n; y += high(&m->items[i]), i++) {
 		it = &m->items[i];
 		if (isline(it)) {
-			cairo_set_source_rgba(cr, 0, 0, 0.05, 0.11);
-			cairo_rectangle(cr, 13, y + LINE / 2, m->w - 26, 1);
-			cairo_fill(cr);
+			look_menuline(cr, y, m->w, dark);
 			continue;
 		}
 		if (it->flags & KSLIDER) {
-			draw_slider(cr, it, y, m->w);
+			look_slider(cr, it->title, y, m->w, CLAMP(*(int *)it->u, 0, 100));
 			continue;
 		}
 		on = i == m->sel && usable(it);
-		if (on) {
-			k_color(cr, KC_SEL);
-			k_rrect(cr, PAD, y, m->w - 2 * PAD, ROW, 5);
-			cairo_fill(cr);
-		}
-		k_color(cr, on ? KC_SELTEXT : KC_TEXT);
-		if (!usable(it))
-			cairo_set_source_rgba(cr, 0.13, 0.14, 0.16, it->f || it->sub ? 0.32 : 0.7);
+		st = dark | (on ? LON : 0) | (usable(it) ? 0 : LOFF);
+		if (on)
+			look_menurow(cr, y, m->w);
+		look_menuink(cr, it->f == NULL && it->sub == NULL, st);
+		ty = y + (look.menurow - h) / 2;
 		if (it->flags & KTICK)
-			k_symbol(cr, "tick", 11, y + 6, 12);
-		k_text(cr, it->title, m->tick ? 28 : 15, y + 3, 0, 0);
+			k_symbol(cr, "tick", 5, y + 4, 12);
+		k_text(cr, it->title, look.menuin, ty, 0, look.menutext);
 		if (it->sub)
-			k_symbol(cr, "right", m->w - 22, y + 6, 12);
-		else if (it->key && it->key[0]) {
-			if (!on && usable(it))
-				cairo_set_source_rgba(cr, 0.13, 0.14, 0.16, 0.55);
-			keytext(cr, it->key, m->w - 14, y + 3);
-		}
+			look_menuarrow(cr, m->w, y, st);
+		else if (it->key && it->key[0])
+			keytext(cr, it->key, m->w - look.menuend - m->keyw, ty, &(int){0}, &(int){0});
 	}
 }
 
@@ -160,7 +125,7 @@ static void
 item_dirty(struct menu *m, int i)
 {
 	if (i >= 0)
-		surf_dirty(m->s, MARGIN, MARGIN + rowy(m, i), m->w, high(&m->items[i]));
+		surf_dirty(m->s, look.menushadow, look.menushadow + rowy(m, i), m->w, high(&m->items[i]));
 }
 
 static void
@@ -200,29 +165,30 @@ menu_new(struct ksurf *up, struct kitem *items, int x, int y, int aw, uint32_t g
 {
 	struct menu *m = xmalloc(sizeof *m);
 	struct kitem *i;
-	int w, kw = 0;
+	int w, pre, key, before = 0;
 
 	m->items = items;
 	m->sel = -1;
 	for (i = items; i->title; i++) {
 		m->n++;
-		if (i->flags & KTICK)
-			m->tick = 1;
 		if (i->flags & KSLIDER)
 			m->w = MAX(m->w, 180);
 		if (isline(i))
 			continue;
-		k_textsize(i->title, 0, 0, &w, NULL);
+		k_textsize(i->title, look.menutext, 0, &w, NULL);
 		m->w = MAX(m->w, w);
+		pre = key = 0;
 		if (i->key && i->key[0])
-			kw = MAX(kw, keytext(NULL, i->key, 0, 0) + 24);
-		if (i->sub)
-			kw = MAX(kw, 14);
+			keytext(NULL, i->key, 0, 0, &pre, &key);
+		else if (i->sub)
+			key = 12;
+		m->keyw = MAX(m->keyw, key);
+		before = MAX(before, pre);
 	}
-	m->w += (m->tick ? 28 : 15) + kw + 24;
+	m->w += look.menuin + (m->keyw ? 20 + before + m->keyw : 0) + look.menuend;
 	m->w = MAX(m->w, 120);
-	m->h = rowy(m, m->n) + PAD;
-	m->s = surf_popup(up, x, y, m->w, m->h, MARGIN, aw, 1, gravity, menu_draw);
+	m->h = rowy(m, m->n) + look.menupad;
+	m->s = surf_popup(up, x, y, m->w, m->h, look.menushadow, aw, 1, gravity, menu_draw);
 	m->s->u = m;
 	m->s->gone = menu_gone;
 	return m;
@@ -261,7 +227,7 @@ open_sub(struct menu *m)
 
 	drop(m->sub);
 	if (i && i->sub && i->sub[0].title && usable(i)) {
-		m->sub = menu_new(m->s, i->sub, 0, rowy(m, m->sel) - PAD, m->w - 3,
+		m->sub = menu_new(m->s, i->sub, 0, rowy(m, m->sel) - look.menupad, m->w,
 		    XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
 		m->sub->up = m;
 	}
@@ -334,7 +300,7 @@ static void
 set_slider(struct menu *m, int row)
 {
 	struct kitem *it = &m->items[row];
-	int v = lround((mx - 34) * 100 / (m->w - 54));
+	int v = lround(look_slidervalue(mx, m->w));
 
 	v = CLAMP(v, 0, 100);
 	if (v == *(int *)it->u)

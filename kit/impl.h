@@ -39,6 +39,7 @@ struct ksurf {
 	int	w, h, scale;
 	int	x, y;			/* a popup: from its parent's corner */
 	int	margin;			/* a popup: room for the shadow */
+	int	toolbar;		/* its height, as last told */
 	int	opaque, ready, need, anim, dead, bottom;
 	struct kwin *win;
 	void	(*draw)(struct ksurf *, cairo_t *);
@@ -86,6 +87,7 @@ void	win_active(struct kwin *, int);
 void	win_frames(struct kwin *, uint32_t);
 void	win_gone(struct kwin *);
 int	win_drag(struct kwin *, struct kev *);
+int	win_toolbar(struct kwin *);
 int	send_ev(struct kw *, struct kev *);
 
 int	menu_open(void);
@@ -94,6 +96,7 @@ void	menu_key(struct kev *);
 int	app_key(struct kev *);
 void	app_front(struct kwin *, int gone);
 void	drag_gone(struct ksurf *);
+const char *app_icon(void);
 
 void	clip_init(struct wl_data_device_manager *, struct wl_seat *);
 char	**uri_parse(const char *);

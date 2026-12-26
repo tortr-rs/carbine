@@ -13,13 +13,13 @@ while read -r w l; do
 	sleep $w
 	echo "$l" | nc -NU $d/swc-test | grep -v '^ok'
 done <<E
-0 move 300 190
+0 move 300 143
 0 button click
 0.1 button click
 0.3 key tap Return
 0.3 key tap x
 0.1 key tap Return
-0.3 move 300 139
+0.3 move 300 107
 0 button click
 0.3 key down Super_L
 0 key tap k
@@ -27,7 +27,7 @@ done <<E
 0.6 key tap Escape
 0.3 move 20 12
 0 button click
-0.4 move 40 173
+0.4 move 60 147
 0 button click
 0.8 key tap Return
 E
