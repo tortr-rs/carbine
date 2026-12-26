@@ -18,7 +18,7 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 | wm/ | compositor on neuswc: windows, title bars, focus, shortcuts, spread, Xwayland, the protocol's server | one process, starts the others |
 | kit/ | the toolkit: window, menu, button, text field, list, dialog, icons, drawn with cairo and pango on shm | a C library |
 | bar/ dock/ | layer-shell clients on kit | a process each |
-| files/ edit/ | the first apps, on kit | apps |
+| files/ | the file browser, on kit | app |
 | proto/ | desk.xml, the private protocol | |
 
 ## Protocol, proto/desk.xml (wm owns the file)
@@ -33,6 +33,6 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 - Must run without a graphics card (pixman) as well as with one.
 
 ## Next, once kit is finished
-- files/: file browser, edit/: text editor.
+- files/: file browser. The text editor is joey, in the terminal: text files open in it (a .desktop file with Terminal=true). No edit/.
 - term/: Barrel (working name), a fork of the user's st in ~/src/st-boso: keep st.c, replace x.c by kit. Tabs (Cmd+T, Cmd+1 to 9), windows, menus Shell, Edit, View, Window, scrollback with the blue scroll bar, Cmd+F, text size, a warning before closing a tab where something runs. Until then foot.
 - find/: the launcher, Cmd+Space. A box in the middle of the screen, a third from the top, in the 10.6 look (the user's choice over the corner). wmenu's behaviour, on kit: k_layer, a field and a list with icons, the programs from the dock's .desktop reader. Type, arrows, Enter; Esc closes. Shows the best match first. Sums and files later.
