@@ -64,7 +64,7 @@ void	look_progress(cairo_t *, int w, int h, int percent, double phase);	/* -1: b
 void	look_frame(cairo_t *, int w, int h);			/* around a list in a panel */
 
 /* lists; view is KLIST, KSIDEBAR or KGRID */
-void	look_list(cairo_t *, int view);
+void	look_list(cairo_t *, int view, int state);
 void	look_row(cairo_t *, int view, int y, int w, int h, int state);
 void	look_rowtext(cairo_t *, const char *, int view, int x, int y, int w, int h, int style, int state);
 void	look_section(cairo_t *, const char *, int y, int w, int h);

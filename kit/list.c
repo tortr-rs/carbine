@@ -231,7 +231,7 @@ list_draw(struct kw *w, cairo_t *cr)
 	int i, a = across(l), vx, vy, vw, vh;
 	struct box b;
 
-	look_list(cr, l->view);
+	look_list(cr, l->view, lit(l, 0));
 	cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
 	i = l->view == KSIDEBAR ? 0 : MAX((int)(y0 - head(l)) / rowh(l), 0) * a;
 	for (; i < l->n && (b = rowbox(l, i)).y0 < y1; i++)

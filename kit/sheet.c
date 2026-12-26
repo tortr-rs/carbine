@@ -106,6 +106,8 @@ k_sheet(struct kwin *win, struct kw *body, int cw, int ch)
 	struct sheet *s = k_new(sizeof *s);
 	struct kw *f;
 
+	if (sheet_of(win))	/* the one that is up hears that it is cancelled */
+		win_cancel(win);
 	k_unsheet(win);
 	if (win->root == NULL)
 		k_content(win, k_new(sizeof(struct kw)));

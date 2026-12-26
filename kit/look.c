@@ -65,7 +65,11 @@ static const uint32_t headeron[] = {
 	0x82bdec, 0x8bc2ee, 0x94c8f1, 0x9ecef7, 0xa9d6fd, 0xb4e1fe, 0xc1edfe, 0xc1edfe
 };
 static const uint32_t side[] = { 0x5294d0, 0x6aa4db, 0x5191cf, 0x317ac0, 0x1469b7 };
-static const uint32_t sideoff[] = { 0xa1b0ca, 0xb0bfd8, 0xa1b1cd, 0x94a6c4, 0x8195b7 };
+static const uint32_t sideoff[] = { 0xa8a8a8, 0xc2c2c2, 0xb5b5b5, 0xa8a8a8, 0x9b9b9b };
+static const uint32_t trough[] = { 0xededed, 0xe4e4e4, 0xe2e2e2, 0xeaeaea, 0xf2f2f2, 0xf7f7f7, 0xfbfbfb, 0xe4e4e4 };
+static const uint32_t water[] = {
+	0x416fc5, 0x8db4e0, 0x9cc4e9, 0x87bae5, 0x58a2e3, 0x469de9, 0x57adf7, 0x6ebffd, 0x7cccfd, 0x7ecafd
+};
 static const uint32_t track[] = {
 	0xc5c5c5, 0xcbcbcb, 0xd2d2d2, 0xdbdbdb, 0xe2e2e2, 0xe9e9e9, 0xefefef, 0xf4f4f4, 0xf8f8f8,
 	0xfbfbfb, 0xfcfcfc, 0xfdfdfd, 0xfafafa, 0xf6f6f6, 0xf2f2f2
@@ -254,7 +258,7 @@ look_sheet(cairo_t *cr, double x, double y, double w, double h)
 	cairo_clip(cr);
 	k_shadow(cr, x, y - 30, w, h + 30, 0.01, 26, 0.55);
 	cairo_restore(cr);
-	rgb(cr, palette[KC_BG], 0.98);
+	k_color(cr, KC_BG);
 	fill(cr, x, y, w, h, 0);
 	ink(cr, 0.35);
 	fill(cr, x, y, w, 1, 0);
@@ -537,32 +541,34 @@ look_scroll(cairo_t *cr, int vert, int len, double at, double size, int press, i
 void
 look_progress(cairo_t *cr, int w, int h, int percent, double phase)
 {
-	double x, b = 12, y = (h - b) / 2, done = percent < 0 ? w : w * percent / 100.0;
+	double x, b = 12, y = floor((h - b) / 2), done = percent < 0 ? w : round((w - 2) * percent / 100.0) + 1;
 
-	DOWN(cr, y, b, white);
+	rgb(cr, 0xffffff, 0.5);
+	fill(cr, 0, y + 1, w, b, 0);
+	DOWN(cr, y, b, trough);
 	fill(cr, 0, y, w, b, 0);
+	rgb(cr, 0xb4b4b4, 1);
+	edge(cr, 0, y, w, b, 0, 1);
+	if (percent == 0)
+		return;
 	cairo_save(cr);
 	cairo_rectangle(cr, 0, y, done, b);
 	cairo_clip(cr);
-	DOWN(cr, y, b, blue);
+	DOWN(cr, y, b, water);
 	cairo_paint(cr);
-	if (percent < 0)
-		for (x = phase * 20 - 40; x < w; x += 20) {
-			cairo_move_to(cr, x, y + b);
-			cairo_line_to(cr, x + 10, y);
-			cairo_line_to(cr, x + 20, y);
-			cairo_line_to(cr, x + 10, y + b);
-			cairo_close_path(cr);
-			rgb(cr, 0xffffff, 0.55);
-			cairo_fill(cr);
-		}
-	cairo_restore(cr);
-	if (percent > 0 && percent < 100) {
-		rgb(cr, 0x2b5fa8, 0.7);
-		fill(cr, done, y, 1, b, 0);
+	/* stripes that run to the right, strong ones while the end is not known */
+	rgb(cr, 0xffffff, percent < 0 ? 0.5 : 0.16);
+	for (x = phase * 20 - 40; x < done; x += 20) {
+		cairo_move_to(cr, x, y + b);
+		cairo_line_to(cr, x + 10, y);
+		cairo_line_to(cr, x + 20, y);
+		cairo_line_to(cr, x + 10, y + b);
+		cairo_close_path(cr);
+		cairo_fill(cr);
 	}
-	rgb(cr, 0x8a8a8a, 1);
-	edge(cr, 0, y, w, b, 0, 1);
+	cairo_restore(cr);
+	rgb(cr, 0x3a64b4, 0.45);
+	edge(cr, 0, y, done, b, 0, 1);
 }
 
 void
@@ -577,9 +583,9 @@ look_frame(cairo_t *cr, int w, int h)
 /* lists */
 
 void
-look_list(cairo_t *cr, int view)
+look_list(cairo_t *cr, int view, int state)
 {
-	k_color(cr, view == KSIDEBAR ? KC_SIDE : KC_BASE);
+	k_color(cr, view != KSIDEBAR ? KC_BASE : state & LACTIVE ? KC_SIDE : KC_BG);
 	cairo_paint(cr);
 }
 

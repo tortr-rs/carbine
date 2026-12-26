@@ -93,10 +93,48 @@ ask(struct kitem *i)
 static void open_file(struct kitem *i) { k_askfile(win, 0, NULL, file, NULL); }
 static void save_file(struct kitem *i) { k_askfile(win, 1, "Letter.txt", file, NULL); }
 
+/* a sheet of one's own */
+static struct kw *meter;
+static struct ktimer *copying;
+
+static void
+stop(struct kw *w)
+{
+	k_untimer(copying);
+	copying = NULL;
+	k_unsheet(win);
+	say("copied");
+}
+
+static int
+copy_some(void *u)
+{
+	static int n;
+
+	n = n < 100 ? n + 1 : -20;
+	k_progress_set(meter, MAX(n, -1));
+	return 1;
+}
+
+static void
+copy(struct kitem *i)
+{
+	struct kw *col = k_col(8, 20), *row = k_row(12, 0);
+
+	if (win == NULL || copying)
+		return;
+	k_add(col, k_label("Copying 12 files to “Pictures”", KBOLD), 0);
+	k_add(row, meter = k_progress(), 1);
+	k_button_key(k_add(row, k_button("Cancel", stop, NULL), 0), 2);
+	k_add(col, row, 0);
+	copying = k_timer(60, copy_some, NULL);
+	k_sheet(win, col, 420, 90);
+}
+
 static struct kitem more[] = { { "Name", "1", chosen, .flags = KTICK }, { "Kind", "2", chosen }, { "Size", "3", chosen }, {0} };
 static struct kitem filemenu[] = {
 	{ "New", "n", chosen }, { "Open…", "o", open_file }, { "-" }, { "Save", "s", chosen, .flags = KOFF },
-	{ "Save As…", "Shift+s", save_file }, { "Ask", "k", ask }, { "Sort by", .sub = more }, { "-" },
+	{ "Save As…", "Shift+s", save_file }, { "Ask", "k", ask }, { "Copy", "d", copy }, { "Sort by", .sub = more }, { "-" },
 	{ "Close", "w", .id = KI_CLOSE }, {0}
 };
 static struct kitem menus[] = { { "File", .sub = filemenu }, { "Edit", .sub = k_editmenu }, {0} };
