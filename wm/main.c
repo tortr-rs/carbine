@@ -282,6 +282,8 @@ main(int argc, char *argv[])
 	shell_init();
 	setenv("WAYLAND_DISPLAY", sock, 1);
 	setenv("XDG_CURRENT_DESKTOP", "Carbine", 1);
+	fprintf(stderr, "carbine: WAYLAND_DISPLAY=%s DISPLAY=%s\n", sock,
+	    getenv("DISPLAY") ? getenv("DISPLAY") : "");
 	cursor("default");
 	background();
 	for (i = 0; i < nitems(parts); i++) {

@@ -103,6 +103,9 @@ void
 compositor_damage_cursor(void);
 struct wld_buffer *
 compositor_get_buffer(struct screen *screen);
+/* "title" x y width height, topmost first, for tests */
+void
+compositor_list(char *buf, size_t size);
 struct compositor_view *
 compositor_view_at(int32_t x, int32_t y);
 

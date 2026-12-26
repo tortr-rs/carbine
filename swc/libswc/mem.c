@@ -123,6 +123,9 @@ command(char *line, char *reply, size_t size)
 		         stats.frames, stats.frames ? stats.total_us / stats.frames : 0,
 		         stats.max_us);
 		return NULL;
+	} else if (strcmp(a, "windows") == 0) {
+		compositor_list(reply, size);
+		return NULL;
 	} else if (strcmp(a, "quit") == 0) {
 		wl_display_terminate(swc.display);
 		return NULL;
@@ -137,7 +140,7 @@ static int
 handle_line(int fd, uint32_t mask, void *data)
 {
 	struct conversation *c = data;
-	char reply[128], out[256], *end;
+	char reply[2000], out[2048], *end;
 	const char *error;
 	ssize_t n;
 

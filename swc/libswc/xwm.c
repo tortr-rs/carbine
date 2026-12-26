@@ -407,6 +407,10 @@ manage_window(struct xwl_window *xwl_window)
 
 	wl_list_remove(&xwl_window->link);
 	wl_list_insert(&xwm.windows, &xwl_window->link);
+	if (!xwl_window->override_redirect) {
+		/* it may have contents already */
+		handle_commit(&xwl_window->commit_listener, NULL);
+	}
 
 	return true;
 }

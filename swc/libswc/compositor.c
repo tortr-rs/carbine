@@ -1120,6 +1120,27 @@ compositor_damage_cursor(void)
 	}
 }
 
+void
+compositor_list(char *buf, size_t size)
+{
+	struct compositor_view *view;
+	size_t n = 0;
+
+	*buf = '\0';
+	restack();
+	wl_list_for_each(view, &compositor.views, link)
+	{
+		struct swc_rectangle *g = &view->base.geometry;
+
+		if (view->window && n < size) {
+			n += snprintf(buf + n, size - n, "\"%s\" %d %d %u %u; ",
+			              view->window->base.title ? view->window->base.title
+			                                       : "",
+			              g->x, g->y, g->width, g->height);
+		}
+	}
+}
+
 /* Public interface {{{ */
 
 static void
