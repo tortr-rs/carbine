@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="desk">
+  <copyright>
+    Copyright (c) 2026 The Chamesle Project
+    SPDX-License-Identifier: BSD-2-Clause
+  </copyright>
+
+  <interface name="desk_app_v1" version="1">
+    <description summary="one running app">
+      A global. A program binds it once and is then an app: it stays in the
+      dock with no windows open until it exits. All toplevels of the same
+      wl_client belong to it.
+
+      Menus are sent whole: menu_begin, menu_item..., menu_end, and again
+      after any change. The compositor adds the app's own menu first (About,
+      Hide, Hide Others, Show All, Quit) and the Window menu last (Minimise,
+      Zoom, and Close if the app has no item with that id), so the app sends
+      only what is between, such as File and Edit.
+
+      Shortcuts of enabled items are caught by the compositor and come back
+      as chosen; the app does not see the key.
+    </description>
+
+    <enum name="error">
+      <entry name="menu" value="0" summary="bad id, unknown parent or menu_item outside begin and end"/>
+    </enum>
+
+    <enum name="item">
+      <description summary="items the compositor does itself">
+        Ids from 0xff000000 up are reserved. An app may use close, minimise,
+        zoom, hide and quit in its own menus; the compositor carries them
+        out. An item whose parent is app_menu goes into the app's own menu,
+        below About.
+      </description>
+      <entry name="app_menu" value="0xff000000"/>
+      <entry name="about" value="0xff000001" summary="arrives as chosen"/>
+      <entry name="hide" value="0xff000002"/>
+      <entry name="hide_others" value="0xff000003"/>
+      <entry name="show_all" value="0xff000004"/>
+      <entry name="quit" value="0xff000005"/>
+      <entry name="window_menu" value="0xff000006"/>
+      <entry name="close" value="0xff000007"/>
+      <entry name="minimise" value="0xff000008"/>
+      <entry name="zoom" value="0xff000009"/>
+      <entry name="first_window" value="0xff000100" summary="from here up, one item for each window"/>
+    </enum>
+
+    <enum name="flag" bitfield="true">
+      <entry name="disabled" value="1"/>
+      <entry name="checked" value="2"/>
+      <entry name="separator" value="4" summary="a line; title and shortcut are empty"/>
+    </enum>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="describe">
+      <arg name="app_id" type="string" summary="same as the xdg_toplevel app_id and the .desktop name"/>
+      <arg name="name" type="string" summary="for people, title of the first menu"/>
+      <arg name="icon" type="string" summary="icon name or absolute path"/>
+    </request>
+
+    <request name="menu_begin"/>
+
+    <request name="menu_item">
+      <description summary="one menu or item, parents before children">
+        Parent 0 is the bar itself. An item that others name as parent is a
+        menu. Order is the order sent. Separators may all have id 0.
+
+        shortcut is empty or a key with Cmd implied: an xkb keysym name in
+        lower case, after any of "Shift+", "Alt+", "Ctrl+" in that order.
+        "s" is Cmd+S, "Shift+s" is Cmd+Shift+S, "comma" is Cmd+comma.
+      </description>
+      <arg name="id" type="uint"/>
+      <arg name="parent" type="uint"/>
+      <arg name="title" type="string"/>
+      <arg name="shortcut" type="string"/>
+      <arg name="flags" type="uint" enum="flag"/>
+    </request>
+
+    <request name="menu_end"/>
+
+    <event name="chosen">
+      <arg name="id" type="uint"/>
+    </event>
+
+    <event name="quit">
+      <description summary="please exit">
+        Ask about unsaved work if need be, then exit. To refuse, do nothing.
+      </description>
+    </event>
+
+    <event name="reopen">
+      <description summary="activated with no window open">
+        Open the usual first window.
+      </description>
+    </event>
+  </interface>
+
+  <interface name="desk_shell_v1" version="1">
+    <description summary="for the bar and the dock">
+      Only programs started by the compositor see this global. On bind it
+      sends the whole state, then changes. Events up to done belong together.
+      Ids of apps and windows are never 0 and not reused.
+    </description>
+
+    <enum name="state" bitfield="true">
+      <entry name="front" value="1" summary="the app the menu bar is for"/>
+      <entry name="hidden" value="2"/>
+      <entry name="speaks" value="4" summary="has desk_app_v1; if not, the shell shows About itself from name and icon"/>
+    </enum>
+
+    <request name="destroy" type="destructor"/>
+
+    <event name="app">
+      <description summary="a new app, or an app's description changed"/>
+      <arg name="app" type="uint"/>
+      <arg name="app_id" type="string" summary="X11: the class"/>
+      <arg name="name" type="string"/>
+      <arg name="icon" type="string" summary="for others the same as app_id"/>
+      <arg name="pid" type="int"/>
+    </event>
+
+    <event name="app_state">
+      <arg name="app" type="uint"/>
+      <arg name="windows" type="uint" summary="open windows, minimised ones too"/>
+      <arg name="state" type="uint" enum="state"/>
+    </event>
+
+    <event name="app_gone">
+      <arg name="app" type="uint"/>
+    </event>
+
+    <event name="minimised">
+      <description summary="a window went to the dock, or its title changed there"/>
+      <arg name="window" type="uint"/>
+      <arg name="app" type="uint"/>
+      <arg name="title" type="string"/>
+    </event>
+
+    <event name="restored">
+      <description summary="a minimised window came back or closed"/>
+      <arg name="window" type="uint"/>
+    </event>
+
+    <event name="menu_begin">
+      <description summary="the whole menu bar follows, for this app">
+        Items are as in desk_app_v1.menu_item, with the app's own menu and
+        the Window menu already in place. App 0 means nothing is in front and
+        no items follow.
+      </description>
+      <arg name="app" type="uint"/>
+    </event>
+
+    <event name="menu_item">
+      <arg name="id" type="uint"/>
+      <arg name="parent" type="uint"/>
+      <arg name="title" type="string"/>
+      <arg name="shortcut" type="string"/>
+      <arg name="flags" type="uint" enum="desk_app_v1.flag"/>
+    </event>
+
+    <event name="done"/>
+
+    <request name="activate">
+      <description summary="what a click on the dock icon does">
+        Unhide, raise all windows and focus the last one used. If all are
+        minimised, restore the last. With none open, the app gets reopen.
+      </description>
+      <arg name="app" type="uint"/>
+    </request>
+
+    <request name="hide">
+      <arg name="app" type="uint"/>
+    </request>
+
+    <request name="quit">
+      <arg name="app" type="uint"/>
+    </request>
+
+    <request name="choose">
+      <arg name="app" type="uint"/>
+      <arg name="item" type="uint"/>
+    </request>
+
+    <request name="restore">
+      <arg name="window" type="uint"/>
+    </request>
+
+    <request name="spread">
+      <description summary="spread all windows, or put them back"/>
+    </request>
+  </interface>
+</protocol>
