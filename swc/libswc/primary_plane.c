@@ -126,6 +126,11 @@ handle_swc_event(struct wl_listener *listener, void *data)
 
 	if (event->type == SWC_EVENT_ACTIVATED) {
 		plane->need_modeset = true;
+		/* its flip was lost with the console */
+		if (plane->next) {
+			wld_surface_release(plane->surface, plane->next);
+			plane->next = NULL;
+		}
 	}
 }
 

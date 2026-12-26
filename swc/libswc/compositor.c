@@ -589,13 +589,21 @@ update_screen(struct target *target)
 	pixman_image_set_clip_region32(target->image, &damage);
 	paint_top(target);
 
-	if (swc.backend->present(&target->screen->planes.primary, target->buffer,
-	                         &damage) == -EACCES) {
+	target->pending = true;
+	switch (swc.backend->present(&target->screen->planes.primary,
+	                             target->buffer, &damage)) {
+	case 0:
+		break;
+	case -EACCES:
 		/* The session is being deactivated, but the signal from swc-launch
 		 * has not come yet. */
 		swc_deactivate();
-	} else {
-		target->pending = true;
+		break;
+	default: /* once more, a frame later */
+		pixman_region32_union_rect(&target->damage, &target->damage, g->x, g->y,
+		                           g->width, g->height);
+		target->due = true;
+		backend_frame_later(&target->screen->planes.primary);
 	}
 	pixman_region32_fini(&damage);
 
