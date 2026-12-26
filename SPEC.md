@@ -35,3 +35,4 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 ## Next, once kit is finished
 - files/: file browser, edit/: text editor.
 - term/: Barrel (working name), a fork of the user's st in ~/src/st-boso: keep st.c, replace x.c by kit. Tabs (Cmd+T, Cmd+1 to 9), windows, menus Shell, Edit, View, Window, scrollback with the blue scroll bar, Cmd+F, text size, a warning before closing a tab where something runs. Until then foot.
+- find/: the launcher, Cmd+Space. A box in the middle of the screen, a third from the top, in the 10.6 look (the user's choice over the corner). wmenu's behaviour, on kit: k_layer, a field and a list with icons, the programs from the dock's .desktop reader. Type, arrows, Enter; Esc closes. Shows the best match first. Sums and files later.
