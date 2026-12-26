@@ -37,7 +37,7 @@ sheet_draw(struct kw *w, cairo_t *cr)
 	cairo_paint(cr);
 	if (s->t < 1)
 		cairo_push_group(cr);
-	k_shadow(cr, b->x, b->y, b->w, b->h, 12, 34, 0.7);
+	k_shadow(cr, b->x, b->y, b->w, b->h, 12, 40, 0.38);
 	k_color(cr, KC_BG);
 	k_rrect(cr, b->x, b->y, b->w, b->h, 12);
 	cairo_fill(cr);
@@ -278,6 +278,7 @@ ask_read(struct ask *a, const char *dir)
 	struct dirent *e;
 	struct stat st;
 	DIR *d;
+	int n, home;
 
 	if ((d = opendir(dir)) == NULL)
 		return;
@@ -295,7 +296,10 @@ ask_read(struct ask *a, const char *dir)
 	}
 	closedir(d);
 	qsort(a->v, a->n, sizeof *a->v, entcmp);
-	k_label_set(a->where, a->dir);
+	n = getenv("HOME") ? strlen(getenv("HOME")) : 0;
+	home = n && strncmp(a->dir, getenv("HOME"), n) == 0 && (a->dir[n] == '/' || a->dir[n] == 0);
+	snprintf(p, sizeof p, "%s%s", home ? "~" : "", a->dir + (home ? n : 0));
+	k_label_set(a->where, p);
 	k_list_rows(a->list, a->n);
 	ask_state(a);
 }

@@ -90,7 +90,7 @@ menu_draw(struct ksurf *s, cairo_t *cr)
 	int i, y, on;
 
 	cairo_translate(cr, MARGIN, MARGIN);
-	k_shadow(cr, 0, 0, m->w, m->h, RAD, 22, 0.55);
+	k_shadow(cr, 0, 0, m->w, m->h, RAD, 24, 0.30);
 	cairo_set_source_rgba(cr, 0.975, 0.975, 0.98, 0.97);
 	k_rrect(cr, 0, 0, m->w, m->h, RAD);
 	cairo_fill(cr);
@@ -184,7 +184,7 @@ menu_new(struct ksurf *up, struct kitem *items, int x, int y, int aw, uint32_t g
 		k_textsize(i->title, 0, 0, &w, NULL);
 		m->w = MAX(m->w, w);
 		if (i->key && i->key[0])
-			kw = MAX(kw, keytext(NULL, i->key, 0, 0) + 14);
+			kw = MAX(kw, keytext(NULL, i->key, 0, 0) + 24);
 		if (i->sub)
 			kw = MAX(kw, 14);
 	}

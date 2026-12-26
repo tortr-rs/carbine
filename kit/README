@@ -1,0 +1,55 @@
+kit, the toolkit
+
+One header, kit.h; one library, out/kit/libkit.a.  kit.h is the manual: read it
+first.  hello.c is a complete small program, demo.c uses nearly everything.
+
+BUILD
+
+	. ~/obj-noel/de/env	# on the laptop; not needed on Carbine itself
+	cd kit && bmake		# libkit.a, hello, demo in ../out/kit
+
+A program in files/ needs only this Makefile, and lands in ../out/files:
+
+	PROG=	carbine-files
+	SRCS=	main.c view.c
+	.include "../kit/kit.mk"
+
+Install share/ as ${PREFIX}/share/carbine, or point CARBINE_DATA at it to run
+from the tree.  CARBINE_ICONS names an icon theme to look in before the others.
+
+HOW IT GOES
+
+- k_run() with a struct kapp is the whole main().  open() gets absolute paths,
+  one at a time, also from a second process of the same id, which then exits.
+- Closing the last window does not end an app; reopen() is called when the user
+  comes back to it.  Under a foreign compositor it does end it.
+- Menus are static arrays of struct kitem.  Change flags or title, call
+  k_menus().  Put k_editmenu in the bar: the shortcuts for Cut, Copy and the
+  rest come from it and reach the focused widget as KCMD.
+  The app's own menu and the Window menu are the compositor's.
+- The window's close button calls win->close if set, and then the window is
+  yours to k_close(), maybe after a k_alert().
+- A window or widget is freed by k_close() or k_remove(); what you keep in ->u
+  is yours.  Widgets may be removed from their own callbacks.
+- Rows and columns give each child its natural size and the rest to flex.
+  A child without a height of its own fills the row.
+- Your own widget: struct kw first, k_new(), set draw and event, and minw and
+  minh if it goes inside k_scroll().  Draw only what the clip needs
+  (cairo_clip_extents) and k_visible() tells what is on the screen.  Smooth
+  scrolling, inertia and the bars come from k_scroll().
+- An editor's canvas gets keys as KKEY with text, commands as KCMD, and uses
+  k_layout() for a pango layout in the right font (KMONO for a fixed one).
+- Icons are names: ours in share/icons first (folder, text-x-generic,
+  image-x-generic, audio-x-generic, video-x-generic, package-x-generic,
+  application-x-executable, user-trash, carbine-files, carbine-edit), then
+  hicolor, elementary, Papirus, Adwaita.  Symbols for buttons, sidebars and
+  menus are in share/symbols, drawn in the current colour.
+- In KSIDEBAR a cell's icon is a symbol.
+- Drag and drop needs a compositor that has it; until then k_drag() does
+  nothing and the rest works.
+
+THE COMPOSITOR MUST HAVE
+
+xdg-shell with popup grabs, layer-shell with popups, xdg-decoration, wl_seat 5
+or later; for all of the behaviour also proto/desk.xml, wl_data_device with
+drags, cursor-shape.

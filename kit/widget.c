@@ -378,8 +378,11 @@ split_layout(struct kw *w)
 static void
 split_draw(struct kw *w, cairo_t *cr)
 {
+	struct kw *l = w->kids;
+
 	k_color(cr, KC_LINE);
-	cairo_paint(cr);
+	cairo_rectangle(cr, l->w, 0, !l->hidden, w->h);
+	cairo_fill(cr);
 }
 
 static int
