@@ -114,11 +114,15 @@ test: all
 BIN=	${DESTDIR}${PREFIX}/bin
 LIBEXEC=	${DESTDIR}${PREFIX}/libexec
 DATA=	${DESTDIR}${PREFIX}/share/carbine
+ICONS=	${DESTDIR}${PREFIX}/share/icons
 install: all
 	mkdir -p ${BIN} ${LIBEXEC} ${DATA}
 	install -s ${O}/carbine ${O}/swc-launch ${BIN}
 	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${LIBEXEC}
-	cp -R kit/share/ ${DATA}/
+	cp -R kit/share/. ${DATA}
+	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
+	mkdir -p ${ICONS}
+	cp -R art/icons/Carbine ${ICONS}
 
 clean:
 	rm -rf ${O}

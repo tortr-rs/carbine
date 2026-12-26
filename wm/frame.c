@@ -7,10 +7,12 @@
 /* What the compositor draws itself: title bars, shadows, background, labels, the
  * app switcher. Everything about the look is in this file. */
 #include <pango/pangocairo.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "carbine.h"
 #include "kit.h"
@@ -45,6 +47,9 @@ static const struct ball {
 }, off =
 	{ { 0x929292, 0xb1b1b1, 0xc8c8c8 }, { 0xb4b4b4, 0xd4d4d4, 0xe4e4e4 }, .7, .3, 0 };
 
+static const char *const wallpapers[] = {	/* installed, or in the source tree */
+	"../share/carbine/wallpaper.png", "../art/wallpaper/arches-2560x1600.png"
+};
 #define BACK_TOP 0x3c5a8c		/* with no picture */
 #define BACK_BOTTOM 0x8fa9cc
 
@@ -78,7 +83,7 @@ stop(cairo_pattern_t *g, double at, uint32_t c)
 	    (c >> 8 & 255) / 255., (c & 255) / 255.);
 }
 
-/* Shadows and background: $CARBINE_BACKGROUND, a PNG, to cover the screen; or a soft grey. */
+/* Shadows and background: $CARBINE_BACKGROUND, a PNG, or ours, to cover the screen. */
 void
 look_init(void)
 {
@@ -89,6 +94,7 @@ look_init(void)
 	cairo_t *cr = cairo_create(s);
 	cairo_pattern_t *g;
 	double iw, ih, k;
+	char path[PATH_MAX + 64];
 	int i;
 
 	g = cairo_pattern_create_linear(0, 0, 0, h);
@@ -97,6 +103,11 @@ look_init(void)
 	cairo_set_source(cr, g);
 	cairo_paint(cr);
 	cairo_pattern_destroy(g);
+	for (i = 0; !file && i < (int)nitems(wallpapers); i++) {
+		snprintf(path, sizeof(path), "%s/%s", here, wallpapers[i]);
+		if (access(path, R_OK) == 0)
+			file = path;
+	}
 	if (file) {
 		im = cairo_image_surface_create_from_png(file);
 		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) {

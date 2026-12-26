@@ -69,6 +69,7 @@ enum { B_NONE = -1, B_CLOSE, B_MINIMISE, B_ZOOM, B_LAST };
 /* main.c */
 extern struct wl_display *server;
 extern struct swc_screen *screen;
+extern char here[];			/* directory of this program */
 int	is_shell(const struct wl_client *);
 void	cursor(const char *);
 

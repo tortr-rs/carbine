@@ -33,7 +33,7 @@ static struct part {
 	int fails;
 } parts[] = { { "bar" }, { "dock" } };
 
-static char here[PATH_MAX];		/* where our own program is */
+char here[PATH_MAX];		/* where our own program is */
 
 int
 is_shell(const struct wl_client *c)

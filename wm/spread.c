@@ -74,7 +74,7 @@ frame(uint32_t time)
 	if (dim != to) {
 		dim = lround(mix(dimfrom, to, MIN((double)(now - began) / LENGTH, 1)));
 		swc_set_dim(dim);
-		if (dim == DIM)
+		if (spreading && dim == DIM)
 			names(over);
 	}
 	wl_list_for_each(w, &wins, link) {
@@ -213,7 +213,7 @@ spread_hover(int x, int y)
 	if (w == over)
 		return;
 	over = w;
-	if (dim == DIM)
+	if (spreading && dim == DIM)
 		names(over);
 }
 
@@ -223,6 +223,6 @@ spread_gone(struct win *w)
 	w->anim.on = 0;
 	if (over == w)
 		over = NULL;
-	if (dim == DIM)
+	if (spreading && dim == DIM)
 		names(over);
 }
