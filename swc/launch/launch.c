@@ -260,6 +260,14 @@ handle_socket_data(int socket)
 				goto fail;
 			}
 			drm_fds[num_drm_fds++] = fd;
+		} else if (device_is_tty(st.st_rdev)) {
+			/* the console's framebuffer: no console but ours */
+			struct stat own;
+
+			if (fstat(tty_fd, &own) == -1 || own.st_rdev != st.st_rdev) {
+				fprintf(stderr, "%s is another console\n", path);
+				goto fail;
+			}
 		} else {
 			fprintf(stderr, "requested fd is not a video or input device\n");
 			goto fail;
@@ -296,6 +304,13 @@ done:
 static void
 find_vt(char *vt, size_t size)
 {
+	const char *tty = ttyname(STDIN_FILENO);
+
+	/* the console we were started on, if any */
+	if (tty && strncmp(tty, "/dev/ttyv", 9) == 0 && strlen(tty) < size) {
+		strcpy(vt, tty);
+		return;
+	}
 	char *vtnr;
 	int tty0_fd, vt_num;
 
