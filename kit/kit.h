@@ -141,6 +141,7 @@ struct kw *k_space(int size);		/* 0: takes what is left */
 struct kw *k_split(struct kw *left, struct kw *right, int width);
 struct kw *k_scroll(struct kw *);	/* child as big as its minw, minh */
 void	k_scrollto(struct kw *scroll, int x, int y);
+void	k_scroll_always(struct kw *scroll);	/* the bar at the right stays, empty when all fits */
 
 struct kw *k_label(const char *, int style);
 void	k_label_set(struct kw *, const char *);
@@ -207,12 +208,14 @@ struct kwin {
 	struct kw *focus;
 	void	(*close)(struct kwin *);	/* NULL: k_close() */
 	int	(*key)(struct kwin *, struct kev *);	/* what no widget used */
+	void	(*fit)(struct kwin *, int *w, int *h);	/* change a size it is about to get, as to whole lines */
 	void	*u;
 	struct ksurf *s;
 };
 
 struct kwin *k_window(const char *title, int w, int h);
 void	k_title(struct kwin *, const char *);
+void	k_resize(struct kwin *, int w, int h);	/* nothing while it fills the screen */
 void	k_content(struct kwin *, struct kw *);
 void	k_close(struct kwin *);
 int	k_nwins(void);

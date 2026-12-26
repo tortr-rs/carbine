@@ -137,7 +137,7 @@ entry_run(struct entry *e, char **files)
 	int n = 0, i, put = 0, quote;
 
 	if (e->term) {
-		argv[n++] = getenv("TERMINAL") ? getenv("TERMINAL") : "foot";
+		argv[n++] = getenv("TERMINAL") ? getenv("TERMINAL") : "barrel";
 		argv[n++] = "-e";
 	}
 	while (*p && n < 64) {

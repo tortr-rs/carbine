@@ -40,7 +40,7 @@ struct ksurf {
 	int	x, y;			/* a popup: from its parent's corner */
 	int	margin;			/* a popup: room for the shadow */
 	int	toolbar;		/* its height, as last told */
-	int	opaque, ready, need, anim, dead, bottom;
+	int	opaque, ready, need, anim, dead, bottom, filled;	/* filled: maximised or full screen */
 	struct kwin *win;
 	void	(*draw)(struct ksurf *, cairo_t *);
 	void	(*gone)(struct ksurf *);
@@ -74,6 +74,7 @@ void	surf_resize(struct ksurf *, int w, int h);
 struct ksurf *surf_popup(struct ksurf *up, int x, int y, int w, int h, int margin,
 	    int aw, int ah, uint32_t gravity, void (*draw)(struct ksurf *, cairo_t *));
 void	set_cursor(int);
+xkb_keysym_t latin(struct xkb_state *, xkb_keycode_t);
 
 void	place(struct kw *, int x, int y, int w, int h);
 struct kw *field_new(void (*enter)(struct kw *), void (*blur)(struct kw *), void *u);

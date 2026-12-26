@@ -47,7 +47,7 @@ static struct wl_data_device_manager *dataman;
 static struct output *outputs;
 static struct ksurf *surfs;
 static struct ktimer *timers;
-static struct watch watches[32];
+static struct watch *watches;
 static int nwatch, done, nwins;
 static const char *appid;
 
@@ -143,8 +143,8 @@ run_timers(void)
 void
 k_watch(int fd, void (*f)(int, void *), void *u)
 {
-	if (nwatch == nitems(watches))
-		errx(1, "too many watched files");
+	if ((watches = reallocarray(watches, nwatch + 1, sizeof *watches)) == NULL)
+		err(1, NULL);
 	watches[nwatch++] = (struct watch){ fd, f, u };
 }
 
@@ -450,11 +450,18 @@ top_configure(void *u, struct xdg_toplevel *top, int32_t w, int32_t h, struct wl
 	uint32_t *p;
 	int active = 0;
 
+	s->filled = 0;
 	wl_array_for_each(p, st)
 		if (*p == XDG_TOPLEVEL_STATE_ACTIVATED)
 			active = 1;
-	if (w > 0 && h > 0 && (w != s->w || h != s->h))
-		surf_resize(s, w, h);
+		else if (*p == XDG_TOPLEVEL_STATE_MAXIMIZED || *p == XDG_TOPLEVEL_STATE_FULLSCREEN)
+			s->filled = 1;
+	if (w > 0 && h > 0) {
+		if (s->win->fit && !s->filled)
+			s->win->fit(s->win, &w, &h);
+		if (w != s->w || h != s->h)
+			surf_resize(s, w, h);
+	}
 	if (active != s->win->active)
 		win_active(s->win, active);
 }
@@ -601,6 +608,13 @@ k_window(const char *title, int w, int h)
 	wl_surface_commit(s->wl);
 	nwins++;
 	return win;
+}
+
+void
+k_resize(struct kwin *win, int w, int h)
+{
+	if (!win->s->filled && (w != win->w || h != win->h))
+		surf_resize(win->s, w, h);
 }
 
 struct kwin *
@@ -897,6 +911,23 @@ static const struct wl_pointer_listener ptr_listener = {
 
 /* keyboard */
 
+/* shortcuts are Latin letters: on another layout, what the key is on the first Latin one */
+xkb_keysym_t
+latin(struct xkb_state *st, xkb_keycode_t code)
+{
+	xkb_keysym_t sym = xkb_state_key_get_one_sym(st, code);
+	struct xkb_keymap *map = xkb_state_get_keymap(st);
+	const xkb_keysym_t *v;
+	xkb_layout_index_t l;
+
+	if (sym > 0x7f)
+		for (l = 0; l < xkb_keymap_num_layouts_for_key(map, code); l++)
+			if (xkb_keymap_key_get_syms_by_level(map, code, l,
+			    xkb_state_key_get_level(st, code, l), &v) == 1 && v[0] <= 0x7f)
+				return v[0];
+	return sym;
+}
+
 static void
 key_send(uint32_t code)
 {
@@ -914,6 +945,8 @@ key_send(uint32_t code)
 			xkb_compose_state_get_utf8(compose, e.text, sizeof e.text);
 		}
 	}
+	if (e.mods & (KCTRL | KSUPER))
+		e.sym = latin(kstate, code);
 	if (e.mods & (KCTRL | KSUPER) || (unsigned char)e.text[0] < ' ' || e.text[0] == 0x7f)
 		e.text[0] = 0;
 	if (menu_open())
@@ -1156,8 +1189,8 @@ void k_quit(void) { done = 1; }
 int
 k_loop(void)
 {
-	struct pollfd p[nitems(watches) + 1];
-	struct watch w[nitems(watches)];
+	static struct pollfd *p;
+	static struct watch *w;
 	struct ksurf *s;
 	int i, j, n, wait;
 
@@ -1171,6 +1204,9 @@ k_loop(void)
 				surf_paint(s);
 		if (done)
 			break;
+		n = nwatch;
+		if ((p = reallocarray(p, n + 1, sizeof *p)) == NULL || (w = reallocarray(w, n + 1, sizeof *w)) == NULL)
+			err(1, NULL);
 		if (wl_display_prepare_read(dpy) < 0)
 			continue;
 		p[0] = (struct pollfd){ wl_display_get_fd(dpy), POLLIN, 0 };
@@ -1181,7 +1217,6 @@ k_loop(void)
 			}
 			p[0].events |= POLLOUT;
 		}
-		n = nwatch;
 		for (i = 0; i < n; i++) {
 			w[i] = watches[i];
 			p[i + 1] = (struct pollfd){ w[i].fd, POLLIN, 0 };
@@ -1202,7 +1237,8 @@ k_loop(void)
 		}
 		for (i = 0; i < n; i++)
 			for (j = 0; p[i + 1].revents && j < nwatch; j++)
-				if (watches[j].fd == w[i].fd && watches[j].f == w[i].f) {
+				/* the number may belong to another file by now */
+				if (watches[j].fd == w[i].fd && watches[j].f == w[i].f && watches[j].u == w[i].u) {
 					w[i].f(w[i].fd, w[i].u);
 					break;
 				}

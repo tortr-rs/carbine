@@ -13,7 +13,7 @@
 
 struct boxw { struct kw w; int gap, pad, col, line; };
 struct splitw { struct kw w; int left; struct kw *grip; };
-struct scrollw { struct kw w; double ox, oy; int vw, vh; };
+struct scrollw { struct kw w; double ox, oy; int vw, vh, always; };
 struct barw { struct kw w; int vert, press, wait; double off, pos; struct ktimer *t; };
 struct labelw { struct kw w; char *text; int style; };
 struct buttonw { struct kw w; char *text, *symbol; void (*f)(struct kw *); int on, key, down; struct ktimer *t; };
@@ -437,7 +437,7 @@ scroll_layout(struct kw *w)
 {
 	struct scrollw *s = (struct scrollw *)w;
 	struct kw *c = w->kids;
-	int i, cw, ch, v = 0, h = 0;
+	int i, cw, ch, v = s->always, h = 0;
 
 	if (c == NULL || c->next == NULL)
 		return;
@@ -637,6 +637,14 @@ k_scroll(struct kw *c)
 	}
 	s->w.layout = scroll_layout;
 	return &s->w;
+}
+
+void
+k_scroll_always(struct kw *w)
+{
+	((struct scrollw *)w)->always = 1;
+	if (w->win)
+		win_layout(w->win);
 }
 
 /* label */
