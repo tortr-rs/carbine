@@ -42,6 +42,7 @@ static Term *cur;
 #define ISCONTROL(c)		(ISCONTROLC0(c) || ISCONTROLC1(c))
 #define ISDELIM(u)		(u && wcschr(worddelimiters, u))
 #define TLINE(y)		TLINEOF(cur, y)
+#define CELL(y, x)		TCELL(TLINE(y), x)
 #define TFIRST			(IS_SET(MODE_ALTSCREEN) ? 0 : -term.histn)
 
 enum cursor_movement {
@@ -138,6 +139,65 @@ xrealloc(void *p, size_t len)
 	return p;
 }
 
+const Glyph tblank = { ' ', 0, defaultfg, defaultbg };
+
+#define USE(l, n)	(USED(l) = MAX(USED(l), (Rune)(n)))
+
+static Line
+newline(int col)
+{
+	Line l = xrealloc(NULL, (col + 1) * sizeof(Glyph));
+
+	l++;
+	USED(l) = ROOM(l) = col;
+	return l;
+}
+
+/* what is in it, without the blank end */
+static int
+usedof(const Glyph *l)
+{
+	int n = USED(l);
+
+	while (n > 0 && l[n-1].u == ' ' && l[n-1].mode == 0 && l[n-1].bg == defaultbg)
+		n--;
+	return n;
+}
+
+/* as long as what is in it, or n if that is more */
+static Line
+fitline(Line l, int n)
+{
+	int x, used = usedof(l);
+
+	n = MAX(n, used);
+	if (n != (int)ROOM(l))
+		l = (Line)xrealloc(l - 1, (n + 1) * sizeof(Glyph)) + 1;
+	for (x = used; x < n; x++)
+		l[x] = tblank;
+	USED(l) = used;
+	ROOM(l) = n;
+	return l;
+}
+
+/* one for the scrollback */
+static Line
+copyline(const Glyph *l)
+{
+	int used = usedof(l);
+	Line c = newline(used);
+
+	memcpy(c, l, used * sizeof(Glyph));
+	return c;
+}
+
+static void
+freeline(Line l)
+{
+	if (l)
+		free(l - 1);
+}
+
 size_t
 utf8decode(const char *c, Rune *u, size_t clen)
 {
@@ -211,11 +271,11 @@ utf8validate(Rune *u, size_t i)
 int
 tlinelen(Term *t, int y)
 {
-	int i = t->col;
 	const Glyph *l = TLINEOF(t, y);
+	int i = USED(l);
 
-	if (l[i - 1].mode & ATTR_WRAP)
-		return i;
+	if (i >= t->col && l[t->col - 1].mode & ATTR_WRAP)
+		return t->col;
 
 	while (i > 0 && l[i - 1].u == ' ')
 		--i;
@@ -329,7 +389,7 @@ selsnap(int *x, int *y, int direction)
 		 * Snap around if the word wraps around at the end or
 		 * beginning of a line.
 		 */
-		prevgp = &TLINE(*y)[*x];
+		prevgp = CELL(*y, *x);
 		prevdelim = ISDELIM(prevgp->u);
 		for (;;) {
 			newx = *x + direction;
@@ -344,14 +404,14 @@ selsnap(int *x, int *y, int direction)
 					yt = *y, xt = *x;
 				else
 					yt = newy, xt = newx;
-				if (!(TLINE(yt)[xt].mode & ATTR_WRAP))
+				if (!(CELL(yt, xt)->mode & ATTR_WRAP))
 					break;
 			}
 
 			if (newx >= tlinelen(cur, newy))
 				break;
 
-			gp = &TLINE(newy)[newx];
+			gp = CELL(newy, newx);
 			delim = ISDELIM(gp->u);
 			if (!(gp->mode & ATTR_WDUMMY) && (delim != prevdelim
 					|| (delim && gp->u != prevgp->u)))
@@ -372,14 +432,14 @@ selsnap(int *x, int *y, int direction)
 		*x = (direction < 0) ? 0 : term.col - 1;
 		if (direction < 0) {
 			for (; *y > TFIRST; *y += direction) {
-				if (!(TLINE(*y-1)[term.col-1].mode
+				if (!(CELL(*y-1, term.col-1)->mode
 						& ATTR_WRAP)) {
 					break;
 				}
 			}
 		} else if (direction > 0) {
 			for (; *y < term.row-1; *y += direction) {
-				if (!(TLINE(*y)[term.col-1].mode
+				if (!(CELL(*y, term.col-1)->mode
 						& ATTR_WRAP)) {
 					break;
 				}
@@ -557,11 +617,11 @@ tfree(Term *t)
 	int i;
 
 	for (i = 0; i < t->row; i++) {
-		free(t->line[i]);
-		free(t->alt[i]);
+		freeline(t->line[i]);
+		freeline(t->alt[i]);
 	}
 	for (i = 0; i < HISTSIZE; i++)
-		free(t->hist[i]);
+		freeline(t->hist[i]);
 	free(t->line);
 	free(t->alt);
 	free(t->hist);
@@ -588,11 +648,12 @@ tswapscreen(void)
 static void
 blank(Line l)
 {
-	int x;
-	Glyph g = { .u = ' ', .fg = term.c.attr.fg, .bg = term.c.attr.bg };
+	int x, n = term.c.attr.bg == defaultbg ? (int)USED(l) : term.col;
+	Glyph g = { .u = ' ', .fg = defaultfg, .bg = term.c.attr.bg };
 
-	for (x = 0; x < term.col; x++)
+	for (x = 0; x < n; x++)
 		l[x] = g;
+	USED(l) = term.c.attr.bg == defaultbg ? 0 : term.col;
 }
 
 void
@@ -626,9 +687,8 @@ tscrollup(int orig, int n, int copyhist)
 	if (copyhist && orig == 0 && !IS_SET(MODE_ALTSCREEN)) {
 		for (i = 0; i < n; i++) {
 			term.histi = (term.histi + 1) % HISTSIZE;
-			temp = term.hist[term.histi];
-			term.hist[term.histi] = term.line[i];
-			term.line[i] = temp ? temp : xrealloc(NULL, term.col * sizeof(Glyph));
+			freeline(term.hist[term.histi]);
+			term.hist[term.histi] = copyline(term.line[i]);
 		}
 		term.histn = MIN(term.histn + n, HISTSIZE);
 		term.pushed += n;
@@ -640,10 +700,10 @@ tscrollup(int orig, int n, int copyhist)
 	for (i = orig; i < orig+n; i++)
 		blank(term.line[i]);
 
-	for (i = orig; i <= term.bot-n; i++) {
-		temp = term.line[i];
-		term.line[i] = term.line[i+n];
-		term.line[i+n] = temp;
+	for (i = 0; i < n; i++) {
+		temp = term.line[orig];
+		memmove(term.line + orig, term.line + orig + 1, (term.bot - orig) * sizeof(Line));
+		term.line[term.bot] = temp;
 	}
 }
 
@@ -769,6 +829,7 @@ tsetchar(Rune u, const Glyph *attr, int x, int y)
 	}
 
 	term.dirty[y] = 1;
+	USE(term.line[y], x + 1);
 	term.line[y][x] = *attr;
 	term.line[y][x].u = u;
 }
@@ -791,11 +852,13 @@ tclearregion(int x1, int y1, int x2, int y2)
 
 	for (y = y1; y <= y2; y++) {
 		term.dirty[y] = 1;
+		if (term.c.attr.bg != defaultbg)
+			USE(term.line[y], x2 + 1);
 		for (x = x1; x <= x2; x++) {
 			gp = &term.line[y][x];
 			if (selected(cur, x, y))
 				selclear(cur);
-			gp->fg = term.c.attr.fg;
+			gp->fg = defaultfg;
 			gp->bg = term.c.attr.bg;
 			gp->mode = 0;
 			gp->u = ' ';
@@ -816,6 +879,7 @@ tdeletechar(int n)
 	size = term.col - src;
 	line = term.line[term.c.y];
 
+	USED(line) = term.col;
 	memmove(&line[dst], &line[src], size * sizeof(Glyph));
 	tclearregion(term.col-n, term.c.y, term.col-1, term.c.y);
 }
@@ -833,6 +897,7 @@ tinsertblank(int n)
 	size = term.col - dst;
 	line = term.line[term.c.y];
 
+	USED(line) = term.col;
 	memmove(&line[dst], &line[src], size * sizeof(Glyph));
 	tclearregion(src, term.c.y, dst - 1, term.c.y);
 }
@@ -1870,6 +1935,7 @@ check_control_code:
 	}
 
 	if (IS_SET(MODE_INSERT) && term.c.x+width < term.col) {
+		USED(term.line[term.c.y]) = term.col;
 		memmove(gp+width, gp, (term.col - term.c.x - width) * sizeof(Glyph));
 		gp->mode &= ~ATTR_WIDE;
 	}
@@ -1897,6 +1963,7 @@ check_control_code:
 				gp[2].u = ' ';
 				gp[2].mode &= ~ATTR_WDUMMY;
 			}
+			USE(term.line[term.c.y], term.c.x + 2);
 			gp[1].u = '\0';
 			gp[1].mode = ATTR_WDUMMY;
 		}
@@ -1986,12 +2053,12 @@ struct flow {
 static Line
 flowline(struct flow *f)
 {
-	Line l = xrealloc(NULL, f->col * sizeof(Glyph)), *p = &f->v[f->n++ % f->siz];
+	Line l = newline(f->col), *p = &f->v[f->n++ % f->siz];
 	int x;
 
 	for (x = 0; x < f->col; x++)
 		l[x] = f->fill;
-	free(*p);
+	freeline(*p);
 	*p = l;
 	f->x = 0;
 	return l;
@@ -2006,7 +2073,7 @@ reflow(int col, int row)
 {
 	struct flow f = { .siz = HISTSIZE + row, .col = col };
 	int y, x, len, last, top = 0, wide, wrapped = 0, full, n, next;
-	Line l, o = NULL, *newline;
+	Line l, o = NULL, *lines;
 
 	for (last = term.row - 1; last > term.c.y && tlinelen(cur, last) == 0; last--)
 		;
@@ -2017,10 +2084,6 @@ reflow(int col, int row)
 
 	for (y = -term.histn; y <= last; y++) {
 		l = TLINE(y);
-		/* what the last cell can fill in again is no text */
-		for (len = term.col; len > 0 && l[len-1].u == ' ' && !(l[len-1].mode & ATTR_WRAP) &&
-		    l[len-1].bg == l[term.col-1].bg && l[len-1].mode == l[term.col-1].mode; len--)
-			;
 		if (col == term.col) {	/* as it is */
 			if (y == 0)
 				top = f.n;
@@ -2028,7 +2091,7 @@ reflow(int col, int row)
 				f.cy = f.n;
 				f.cx = term.c.x;
 			}
-			free(f.v[f.n % f.siz]);
+			freeline(f.v[f.n % f.siz]);
 			f.v[f.n++ % f.siz] = l;
 			if (y < 0)
 				term.hist[(term.histi + 1 + y + HISTSIZE) % HISTSIZE] = NULL;
@@ -2036,6 +2099,11 @@ reflow(int col, int row)
 				term.line[y] = NULL;
 			continue;
 		}
+		l = fitline(l, term.col);
+		/* what the last cell can fill in again is no text */
+		for (len = term.col; len > 0 && l[len-1].u == ' ' && !(l[len-1].mode & ATTR_WRAP) &&
+		    l[len-1].bg == l[term.col-1].bg && l[len-1].mode == l[term.col-1].mode; len--)
+			;
 		if (!wrapped) {
 			f.fill = l[term.col-1];
 			f.fill.u = ' ';
@@ -2073,7 +2141,7 @@ reflow(int col, int row)
 			f.cy = f.n - 1;
 			f.cx = f.x + term.c.x - len;
 		}
-		free(l);
+		freeline(l);
 		if (y < 0)
 			term.hist[(term.histi + 1 + y + HISTSIZE) % HISTSIZE] = NULL;
 		else
@@ -2087,36 +2155,36 @@ reflow(int col, int row)
 	LIMIT(top, MAX(f.n - f.siz, 0), f.n);
 
 	for (y = 0; y < term.row; y++)
-		free(term.line[y]);
+		freeline(term.line[y]);
 	for (y = 0; y < HISTSIZE; y++) {
-		free(term.hist[y]);
+		freeline(term.hist[y]);
 		term.hist[y] = NULL;
 	}
 	n = MIN(top - MAX(f.n - f.siz, 0), HISTSIZE);
 	for (y = 0; y < n; y++) {
-		term.hist[y] = f.v[(top - n + y) % f.siz];
+		term.hist[y] = fitline(f.v[(top - n + y) % f.siz], 0);
 		f.v[(top - n + y) % f.siz] = NULL;
 	}
 	term.histn = n;
 	term.histi = MAX(n - 1, 0);
-	newline = xrealloc(NULL, row * sizeof(Line));
+	lines = xrealloc(NULL, row * sizeof(Line));
 	f.fill = (Glyph){ ' ', 0, defaultfg, defaultbg };
 	for (y = 0; y < row; y++) {
-		newline[y] = NULL;
+		lines[y] = NULL;
 		if (top + y < f.n) {
-			newline[y] = f.v[(top + y) % f.siz];
+			lines[y] = fitline(f.v[(top + y) % f.siz], col);
 			f.v[(top + y) % f.siz] = NULL;
 		}
-		if (newline[y] == NULL) {
-			newline[y] = xrealloc(NULL, col * sizeof(Glyph));
+		if (lines[y] == NULL) {
+			lines[y] = newline(col);
 			for (x = 0; x < col; x++)
-				newline[y][x] = f.fill;
+				lines[y][x] = f.fill;
 		}
 	}
 	free(term.line);
-	term.line = newline;
+	term.line = lines;
 	for (y = 0; y < f.siz; y++)
-		free(f.v[y]);
+		freeline(f.v[y]);
 	free(f.v);
 
 	term.c.y = MIN(MAX(f.cy - top, 0), row - 1);
@@ -2137,7 +2205,7 @@ resizealt(int col, int row, int y0)
 	int y, x;
 
 	for (y = 0; y < row; y++) {
-		l[y] = xrealloc(NULL, col * sizeof(Glyph));
+		l[y] = newline(col);
 		for (x = 0; x < col; x++)
 			l[y][x] = y + y0 < term.row && x < term.col ? term.alt[y+y0][x] :
 			    (Glyph){ ' ', 0, defaultfg, defaultbg };
@@ -2145,7 +2213,7 @@ resizealt(int col, int row, int y0)
 			l[y][col-1] = (Glyph){ ' ', 0, l[y][col-1].fg, l[y][col-1].bg };
 	}
 	for (y = 0; y < term.row; y++)
-		free(term.alt[y]);
+		freeline(term.alt[y]);
 	free(term.alt);
 	term.alt = l;
 }
@@ -2174,7 +2242,7 @@ tresize(Term *t, int col, int row)
 	else {
 		term.line = xrealloc(NULL, row * sizeof(Line));
 		for (i = 0; i < row; i++) {
-			term.line[i] = xrealloc(NULL, col * sizeof(Glyph));
+			term.line[i] = newline(col);
 			term.line[i][0] = term.c.attr;
 			for (int x = 1; x < col; x++)
 				term.line[i][x] = term.line[i][0];
@@ -2244,8 +2312,8 @@ tfind(Term *t, const Rune *s, int n, int up)
 		for (p = at, k = 0; p < all; p++) {
 			y = p / term.col + first;
 			x = p % term.col;
-			g = &TLINE(y)[x];
-			if (x == 0 && p > at && !(TLINE(y-1)[term.col-1].mode & ATTR_WRAP))
+			g = CELL(y, x);
+			if (x == 0 && p > at && !(CELL(y-1, term.col-1)->mode & ATTR_WRAP))
 				break;
 			if (g->mode & ATTR_WDUMMY && k > 0)
 				continue;
@@ -2423,16 +2491,16 @@ turl(Term *t, int x, int y, char *s, size_t size)
 	first = TFIRST;
 	all = (term.row - first) * term.col;
 	at = (y - first) * term.col + x;
-#define CELL(p)		(&TLINE((p) / term.col + first)[(p) % term.col])
-#define JOINED(p)	((p) % term.col != term.col - 1 || CELL(p)->mode & ATTR_WRAP)
-	if (!BETWEEN(at, 0, all - 1) || !isurl(CELL(at)->u))
+#define AT(p)		CELL((p) / term.col + first, (p) % term.col)
+#define JOINED(p)	((p) % term.col != term.col - 1 || AT(p)->mode & ATTR_WRAP)
+	if (!BETWEEN(at, 0, all - 1) || !isurl(AT(at)->u))
 		return 0;
-	for (a = at; a > 0 && at - a < 2048 && JOINED(a - 1) && isurl(CELL(a - 1)->u); a--)
+	for (a = at; a > 0 && at - a < 2048 && JOINED(a - 1) && isurl(AT(a - 1)->u); a--)
 		;
-	for (b = at; b < all - 1 && b - at < 2048 && JOINED(b) && isurl(CELL(b + 1)->u); b++)
+	for (b = at; b < all - 1 && b - at < 2048 && JOINED(b) && isurl(AT(b + 1)->u); b++)
 		;
 	for (p = a; p <= b && n + UTF_SIZ < size; p++) {
-		g = CELL(p);
+		g = AT(p);
 		if (p == at)
 			here = n;
 		if (!(g->mode & ATTR_WDUMMY))

@@ -91,13 +91,12 @@ enum { defaultcs = 256, defaultrcs, defaultfg, defaultbg, NCOLOR };
 
 typedef unsigned char uchar;
 typedef unsigned int uint;
-typedef unsigned short ushort;
 
 typedef uint_least32_t Rune;
 
 typedef struct {
 	Rune u;           /* character code */
-	ushort mode;      /* attribute flags */
+	uint mode;        /* attribute flags */
 	uint32_t fg;      /* foreground  */
 	uint32_t bg;      /* background  */
 } Glyph;
@@ -196,6 +195,12 @@ typedef struct {
 
 /* y from -t->histn to t->row - 1 */
 #define TLINEOF(t, y)	((y) < 0 ? (t)->hist[((t)->histi + 1 + (y) + HISTSIZE) % HISTSIZE] : (t)->line[y])
+/* Before each line is how much of it was ever written to; from there on it is blank.
+ * One in the scrollback is no longer than that. */
+#define USED(l)		((l)[-1].u)
+#define ROOM(l)		((l)[-1].fg)
+#define TCELL(l, x)	((Rune)(x) < USED(l) ? &(l)[x] : &tblank)
+extern const Glyph tblank;
 
 Term *tnew(int, int, const uint32_t *);
 void tfree(Term *);

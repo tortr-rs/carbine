@@ -277,13 +277,13 @@ draw_line(struct view *v, cairo_t *cr, int y, int top)
 	const Glyph *l = TLINEOF(v->t, y);
 	struct font *f = v->font;
 	uint32_t fg, bg, last = 0, ground;
-	int x, from = 0, col = v->t->col;
+	int x, from = 0, col = v->t->col, n = MIN((int)USED(l), col);
 
 	ground = tcolor(v->t, !v->flash != !(v->t->win & MODE_REVERSE) ? defaultfg : defaultbg);
 	for (x = 0; x <= col; x++) {
 		if (x < col) {
-			ink(v, &l[x], selected(v->t, x, y), &fg, &bg);
-			if (l[x].mode & ATTR_WDUMMY && x > 0)
+			ink(v, TCELL(l, x), selected(v->t, x, y), &fg, &bg);
+			if (x > 0 && TCELL(l, x)->mode & ATTR_WDUMMY)
 				bg = last;
 		}
 		if (x == 0)
@@ -298,7 +298,7 @@ draw_line(struct view *v, cairo_t *cr, int y, int top)
 			last = bg;
 		}
 	}
-	for (x = 0; x < col; x++) {
+	for (x = 0; x < n; x++) {
 		if ((l[x].u <= ' ' && !(l[x].mode & (ATTR_UNDERLINE | ATTR_STRUCK))) || l[x].mode & ATTR_WDUMMY)
 			continue;
 		ink(v, &l[x], selected(v->t, x, y), &fg, &bg);
