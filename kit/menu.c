@@ -142,7 +142,7 @@ menu_draw(struct ksurf *s, cairo_t *cr)
 		}
 		k_color(cr, on ? KC_SELTEXT : KC_TEXT);
 		if (!usable(it))
-			cairo_set_source_rgba(cr, 0.13, 0.14, 0.16, 0.32);
+			cairo_set_source_rgba(cr, 0.13, 0.14, 0.16, it->f || it->sub ? 0.32 : 0.7);
 		if (it->flags & KTICK)
 			k_symbol(cr, "tick", 11, y + 6, 12);
 		k_text(cr, it->title, m->tick ? 28 : 15, y + 3, 0, 0);
@@ -208,6 +208,8 @@ menu_new(struct ksurf *up, struct kitem *items, int x, int y, int aw, uint32_t g
 		m->n++;
 		if (i->flags & KTICK)
 			m->tick = 1;
+		if (i->flags & KSLIDER)
+			m->w = MAX(m->w, 180);
 		if (isline(i))
 			continue;
 		k_textsize(i->title, 0, 0, &w, NULL);

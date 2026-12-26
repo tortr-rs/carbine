@@ -4,6 +4,8 @@
 
 #include <sys/stat.h>
 #include <err.h>
+#include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -448,13 +450,13 @@ draw_item(cairo_t *cr, struct item *i, uint32_t now)
 			cairo_fill(cr);
 		}
 		image(cr, i->icon, x + s * 0.3, wy + h * 0.32, s * 0.4, 0.999);
-	} else
+	} else {
+		if (i == dropon) {
+			cairo_set_source_rgba(cr, 0, 0, 0.05, 0.16);
+			k_rrect(cr, x - 4, y - 4, s + 8, s + 8, 12);
+			cairo_fill(cr);
+		}
 		image(cr, i->kind == TRASH ? (full ? "user-trash-full" : "user-trash") : i->icon, x, y, s, 1);
-	if (i == dropon) {
-		cairo_set_source_rgba(cr, 0.23, 0.36, 1, 0.8);
-		cairo_set_line_width(cr, 2.5);
-		k_rrect(cr, x - 2, y - 2, s + 4, s + 4, 10);
-		cairo_stroke(cr);
 	}
 	if (i->kind == APP && i->app && !i->gone) {
 		cairo_set_source_rgba(cr, 0.13, 0.14, 0.17, 0.75);
@@ -658,11 +660,30 @@ drop(void)
 }
 
 static void
+told(int n, void *u)
+{
+	k_close(askwin);
+	askwin = NULL;
+}
+
+static void
 bin(char **paths)
 {
-	for (; *paths; paths++)
-		if (k_trash(*paths) < 0)
-			warn("%s", *paths);
+	static const char *const b[] = { "OK", NULL };
+	char msg[PATH_MAX + 64];
+	const char *why;
+
+	for (; *paths; paths++) {
+		if (k_trash(*paths) == 0)
+			continue;
+		why = errno == EXDEV ? "It is on another disk, which has no Trash." : strerror(errno);
+		snprintf(msg, sizeof msg, "“%s” did not go to the Trash", strrchr(*paths, '/') + 1);
+		if (askwin == NULL) {
+			askwin = k_layer("ask", 3, 1 | 2 | 4 | 8, 0, 0, -1, 1);
+			k_alert(askwin, msg, why, b, told, NULL);
+		}
+		break;
+	}
 	full = k_trashcount() > 0;
 }
 

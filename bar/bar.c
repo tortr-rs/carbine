@@ -37,7 +37,7 @@ static void mute(struct kitem *i) { status_volume(st.volume, !st.mute); k_dirty(
 static struct kitem logomenu[] = {
 	{ "About This Computer", NULL, about },
 	{ "-" },
-	{ "Settings…", .flags = KOFF },
+	{ "Settings…", NULL, about, .flags = KOFF },
 	{ "-" },
 	{ "Lock", NULL, lock },
 	{ "Log Out…", NULL, leave, (void *)LOGOUT },
