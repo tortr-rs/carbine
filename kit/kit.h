@@ -146,6 +146,7 @@ void	k_label_set(struct kw *, const char *);
 struct kw *k_button(const char *, void (*f)(struct kw *), void *u);
 struct kw *k_iconbutton(const char *symbol, void (*f)(struct kw *), void *u);
 void	k_button_on(struct kw *, int);	/* pressed in */
+void	k_button_key(struct kw *, int);	/* 1: blue, answers Return; 2: answers Escape */
 
 struct kw *k_field(const char *hint, void (*change)(struct kw *),
 	    void (*enter)(struct kw *), void *u);

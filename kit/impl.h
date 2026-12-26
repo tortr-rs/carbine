@@ -1,0 +1,104 @@
+/*-
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#ifndef IMPL_H
+#define IMPL_H
+
+#include <wayland-client.h>
+#include <xkbcommon/xkbcommon.h>
+
+#include "kit.h"
+#include "desk-client.h"
+#include "wlr-layer-shell-client.h"
+#include "xdg-shell-client.h"
+
+#define nitems(a)	(sizeof(a) / sizeof((a)[0]))
+#define MAX(a, b)	((a) > (b) ? (a) : (b))
+#define MIN(a, b)	((a) < (b) ? (a) : (b))
+#define CLAMP(x, a, b)	((x) < (a) ? (a) : (x) > (b) ? (b) : (x))
+
+struct box { int x0, y0, x1, y1; };
+
+struct buf {
+	struct wl_buffer *wl;
+	cairo_surface_t *img;
+	void	*mem;
+	size_t	size;
+	int	w, h, busy;
+	struct box dirty;
+};
+
+struct ksurf {
+	struct wl_surface *wl;
+	struct xdg_surface *xdg;
+	struct xdg_toplevel *top;
+	struct xdg_popup *pop;
+	struct zwlr_layer_surface_v1 *layer;
+	struct wl_callback *frame;
+	struct wl_output *out;
+	struct buf buf[3];
+	struct box damage;
+	int	w, h, scale;
+	int	x, y;			/* a popup: from its parent's corner */
+	int	margin;			/* a popup: room for the shadow */
+	int	opaque, ready, need, anim, dead;
+	struct kwin *win;
+	void	(*draw)(struct ksurf *, cairo_t *);
+	void	(*gone)(struct ksurf *);
+	void	*u;
+	struct ksurf *parent, *next;
+};
+
+struct seat {
+	struct wl_seat *wl;
+	struct wl_pointer *ptr;
+	struct wl_keyboard *kbd;
+	struct ksurf *s;		/* under the pointer */
+	struct ksurf *ks;		/* with the keyboard */
+	double	x, y;
+	uint32_t serial, enter;
+	unsigned mods;
+	int	cursor;
+	struct kw *hover, *down, *over;
+};
+
+extern struct wl_display *dpy;
+extern struct wl_compositor *compositor;
+extern struct desk_app_v1 *desk;
+extern struct seat seat;
+
+void	start(const char *id, int app);
+struct ksurf *surf_new(void (*draw)(struct ksurf *, cairo_t *));
+void	surf_free(struct ksurf *);
+void	surf_dirty(struct ksurf *, int x, int y, int w, int h);
+void	surf_resize(struct ksurf *, int w, int h);
+struct ksurf *surf_popup(struct ksurf *up, int x, int y, int w, int h, int margin,
+	    int aw, int ah, uint32_t gravity, void (*draw)(struct ksurf *, cairo_t *));
+void	set_cursor(int);
+
+void	place(struct kw *, int x, int y, int w, int h);
+struct kw *field_new(const char *hint, void (*change)(struct kw *), void (*enter)(struct kw *),
+	    void (*blur)(struct kw *), void *u);
+void	win_draw(struct ksurf *, cairo_t *);
+void	win_layout(struct kwin *);
+void	win_pointer(struct kwin *, struct kev *);
+void	win_leave(struct kwin *);
+void	win_key(struct kwin *, struct kev *);
+void	win_active(struct kwin *, int);
+void	win_frames(struct kwin *, uint32_t);
+void	win_gone(struct kwin *);
+int	win_drag(struct kwin *, struct kev *);
+int	send_ev(struct kw *, struct kev *);
+
+int	menu_open(void);
+void	menu_pointer(struct ksurf *, struct kev *);
+void	menu_key(struct kev *);
+int	app_key(struct kev *);
+
+void	clip_init(struct wl_data_device_manager *, struct wl_seat *);
+char	**uri_parse(const char *);
+void	*xmalloc(size_t);
+char	*xstrdup(const char *);
+
+#endif
