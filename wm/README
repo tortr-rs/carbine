@@ -6,6 +6,40 @@ starts it on a console. Where the picture goes is chosen when it starts: a DRM
 device if one opens, else the console's own framebuffer, vt(4). SWC_VT=1 skips
 DRM.
 
+It starts carbine-bar and carbine-dock, which it looks for in ../libexec, next
+to itself and in the build tree, and starts them again if they end. TERM ends it
+and gives the console back.
+
+	CARBINE_BACKGROUND=FILE.png	a picture to cover the screen
+	XCURSOR_THEME, XCURSOR_SIZE	cursors, else Adwaita at 24
+
+KEYS
+
+Cmd is the Super key.
+
+	Cmd+Tab, Cmd+Shift+Tab	apps; Q quits the chosen one, Escape leaves
+	Cmd+` , Cmd+Shift+`	windows of the app
+	F3, Ctrl+Up		all windows side by side, and back
+	Cmd+H, Cmd+Alt+H	hide the app, or the others
+	Cmd+M, Cmd+W, Cmd+Q	minimise, close, quit
+	Ctrl+Alt+F1 to F12	other consoles
+
+Then the shortcuts in the app's menus. What is left goes to our own apps as it
+is; other programs get Ctrl instead of Cmd, terminals Ctrl+Shift.
+
+FILES
+
+	main.c		start, bar and dock, cursors, background
+	win.c		apps, windows, focus, the pointer
+	frame.c		title bars, the app switcher
+	spread.c	animation, all windows side by side
+	keys.c		shortcuts
+	shell.c		proto/desk.xml: menus, bar and dock
+	test		drives it in memory; bmake test
+
+The rest is in ../swc: neuswc, changed to compose in memory with pixman and to
+choose its screen when it starts.
+
 IN MEMORY, FOR TESTS
 
 	SWC_HEADLESS=1440x900 carbine [program [argument ...]]
