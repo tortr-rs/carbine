@@ -263,7 +263,7 @@ static void
 dirs_init(void)
 {
 	const char *xdg = getenv("XDG_DATA_DIRS"), *home = getenv("HOME");
-	const char *names[] = { getenv("CARBINE_ICONS"), "Carbine", "hicolor", "elementary", "Papirus", "Adwaita", "AdwaitaLegacy" };
+	const char *names[] = { getenv("CARBINE_ICONS"), "Taupi", "oxygen", "Carbine", "hicolor", "elementary", "Papirus", "Adwaita", "AdwaitaLegacy" };
 	char buf[2048], path[1024], *p, *d;
 	size_t i;
 

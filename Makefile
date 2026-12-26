@@ -129,7 +129,7 @@ install: all
 	cp -R kit/share/. ${DATA}
 	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
 	mkdir -p ${ICONS}
-	cp -R art/icons/Carbine ${ICONS}
+	cp -R art/icons/Carbine art/icons/Taupi ${ICONS}	# the others are the package oxygen-icons
 
 clean:
 	rm -rf ${O}
