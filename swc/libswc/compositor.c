@@ -1081,12 +1081,9 @@ perform_update(void *data)
 	compositor.idle = NULL;
 	update_due(false);
 	/* what is under the pointer may have changed */
-	if (swc.seat && !compositor.wm_pointer &&
-	    swc.seat->pointer->buttons.size == 0) {
-		pointer_set_focus(
-		    swc.seat->pointer,
-		    compositor_view_at(wl_fixed_to_int(swc.seat->pointer->x),
-		                       wl_fixed_to_int(swc.seat->pointer->y)));
+	if (swc.seat && swc.seat->pointer->buttons.size == 0) {
+		handle_motion(&pointer_handler, get_time(), swc.seat->pointer->x,
+		              swc.seat->pointer->y);
 	}
 }
 
