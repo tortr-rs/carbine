@@ -31,3 +31,7 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 - Nothing from GNU, no GTK, no Qt, no wlroots. neuswc, wayland, xkbcommon, cairo, pango, libinput.
 - The look is in LOOK.md: Snow Leopard, almost one to one, drawn by us. None of Apple's files, logos, fonts or names.
 - Must run without a graphics card (pixman) as well as with one.
+
+## Next, once kit is finished
+- files/: file browser, edit/: text editor.
+- term/: Barrel (working name), a fork of the user's st in ~/src/st-boso: keep st.c, replace x.c by kit. Tabs (Cmd+T, Cmd+1 to 9), windows, menus Shell, Edit, View, Window, scrollback with the blue scroll bar, Cmd+F, text size, a warning before closing a tab where something runs. Until then foot.
