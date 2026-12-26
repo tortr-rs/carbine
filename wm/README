@@ -1,0 +1,32 @@
+carbine, the compositor of the desktop
+
+	swc-launch carbine [program [argument ...]]
+
+starts it on a console. Where the picture goes is chosen when it starts: a DRM
+device if one opens, else the console's own framebuffer, vt(4). SWC_VT=1 skips
+DRM.
+
+IN MEMORY, FOR TESTS
+
+	SWC_HEADLESS=1440x900 carbine [program [argument ...]]
+
+needs no console, device or root and shows nothing. It listens on the Unix
+socket named by SWC_SOCKET, or $XDG_RUNTIME_DIR/swc-test. Send lines of text;
+each is answered by a line, "ok" or "error" and why, once it is done:
+
+	move X Y		the pointer, in pixels from the top left
+	button down|up|click [left|right|middle]
+	scroll N		wheel steps, negative is up
+	key down|up|tap NAME	xkb names without Shift: a, Tab, F3, grave,
+				Super_L, Shift_L, Control_L, Up, Return
+	swipe up|down		three fingers
+	shot FILE.png		what the screen would show now
+	stats			"ok N frames, M us each, K us at most", since the
+				last time it was asked
+	quit
+
+One connection can send many lines, and one line at a time is fine as well:
+
+	echo "shot /tmp/a.png" | nc -NU $XDG_RUNTIME_DIR/swc-test
+
+Clients need time to answer input; sleep a little before a shot.

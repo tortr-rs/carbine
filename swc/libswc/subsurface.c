@@ -203,8 +203,7 @@ handle_parent_destroy(struct wl_listener *listener, void *data)
 	}
 
 	if (view) {
-		view->parent = NULL;
-		compositor_view_hide(view);
+		compositor_view_set_parent(view, NULL);
 	}
 
 	if (!wl_list_empty(&subsurface->parent_view_handler.link)) {
@@ -245,6 +244,9 @@ place_above(struct wl_client *client, struct wl_resource *resource,
 	    wl_resource_get_user_data(sibling_resource);
 	struct subsurface *sibling_subsurface;
 
+	if (subsurface->parent) {
+		subsurface->parent->reordered = true;
+	}
 	if (!is_valid_sibling(subsurface, sibling_surface, &sibling_subsurface)) {
 		wl_resource_post_error(resource, WL_SUBSURFACE_ERROR_BAD_SURFACE,
 		                       "invalid sibling surface");
@@ -272,6 +274,9 @@ place_below(struct wl_client *client, struct wl_resource *resource,
 	    wl_resource_get_user_data(sibling_resource);
 	struct subsurface *sibling_subsurface;
 
+	if (subsurface->parent) {
+		subsurface->parent->reordered = true;
+	}
 	if (!is_valid_sibling(subsurface, sibling_surface, &sibling_subsurface)) {
 		wl_resource_post_error(resource, WL_SUBSURFACE_ERROR_BAD_SURFACE,
 		                       "invalid sibling surface");
@@ -316,9 +321,7 @@ void
 subsurface_parent_commit(struct surface *parent)
 {
 	struct subsurface *child;
-	struct compositor_view *parent_view;
-	struct compositor_view *reference;
-	struct compositor_view *child_view;
+	struct compositor_view *view;
 
 	if (!parent) {
 		return;
@@ -340,39 +343,23 @@ subsurface_parent_commit(struct surface *parent)
 	    wl_list_insert(parent->state.subsurfaces_above.prev,
 	                   &child->current_link);
 
-	parent_view = parent->view ? compositor_view(parent->view) : NULL;
-	if (parent_view) {
-		reference = parent_view;
+	/* the lists go from the lowest up */
+	if (parent->reordered) {
+		parent->reordered = false;
+		wl_list_for_each(child, &parent->state.subsurfaces_above, current_link)
+		{
+			if ((view = compositor_view(child->surface->view))) {
+				view->below = false;
+				compositor_view_raise(view);
+			}
+		}
 		wl_list_for_each_reverse(child, &parent->state.subsurfaces_below,
 		                         current_link)
 		{
-			if (!child->surface || !child->surface->view) {
-				continue;
+			if ((view = compositor_view(child->surface->view))) {
+				view->below = true;
+				compositor_view_lower(view);
 			}
-
-			child_view = compositor_view(child->surface->view);
-			if (!child_view) {
-				continue;
-			}
-
-			compositor_view_restack(child_view, reference, false);
-			reference = child_view;
-		}
-
-		reference = parent_view;
-		wl_list_for_each(child, &parent->state.subsurfaces_above, current_link)
-		{
-			if (!child->surface || !child->surface->view) {
-				continue;
-			}
-
-			child_view = compositor_view(child->surface->view);
-			if (!child_view) {
-				continue;
-			}
-
-			compositor_view_restack(child_view, reference, true);
-			reference = child_view;
 		}
 	}
 
@@ -512,8 +499,7 @@ subsurface_new(struct wl_client *client, uint32_t version, uint32_t id,
 	}
 
 	compositor_view_set_parent(view, parent_view);
-	wl_list_remove(&view->link);
-	wl_list_insert(parent_view->link.prev, &view->link);
+	parent->reordered = true;
 
 	wl_list_insert(&parent_view->base.handlers,
 	               &subsurface->parent_view_handler.link);

@@ -8,6 +8,8 @@
 #include "seat.h"
 #include "surface.h"
 #include "util.h"
+#include "window.h"
+#include "xdg_shell.h"
 #include "view.h"
 
 #include "wlr-layer-shell-unstable-v1-server-protocol.h"
@@ -118,23 +120,6 @@ exclusive_size(struct layer_surface *surface)
 	switch (surface->current.exclusive_zone) {
 	case 0:
 		return 0;
-	case -1:
-		switch (exclusive_edge(surface)) {
-		case ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP:
-			return (int32_t)surface->view->base.geometry.height +
-			       surface->current.margin.top;
-		case ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM:
-			return (int32_t)surface->view->base.geometry.height +
-			       surface->current.margin.bottom;
-		case ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT:
-			return (int32_t)surface->view->base.geometry.width +
-			       surface->current.margin.left;
-		case ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT:
-			return (int32_t)surface->view->base.geometry.width +
-			       surface->current.margin.right;
-		default:
-			return 0;
-		}
 	default:
 			return MAX(surface->current.exclusive_zone, 0);
 	}
@@ -154,7 +139,6 @@ static void
 restack_layer(struct layer_surface *surface)
 {
 	uint32_t stack_layer = STACK_LAYER_NORMAL;
-	bool always_top = false;
 
 	switch (surface->current.layer) {
 	case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND:
@@ -165,18 +149,15 @@ restack_layer(struct layer_surface *surface)
 		break;
 	case ZWLR_LAYER_SHELL_V1_LAYER_TOP:
 		stack_layer = STACK_LAYER_TOP;
-		always_top = true;
 		break;
 	case ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY:
 		stack_layer = STACK_LAYER_OVERLAY;
-		always_top = true;
 		break;
 	default:
 		break;
 	}
 
-	surface->view->always_top = always_top;
-	compositor_view_set_stack_layer(surface->view, stack_layer, true);
+	compositor_view_set_stack_layer(surface->view, stack_layer);
 }
 
 static void
@@ -308,9 +289,9 @@ static void
 get_popup(struct wl_client *client, struct wl_resource *resource,
           struct wl_resource *popup)
 {
-	(void)client;
-	(void)resource;
-	(void)popup;
+	struct layer_surface *surface = wl_resource_get_user_data(resource);
+
+	xdg_popup_set_parent(popup, surface->view);
 }
 
 static void
@@ -378,13 +359,18 @@ handle_attach(struct view_handler *handler)
 		restack_layer(surface);
 		if (!surface->mapped) {
 			compositor_view_show(surface->view);
-			if (surface->current.keyboard_interactivity !=
-			    ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
-				keyboard_set_focus(swc.seat->keyboard, surface->view);
+			/* on demand means through a popup's grab */
+			if (surface->current.keyboard_interactivity ==
+			    ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
+				window_override_focus(WINDOW_FOCUS_LAYER, surface->view);
 			}
 		}
 	} else if (surface->mapped) {
 		compositor_view_hide(surface->view);
+		if (surface->current.keyboard_interactivity ==
+		    ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
+			window_override_focus(WINDOW_FOCUS_LAYER, NULL);
+		}
 	}
 
 	surface->mapped = mapped;

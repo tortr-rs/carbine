@@ -32,147 +32,6 @@
 
 struct screen;
 struct wld_buffer;
-struct wld_font;
-
-struct decor_part_buffer {
-	void *data;
-	struct wld_buffer *buffer;
-	struct wld_buffer *tiled_buffer;
-	uint32_t width, height, stride;
-	uint32_t tiled_width, tiled_height;
-	bool opaque;
-};
-
-struct swc_compositor {
-	struct pointer_handler *const pointer_handler;
-	struct {
-		/**
-		 * Emitted when a new surface is created.
-		 *
-		 * The data argument of the signal refers to the surface that has been
-		 * created.
-		 */
-		struct wl_signal new_surface;
-	} signal;
-};
-
-bool
-compositor_initialize(void);
-void
-compositor_finalize(void);
-void
-compositor_damage_all(void);
-
-struct compositor_view {
-	struct view base;
-	struct surface *surface;
-	struct wld_buffer *buffer;
-	bool buffer_opaque_valid;
-	bool buffer_opaque;
-	struct window *window;
-	struct compositor_view *parent;
-	int32_t buffer_offset_x;
-	int32_t buffer_offset_y;
-
-	/* Whether or not the view is visible (mapped). */
-	bool visible;
-
-	/* Whether or not to make it always be on top of other windows */
-	bool always_top;
-
-	/* Global stacking layer for this view */
-	uint32_t stack_layer;
-
-	/* The box that the surface covers (including it's border). */
-	pixman_box32_t extents;
-
-	/* The region that is covered by opaque regions of surfaces above this
-	 * surface. */
-	pixman_region32_t clip;
-
-	struct {
-		uint32_t outwidth;
-		uint32_t outcolor;
-
-		bool damaged_border1;
-
-		/* sir, a second border has hit the compositor! */
-		uint32_t inwidth;
-		uint32_t incolor;
-
-		bool damaged_border2;
-	} border;
-
-	struct {
-		uint32_t color;
-		uint32_t top, right, bottom, left;
-		struct swc_decor_text text;
-		const struct swc_decor_parts *parts_key;
-		struct decor_part_buffer parts[8];
-		char *string;
-		char *font_name;
-		struct wld_font *font;
-		bool damaged;
-	} decor;
-
-	struct wl_list link;
-	struct wl_signal destroy_signal;
-};
-
-struct compositor_view *
-compositor_create_view(struct surface *surface);
-
-void
-compositor_view_destroy(struct compositor_view *view);
-
-/**
- * Returns view as a compositor_view, or NULL if view is not a compositor_view.
- */
-struct compositor_view *
-compositor_view(struct view *view);
-
-void
-compositor_view_set_parent(struct compositor_view *view,
-                           struct compositor_view *parent);
-void
-compositor_view_restack(struct compositor_view *view,
-                        struct compositor_view *sibling, bool above);
-
-void
-compositor_view_show(struct compositor_view *view);
-void
-compositor_view_hide(struct compositor_view *view);
-
-void
-compositor_view_set_border_color(struct compositor_view *view,
-                                 uint32_t outcolor, uint32_t incolor);
-void
-compositor_view_set_border_width(struct compositor_view *view,
-                                 uint32_t outwidth, uint32_t inwidth);
-void
-compositor_view_set_decor(struct compositor_view *view,
-                           const struct swc_decor *decor);
-void
-compositor_view_damage_decor(struct compositor_view *view);
-
-/**
- * get the current composited buffer for a screen for screenshots.
- * returns null if no buffer
- */
-struct wld_buffer *
-compositor_get_buffer(struct screen *screen);
-
-/**
- * render the compositor scene into a shm buffer
- * caller must free with wld_buffer_unreference()
- */
-struct wld_buffer *
-compositor_render_to_shm(struct screen *screen);
-
-void
-raise_window(struct compositor_view *view);
-void
-raise_window_top(struct compositor_view *view);
 
 enum compositor_stack_layer {
 	STACK_LAYER_BACKGROUND = 0,
@@ -182,8 +41,96 @@ enum compositor_stack_layer {
 	STACK_LAYER_OVERLAY = 4,
 };
 
+struct swc_compositor {
+	struct pointer_handler *const pointer_handler;
+	struct {
+		/* data is the struct surface just created */
+		struct wl_signal new_surface;
+	} signal;
+};
+
+/* What is drawn of a window besides its surface; a root view's children are
+ * scaled and faded along with it. */
+struct compositor_look {
+	pixman_image_t *frame; /* drawn above the contents, overlapping none */
+	uint32_t top;
+	int shadow; /* strength, 0-255 */
+	uint32_t ring;
+	bool scaled;
+	struct swc_rectangle box; /* where frame and contents go if scaled */
+	uint32_t alpha;           /* 0-255 */
+};
+
+/* Views form trees: a window or layer surface with its subsurfaces and popups.
+ * The order of roots, and of children within a parent, gives the stack. */
+struct compositor_view {
+	struct view base;
+	struct surface *surface;
+	struct window *window;
+	struct compositor_view *parent;
+	int32_t buffer_offset_x;
+	int32_t buffer_offset_y;
+
+	bool shown;   /* wants to be */
+	bool visible; /* and all its parents are */
+	bool below;   /* under its parent's contents */
+	bool popup;   /* above its parent's other children */
+	bool moved;
+	uint32_t stack_layer;
+	struct compositor_look look;
+
+	/* everything the view draws on */
+	pixman_box32_t extents;
+	/* covered by opaque views above */
+	pixman_region32_t clip;
+
+	struct wl_list children; /* top first */
+	struct wl_list sibling;
+	struct wl_list link; /* flattened stack */
+	struct wl_signal destroy_signal;
+	struct view_handler handler;
+};
+
+bool
+compositor_initialize(void);
 void
-compositor_view_set_stack_layer(struct compositor_view *view, uint32_t layer,
-	                            bool raise);
+compositor_finalize(void);
+
+/* paint what is due now, whatever the display is doing */
+void
+compositor_flush(void);
+void
+compositor_damage_cursor(void);
+struct wld_buffer *
+compositor_get_buffer(struct screen *screen);
+struct compositor_view *
+compositor_view_at(int32_t x, int32_t y);
+
+struct compositor_view *
+compositor_create_view(struct surface *surface);
+void
+compositor_view_destroy(struct compositor_view *view);
+
+/* NULL if view is not a compositor_view */
+struct compositor_view *
+compositor_view(struct view *view);
+struct compositor_view *
+compositor_view_root(struct compositor_view *view);
+
+void
+compositor_view_set_parent(struct compositor_view *view,
+                           struct compositor_view *parent);
+/* to the front of its layer, or of its parent's children */
+void
+compositor_view_raise(struct compositor_view *view);
+/* to the back */
+void
+compositor_view_lower(struct compositor_view *view);
+void
+compositor_view_set_stack_layer(struct compositor_view *view, uint32_t layer);
+void
+compositor_view_show(struct compositor_view *view);
+void
+compositor_view_hide(struct compositor_view *view);
 
 #endif

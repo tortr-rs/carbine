@@ -270,6 +270,14 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 
 	buffer = surface->state.buffer;
 
+	if (surface->pending.commit & SURFACE_COMMIT_GEOMETRY) {
+		surface->has_window_geometry = true;
+		surface->window_x = surface->pending.window_x;
+		surface->window_y = surface->pending.window_y;
+		surface->window_width = surface->pending.window_width;
+		surface->window_height = surface->pending.window_height;
+	}
+
 	/* Damage */
 	if (surface->pending.commit & SURFACE_COMMIT_DAMAGE) {
 		pixman_region32_union(&surface->state.damage, &surface->state.damage,
@@ -300,8 +308,13 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 	trim_region(&surface->state.opaque, buffer);
 
 	if (surface->view) {
-		if (surface->pending.commit & SURFACE_COMMIT_ATTACH) {
-			view_attach(surface->view, buffer);
+		if (surface->pending.commit &
+		    (SURFACE_COMMIT_ATTACH | SURFACE_COMMIT_GEOMETRY)) {
+			/* a client may destroy a buffer that is still shown */
+			view_attach(surface->view,
+			            surface->pending.commit & SURFACE_COMMIT_ATTACH
+			                ? buffer
+			                : surface->view->buffer);
 		}
 		view_update(surface->view);
 	}
@@ -445,7 +458,8 @@ surface_new(struct wl_client *client, uint32_t version, uint32_t id)
 	surface->window_y = 0;
 	surface->window_width = 0;
 	surface->window_height = 0;
-	surface->window_geometry_applied = false;
+	surface->reordered = false;
+	surface->server_decorated = false;
 
 	state_initialize(&surface->state);
 	state_initialize(&surface->pending.state);

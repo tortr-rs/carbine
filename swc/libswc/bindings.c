@@ -170,10 +170,33 @@ handle_binding(uint32_t time, struct press *press, uint32_t state,
 	return true;
 }
 
+static uint32_t
+base_keysym(uint32_t key)
+{
+	struct xkb *xkb = &swc.seat->keyboard->xkb;
+	const xkb_keysym_t *syms;
+
+	return xkb_keymap_key_get_syms_by_level(
+	           xkb->keymap.map, XKB_KEY(key),
+	           xkb_state_key_get_layout(xkb->state, XKB_KEY(key)), 0, &syms) > 0
+	           ? syms[0]
+	           : 0;
+}
+
 bool
 handle_key(struct keyboard *keyboard, uint32_t time, struct key *key,
            uint32_t state)
 {
+	static char taken;
+	bool ours = state || key->press.data == &taken;
+
+	if (ours && swc.manager->key &&
+	    (swc.manager->key(time, key->press.value, base_keysym(key->press.value),
+	                      keyboard->modifiers, state) ||
+	     !state)) {
+		key->press.data = &taken;
+		return true;
+	}
 	return handle_binding(time, &key->press, state, &find_key_binding);
 }
 

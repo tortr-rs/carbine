@@ -23,18 +23,24 @@
 
 #include "xdg_decoration.h"
 #include "util.h"
+#include "window.h"
+#include "xdg_shell.h"
 
 #include "xdg-decoration-unstable-v1-server-protocol.h"
 #include <wayland-server.h>
 
 struct xdg_toplevel_decoration {
 	struct wl_resource *resource;
+	struct window *window;
 	struct wl_listener toplevel_destroy_listener;
 };
 
+/* The title bar is ours, whatever the client would like. */
 static void
 set_mode(struct wl_client *client, struct wl_resource *resource, uint32_t mode)
 {
+	zxdg_toplevel_decoration_v1_send_configure(
+	    resource, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 }
 
 static void
@@ -54,6 +60,7 @@ handle_toplevel_destroy(struct wl_listener *listener, void *data)
 	struct xdg_toplevel_decoration *decoration =
 	    wl_container_of(listener, decoration, toplevel_destroy_listener);
 
+	decoration->window = NULL;
 	wl_resource_destroy(decoration->resource);
 }
 
@@ -63,6 +70,9 @@ decoration_destroy(struct wl_resource *resource)
 	struct xdg_toplevel_decoration *decoration =
 	    wl_resource_get_user_data(resource);
 
+	if (decoration->window) {
+		window_set_client_decorated(decoration->window, true);
+	}
 	wl_list_remove(&decoration->toplevel_destroy_listener.link);
 	free(decoration);
 }
@@ -88,6 +98,8 @@ get_toplevel_decoration(struct wl_client *client, struct wl_resource *resource,
 	                                 &decoration->toplevel_destroy_listener);
 	wl_resource_set_implementation(decoration->resource, &decoration_impl,
 	                               decoration, decoration_destroy);
+	decoration->window = xdg_toplevel_window(toplevel_resource);
+	window_set_client_decorated(decoration->window, false);
 	zxdg_toplevel_decoration_v1_send_configure(
 	    decoration->resource, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 	return;

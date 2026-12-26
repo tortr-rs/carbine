@@ -24,41 +24,40 @@
 #ifndef SWC_PRIMARY_PLANE_H
 #define SWC_PRIMARY_PLANE_H
 
+#include "drm.h"
 #include "mode.h"
 #include "view.h"
-#ifdef ENABLE_DRM
-#include "drm.h"
-#endif
 
+#include <pixman.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <wayland-server.h>
 
 struct primary_plane {
-#ifdef ENABLE_DRM
-	uint32_t crtc;
+	uint32_t crtc; /* 0 without DRM */
 	drmModeCrtcPtr original_crtc_state;
-#endif
 	struct mode mode;
 	struct view view;
-#ifdef ENABLE_DRM
 	struct wl_array connectors;
 	bool need_modeset;
 	struct drm_handler drm_handler;
-#endif
 	struct wl_listener swc_listener;
+
+	struct wld_surface *surface;
+	struct wld_buffer *shown, *next;
+
+	struct wl_event_source *timer;
+	uint32_t last_frame;
 };
 
-#ifdef ENABLE_DRM
 bool
 primary_plane_initialize(struct primary_plane *plane, uint32_t crtc,
                          struct mode *mode, uint32_t *connectors,
                          uint32_t num_connectors);
-#else
-bool
-primary_plane_initialize(struct primary_plane *plane, struct mode *mode);
-#endif
 void
 primary_plane_finalize(struct primary_plane *plane);
+int
+primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
+                   pixman_region32_t *damage);
 
 #endif

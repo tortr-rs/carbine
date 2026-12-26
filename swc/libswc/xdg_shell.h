@@ -24,9 +24,22 @@
 #ifndef SWC_XDG_SHELL_H
 #define SWC_XDG_SHELL_H
 
+#include <stdbool.h>
+
+struct compositor_view;
+struct window;
 struct wl_display;
+struct wl_resource;
 
 struct wl_global *
 xdg_shell_create(struct wl_display *display);
+
+/* NULL if the resource is not an xdg_toplevel */
+struct window *
+xdg_toplevel_window(struct wl_resource *resource);
+/* false if the resource is not an xdg_popup */
+bool
+xdg_popup_set_parent(struct wl_resource *resource,
+                     struct compositor_view *parent);
 
 #endif

@@ -36,7 +36,8 @@ enum {
 	SURFACE_COMMIT_DAMAGE = (1 << 1),
 	SURFACE_COMMIT_OPAQUE = (1 << 2),
 	SURFACE_COMMIT_INPUT = (1 << 3),
-	SURFACE_COMMIT_FRAME = (1 << 4)
+	SURFACE_COMMIT_FRAME = (1 << 4),
+	SURFACE_COMMIT_GEOMETRY = (1 << 5)
 };
 
 struct surface_state {
@@ -72,6 +73,7 @@ struct surface {
 		struct surface_state state;
 		uint32_t commit;
 		int32_t x, y;
+		int32_t window_x, window_y, window_width, window_height;
 	} pending;
 
 	struct view *view;
@@ -81,10 +83,11 @@ struct surface {
 
 	struct subsurface *subsurface;
 	struct wl_list subsurfaces;
+	bool reordered; /* subsurfaces_above or _below changed */
+	bool server_decorated; /* asked for before it was a toplevel */
 	bool has_window_geometry;
 	int32_t window_x, window_y;
 	int32_t window_width, window_height;
-	bool window_geometry_applied;
 };
 
 struct surface *

@@ -22,6 +22,7 @@
  */
 
 #include "seat.h"
+#include "backend.h"
 #include "compositor.h"
 #include "data_device.h"
 #include "event.h"
@@ -41,18 +42,16 @@
 #include <unistd.h>
 
 #include <libinput.h>
-#if defined(__linux__)
-#include <linux/input.h>
-#elif defined(__FreeBSD__)
+#include <math.h>
 #include <dev/evdev/input.h> /* mirrors linux/input.h functionality */
-#endif
-#ifdef ENABLE_LIBUDEV
 #include <libudev.h>
-#endif
 
 #ifndef NETLINK_MASK
 #define NETLINK_MASK 4
 #endif
+
+/* how far three fingers go, in libinput's units */
+#define SWIPE_LENGTH 60
 
 struct seat {
 	struct swc_seat base;
@@ -63,9 +62,7 @@ struct seat {
 	struct libinput *libinput;
 	struct wl_event_source *libinput_source;
 
-#ifdef ENABLE_LIBUDEV
 	struct udev *udev;
-#endif
 
 	struct wl_listener swc_listener;
 
@@ -122,11 +119,13 @@ handle_swc_event(struct wl_listener *listener, void *data)
 
 	switch (ev->type) {
 	case SWC_EVENT_DEACTIVATED:
-		libinput_suspend(seat->libinput);
+		if (seat->libinput) {
+			libinput_suspend(seat->libinput);
+		}
 		keyboard_reset(seat->base.keyboard);
 		break;
 	case SWC_EVENT_ACTIVATED:
-		if (libinput_resume(seat->libinput) != 0) {
+		if (seat->libinput && libinput_resume(seat->libinput) != 0) {
 			WARNING("Failed to resume libinput context\n");
 		}
 		break;
@@ -253,7 +252,9 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 	union {
 		struct libinput_event_keyboard *k;
 		struct libinput_event_pointer *p;
+		struct libinput_event_gesture *g;
 	} event;
+	static double swiped;
 	wl_fixed_t x, y, value;
 	uint32_t time, key, state;
 	enum wl_pointer_axis_source source;
@@ -368,6 +369,20 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 			}
 			pointer_handle_frame(&seat->pointer);
 			break;
+		case LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN:
+			swiped = 0;
+			break;
+		case LIBINPUT_EVENT_GESTURE_SWIPE_UPDATE:
+			event.g = libinput_event_get_gesture_event(generic_event);
+			if (libinput_event_gesture_get_finger_count(event.g) != 3 ||
+			    fabs(swiped) >= SWIPE_LENGTH) {
+				break;
+			}
+			swiped += libinput_event_gesture_get_dy(event.g);
+			if (fabs(swiped) >= SWIPE_LENGTH && swc.manager->swipe) {
+				swc.manager->swipe(swiped < 0 ? 1 : -1);
+			}
+			break;
 		default:
 			break;
 		}
@@ -381,7 +396,6 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 bool
 initialize_libinput(struct seat *seat)
 {
-#ifdef ENABLE_LIBUDEV
 	if (!(seat->udev = udev_new())) {
 		ERROR("Could not create udev context\n");
 		goto error0;
@@ -389,27 +403,16 @@ initialize_libinput(struct seat *seat)
 
 	seat->libinput =
 	    libinput_udev_create_context(&libinput_interface, NULL, seat->udev);
-#else
-	seat->libinput = libinput_netlink_create_context(&libinput_interface, NULL,
-	                                                 NETLINK_MASK);
-#endif
 
 	if (!seat->libinput) {
 		ERROR("Could not create libinput context\n");
 		goto error1;
 	}
 
-#ifdef ENABLE_LIBUDEV
 	if (libinput_udev_assign_seat(seat->libinput, seat->name) != 0) {
 		ERROR("Failed to assign seat to libinput context\n");
 		goto error2;
 	}
-#else
-	if (libinput_netlink_assign_seat(seat->libinput, seat->name) != 0) {
-		ERROR("Failed to assign seat to libinput context\n");
-		goto error2;
-	}
-#endif
 
 	seat->libinput_source =
 	    wl_event_loop_add_fd(swc.event_loop, libinput_get_fd(seat->libinput),
@@ -428,10 +431,8 @@ initialize_libinput(struct seat *seat)
 error2:
 	libinput_unref(seat->libinput);
 error1:
-#ifdef ENABLE_LIBUDEV
 	udev_unref(seat->udev);
 error0:
-#endif
 	return false;
 }
 
@@ -440,7 +441,7 @@ seat_create(struct wl_display *display, const char *seat_name)
 {
 	struct seat *seat;
 
-	seat = malloc(sizeof(*seat));
+	seat = calloc(1, sizeof(*seat));
 	if (!seat) {
 		goto error0;
 	}
@@ -484,7 +485,10 @@ seat_create(struct wl_display *display, const char *seat_name)
 	}
 	seat->base.pointer = &seat->pointer;
 
-	if (!initialize_libinput(seat)) {
+	if (!swc.backend->input) {
+		update_capabilities(seat, WL_SEAT_CAPABILITY_KEYBOARD |
+		                              WL_SEAT_CAPABILITY_POINTER);
+	} else if (!initialize_libinput(seat)) {
 		goto error6;
 	}
 
@@ -511,11 +515,11 @@ seat_destroy(struct swc_seat *seat_base)
 {
 	struct seat *seat = wl_container_of(seat_base, seat, base);
 
-	wl_event_source_remove(seat->libinput_source);
-	libinput_unref(seat->libinput);
-#ifdef ENABLE_LIBUDEV
-	udev_unref(seat->udev);
-#endif
+	if (seat->libinput) {
+		wl_event_source_remove(seat->libinput_source);
+		libinput_unref(seat->libinput);
+		udev_unref(seat->udev);
+	}
 
 	pointer_finalize(&seat->pointer);
 	keyboard_destroy(seat->base.keyboard);

@@ -100,8 +100,10 @@ launch_initialize(void)
 void
 launch_finalize(void)
 {
-	wl_event_source_remove(launch.source);
-	close(launch.socket);
+	if (launch.source) {
+		wl_event_source_remove(launch.source);
+		close(launch.socket);
+	}
 }
 
 static bool

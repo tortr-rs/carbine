@@ -22,7 +22,6 @@
  */
 
 #include "drm.h"
-#include "dmabuf.h"
 #include "event.h"
 #include "internal.h"
 #include "launch.h"
@@ -30,9 +29,7 @@
 #include "plane.h"
 #include "screen.h"
 #include "util.h"
-#include "wayland_buffer.h"
 
-#include "wayland-drm-server-protocol.h"
 #include <dirent.h>
 #include <drm.h>
 #include <errno.h>
@@ -50,82 +47,14 @@
 
 struct swc_drm swc_drm;
 
-static struct {
-	char *path;
+static void
+drm_finalize(void);
+static bool
+drm_create_screens(struct wl_list *screens);
 
-	struct wl_global *global;
-	struct wl_global *dmabuf;
+static struct {
 	struct wl_event_source *event_source;
 } drm;
-
-static void
-authenticate(struct wl_client *client, struct wl_resource *resource,
-             uint32_t magic)
-{
-	wl_drm_send_authenticated(resource);
-}
-
-static void
-create_buffer(struct wl_client *client, struct wl_resource *resource,
-              uint32_t id, uint32_t name, int32_t width, int32_t height,
-              uint32_t stride, uint32_t format)
-{
-	wl_resource_post_error(
-	    resource, WL_DRM_ERROR_INVALID_NAME,
-	    "GEM names are not supported, use a PRIME fd instead");
-}
-
-static void
-create_planar_buffer(struct wl_client *client, struct wl_resource *resource,
-                     uint32_t id, uint32_t name, int32_t width, int32_t height,
-                     uint32_t format, int32_t offset0, int32_t stride0,
-                     int32_t offset1, int32_t stride1, int32_t offset2,
-                     int32_t stride2)
-{
-	wl_resource_post_error(resource, WL_DRM_ERROR_INVALID_FORMAT,
-	                       "planar buffers are not supported\n");
-}
-
-static void
-create_prime_buffer(struct wl_client *client, struct wl_resource *resource,
-                    uint32_t id, int32_t fd, int32_t width, int32_t height,
-                    uint32_t format, int32_t offset0, int32_t stride0,
-                    int32_t offset1, int32_t stride1, int32_t offset2,
-                    int32_t stride2)
-{
-	struct wld_buffer *buffer;
-	struct wl_resource *buffer_resource;
-	union wld_object object = {.i = fd};
-
-	buffer = wld_import_buffer(swc.drm->context, WLD_DRM_OBJECT_PRIME_FD,
-	                           object, width, height, format, stride0);
-	close(fd);
-
-	if (!buffer) {
-		goto error0;
-	}
-
-	buffer_resource = wayland_buffer_create_resource(
-	    client, wl_resource_get_version(resource), id, buffer);
-
-	if (!buffer_resource) {
-		goto error1;
-	}
-
-	return;
-
-error1:
-	wld_buffer_unreference(buffer);
-error0:
-	wl_resource_post_no_memory(resource);
-}
-
-static const struct wl_drm_interface drm_impl = {
-    .authenticate = authenticate,
-    .create_buffer = create_buffer,
-    .create_planar_buffer = create_planar_buffer,
-    .create_prime_buffer = create_prime_buffer,
-};
 
 static int
 select_card(const struct dirent *entry)
@@ -241,27 +170,6 @@ handle_data(int fd, uint32_t mask, void *data)
 	return 1;
 }
 
-static void
-bind_drm(struct wl_client *client, void *data, uint32_t version, uint32_t id)
-{
-	struct wl_resource *resource;
-
-	resource = wl_resource_create(client, &wl_drm_interface, version, id);
-	if (!resource) {
-		wl_client_post_no_memory(client);
-		return;
-	}
-	wl_resource_set_implementation(resource, &drm_impl, NULL, NULL);
-
-	if (version >= 2) {
-		wl_drm_send_capabilities(resource, WL_DRM_CAPABILITY_PRIME);
-	}
-
-	wl_drm_send_device(resource, drm.path);
-	wl_drm_send_format(resource, WL_DRM_FORMAT_XRGB8888);
-	wl_drm_send_format(resource, WL_DRM_FORMAT_ARGB8888);
-}
-
 bool
 drm_initialize(void)
 {
@@ -290,78 +198,47 @@ drm_initialize(void)
 		val = 64;
 	}
 	swc.drm->cursor_h = val;
-	swc.backend = &swc.drm->backend;
-	swc.backend->cursor_width = swc.drm->cursor_w;
-	swc.backend->cursor_height = swc.drm->cursor_h;
-
-	drm.path = drmGetRenderDeviceNameFromFd(swc.drm->fd);
-	if (!drm.path) {
-		ERROR("Could not determine render node path\n");
-		goto error1;
-	}
-
 	if (!(swc.drm->context = wld_drm_create_context(swc.drm->fd))) {
 		ERROR("Could not create WLD DRM context\n");
 		goto error1;
 	}
-
-	if (!(swc.drm->renderer = wld_create_renderer(swc.drm->context))) {
-		ERROR("Could not create WLD DRM renderer\n");
-		goto error2;
-	}
-	swc.backend->context = swc.drm->context;
-	swc.backend->renderer = swc.drm->renderer;
+	swc.drm->backend = (struct swc_backend){
+	    .cursor_context = swc.drm->context,
+	    .cursor_width = swc.drm->cursor_w,
+	    .cursor_height = swc.drm->cursor_h,
+	    .input = true,
+	    .create_screens = &drm_create_screens,
+	    .present = &primary_plane_flip,
+	    .finalize = &drm_finalize,
+	};
+	swc.backend = &swc.drm->backend;
 
 	drm.event_source = wl_event_loop_add_fd(
 	    swc.event_loop, swc.drm->fd, WL_EVENT_READABLE, &handle_data, NULL);
-
 	if (!drm.event_source) {
 		ERROR("Could not create DRM event source\n");
-		goto error3;
-	}
-
-	if (!wld_drm_is_dumb(swc.drm->context)) {
-		drm.global = wl_global_create(swc.display, &wl_drm_interface, 2, NULL,
-		                              &bind_drm);
-		if (!drm.global) {
-			ERROR("Could not create wl_drm global\n");
-			goto error4;
-		}
-
-		drm.dmabuf = swc_dmabuf_create(swc.display);
-		if (!drm.dmabuf) {
-			WARNING("Could not create wp_linux_dmabuf global\n");
-		}
+		goto error2;
 	}
 
 	return true;
 
-error4:
-	wl_event_source_remove(drm.event_source);
-error3:
-	wld_destroy_renderer(swc.drm->renderer);
 error2:
 	wld_destroy_context(swc.drm->context);
+	return false;
 error1:
 	close(swc.drm->fd);
 error0:
 	return false;
 }
 
-void
+static void
 drm_finalize(void)
 {
-	if (drm.global) {
-		wl_global_destroy(drm.global);
-	}
 	wl_event_source_remove(drm.event_source);
-	wld_destroy_renderer(swc.drm->renderer);
-	wld_destroy_context(swc.drm->context);
-	free(drm.path);
-	close(swc.drm->fd);
+	wld_destroy_context(swc.drm->context); /* closes the fd */
 }
 
-bool
+static bool
 drm_create_screens(struct wl_list *screens)
 {
 	drmModePlaneRes *plane_ids;
@@ -427,8 +304,10 @@ drm_create_screens(struct wl_list *screens)
 				continue;
 			}
 
-			output->screen =
-			    screen_new(resources->crtcs[crtc_index], output, cursor_plane);
+			if (!(output->screen = screen_new(resources->crtcs[crtc_index], output, cursor_plane))) {
+				output_destroy(output);
+				continue;
+			}
 			output->screen->id = crtc_index;
 			taken_crtcs |= 1 << crtc_index;
 

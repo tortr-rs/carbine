@@ -30,9 +30,11 @@
 #include "internal.h"
 #include "surface.h"
 #include "swc.h"
+#include "seat.h"
 #include "util.h"
 
 #include <assert.h>
+#include <dev/evdev/input.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
@@ -46,6 +48,62 @@
  */
 __attribute__((visibility("default")))
 int32_t swc_repeat_rate = 40, swc_repeat_delay = 500;
+
+/* The window manager owns Cmd; swc_keyboard_send() shows it to clients. */
+static uint32_t
+shown_modifiers(struct keyboard *keyboard,
+                const struct keyboard_modifier_state *state)
+{
+	return state->depressed & ~(1 << keyboard->xkb.indices.super);
+}
+
+EXPORT void
+swc_keyboard_send(uint32_t time, uint32_t key, uint32_t modifiers,
+                  uint32_t state)
+{
+	static struct compositor_view *pressed;
+	struct keyboard *keyboard = swc.seat->keyboard;
+	const struct {
+		uint32_t mod, key, index;
+	} mods[] = {
+	    {SWC_MOD_CTRL, KEY_LEFTCTRL, keyboard->xkb.indices.ctrl},
+	    {SWC_MOD_ALT, KEY_LEFTALT, keyboard->xkb.indices.alt},
+	    {SWC_MOD_LOGO, KEY_LEFTMETA, keyboard->xkb.indices.super},
+	    {SWC_MOD_SHIFT, KEY_LEFTSHIFT, keyboard->xkb.indices.shift},
+	};
+	uint32_t shown = shown_modifiers(keyboard, &keyboard->modifier_state),
+	         depressed = shown, i;
+	struct wl_resource *r;
+
+	if (state) {
+		pressed = keyboard->focus.view;
+	} else if (pressed != keyboard->focus.view) {
+		return;
+	}
+	wl_resource_for_each(r, &keyboard->focus.active)
+	{
+		if (!state) {
+			wl_keyboard_send_key(r, wl_display_next_serial(swc.display), time,
+			                     key, 0);
+		}
+		for (i = 0; i < ARRAY_LENGTH(mods); ++i) {
+			if (modifiers & mods[i].mod && !(shown & 1 << mods[i].index)) {
+				depressed |= 1 << mods[i].index;
+				wl_keyboard_send_key(r, wl_display_next_serial(swc.display),
+				                     time, mods[i].key, state);
+			}
+		}
+		wl_keyboard_send_modifiers(r, wl_display_next_serial(swc.display),
+		                           state ? depressed : shown,
+		                           keyboard->modifier_state.latched,
+		                           keyboard->modifier_state.locked,
+		                           keyboard->modifier_state.group);
+		if (state) {
+			wl_keyboard_send_key(r, wl_display_next_serial(swc.display), time,
+			                     key, 1);
+		}
+	}
+}
 
 static void
 enter(struct input_focus_handler *handler,
@@ -63,7 +121,7 @@ enter(struct input_focus_handler *handler,
 	{
 		wl_keyboard_send_modifiers(resource,
 		                           serial,
-		                           state->depressed,
+		                           shown_modifiers(keyboard, state),
 		                           state->latched,
 		                           state->locked,
 		                           state->group);
@@ -131,7 +189,7 @@ client_handle_modifiers(struct keyboard *keyboard,
 	wl_resource_for_each(resource, &keyboard->focus.active)
 	    wl_keyboard_send_modifiers(resource,
 	                               serial,
-	                               state->depressed,
+	                               shown_modifiers(keyboard, state),
 	                               state->latched,
 	                               state->locked,
 	                               state->group);
@@ -188,20 +246,11 @@ update_keymap(struct xkb *xkb)
 
 	unlink(keymap_path);
 
-#ifdef __linux__
-	/* preallocate if available */
-	if (posix_fallocate(xkb->keymap.fd, 0, xkb->keymap.size) != 0 &&
-	    ftruncate(xkb->keymap.fd, xkb->keymap.size) != 0) {
-		WARNING("Could not resize XKB keymap file\n");
-		goto error2;
-	}
-#else
 	/* otherwise, ftruncate() is fine */
 	if (ftruncate(xkb->keymap.fd, xkb->keymap.size) != 0) {
 		WARNING("Could not resize XKB keymap file\n");
 		goto error2;
 	}
-#endif
 
 	xkb->keymap.area = mmap(NULL,
 	                        xkb->keymap.size,

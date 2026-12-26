@@ -1,16 +1,12 @@
 #include "output.h"
-#ifdef ENABLE_DRM
 #include "drm.h"
-#endif
 #include "internal.h"
 #include "mode.h"
 #include "screen.h"
 #include "util.h"
 
-#ifdef ENABLE_DRM
 #include <drm.h>
 #include <xf86drm.h>
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,7 +65,6 @@ bind_output(struct wl_client *client, void *data, uint32_t version, uint32_t id)
 	}
 }
 
-#ifdef ENABLE_DRM
 struct output *
 output_new(drmModeConnectorPtr connector)
 {
@@ -137,7 +132,6 @@ error1:
 error0:
 	return NULL;
 }
-#endif
 
 struct output *
 output_new_fb(uint32_t width, uint32_t height, const char *name)

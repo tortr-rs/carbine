@@ -1,0 +1,243 @@
+/* Screens in memory, driven through a socket: for tests. See wm/README. */
+#include "backend.h"
+#include "compositor.h"
+#include "drm.h"
+#include "internal.h"
+#include "keyboard.h"
+#include "pointer.h"
+#include "screen.h"
+#include "seat.h"
+#include "util.h"
+
+#include <cairo.h>
+#include <dev/evdev/input.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <wld/pixman.h>
+#include <wld/wld.h>
+#include <xkbcommon/xkbcommon.h>
+
+static struct {
+	uint32_t width, height;
+	int fd;
+	struct wl_event_source *source;
+	char path[104];
+} mem;
+
+struct conversation {
+	int fd;
+	struct wl_event_source *source;
+	size_t length;
+	char line[1024];
+};
+
+static uint32_t
+key_code(const char *name)
+{
+	xkb_keysym_t sym = xkb_keysym_from_name(name, XKB_KEYSYM_CASE_INSENSITIVE);
+	struct xkb_keymap *map = swc.seat->keyboard->xkb.keymap.map;
+	const xkb_keysym_t *syms;
+	xkb_keycode_t code;
+
+	for (code = xkb_keymap_min_keycode(map);
+	     sym && code <= xkb_keymap_max_keycode(map); ++code) {
+		if (xkb_keymap_key_get_syms_by_level(map, code, 0, 0, &syms) == 1 &&
+		    syms[0] == sym) {
+			return code - 8;
+		}
+	}
+	return 0;
+}
+
+static const char *
+shot(const char *file)
+{
+	struct screen *screen = wl_container_of(swc.screens.next, screen, link);
+	struct wld_buffer *b;
+	cairo_surface_t *s;
+	cairo_status_t status;
+
+	compositor_flush();
+	b = compositor_get_buffer(screen);
+	s = cairo_image_surface_create_for_data(b->map, CAIRO_FORMAT_RGB24, b->width,
+	                                        b->height, b->pitch);
+	status = cairo_surface_write_to_png(s, file);
+	cairo_surface_destroy(s);
+	return status ? cairo_status_to_string(status) : NULL;
+}
+
+/* An error message, or NULL. */
+static const char *
+command(char *line, char *reply, size_t size)
+{
+	struct pointer *pointer = swc.seat->pointer;
+	struct swc_frame_stats stats;
+	uint32_t time = get_time(), n;
+	char a[16] = "", b[1000] = "", c[16] = "";
+	bool down, up;
+
+	sscanf(line, "%15s %999s %15s", a, b, c);
+	down = strcmp(b, "up") != 0;
+	up = strcmp(b, "down") != 0;
+
+	if (strcmp(a, "move") == 0) {
+		pointer_handle_absolute_motion(pointer, time, wl_fixed_from_int(atoi(b)),
+		                               wl_fixed_from_int(atoi(c)));
+	} else if (strcmp(a, "button") == 0) {
+		n = strcmp(c, "right") == 0    ? BTN_RIGHT
+		    : strcmp(c, "middle") == 0 ? BTN_MIDDLE
+		                               : BTN_LEFT;
+		if (down) {
+			pointer_handle_button(pointer, time, n, 1);
+		}
+		if (up) {
+			pointer_handle_button(pointer, time, n, 0);
+		}
+	} else if (strcmp(a, "scroll") == 0) {
+		pointer_handle_axis(pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
+		                    WL_POINTER_AXIS_SOURCE_WHEEL,
+		                    wl_fixed_from_int(10 * atoi(b)), 120 * atoi(b));
+	} else if (strcmp(a, "key") == 0) {
+		if (!(n = key_code(c))) {
+			return "no such key";
+		}
+		if (down) {
+			keyboard_handle_key(swc.seat->keyboard, time, n, 1);
+		}
+		if (up) {
+			keyboard_handle_key(swc.seat->keyboard, time, n, 0);
+		}
+		return NULL;
+	} else if (strcmp(a, "swipe") == 0) {
+		if (swc.manager->swipe) {
+			swc.manager->swipe(strcmp(b, "up") == 0 ? 1 : -1);
+		}
+		return NULL;
+	} else if (strcmp(a, "shot") == 0) {
+		return shot(b);
+	} else if (strcmp(a, "stats") == 0) {
+		swc_get_frame_stats(&stats);
+		snprintf(reply, size, "%u frames, %u us each, %u us at most",
+		         stats.frames, stats.frames ? stats.total_us / stats.frames : 0,
+		         stats.max_us);
+		return NULL;
+	} else if (strcmp(a, "quit") == 0) {
+		wl_display_terminate(swc.display);
+		return NULL;
+	} else {
+		return "unknown command";
+	}
+	pointer_handle_frame(pointer);
+	return NULL;
+}
+
+static int
+handle_line(int fd, uint32_t mask, void *data)
+{
+	struct conversation *c = data;
+	char reply[128], out[256], *end;
+	const char *error;
+	ssize_t n;
+
+	n = read(fd, c->line + c->length, sizeof(c->line) - 1 - c->length);
+	if (n <= 0) {
+		wl_event_source_remove(c->source);
+		close(fd);
+		free(c);
+		return 0;
+	}
+	c->length += n;
+	c->line[c->length] = '\0';
+	while ((end = strchr(c->line, '\n'))) {
+		*end++ = '\0';
+		reply[0] = '\0';
+		error = command(c->line, reply, sizeof(reply));
+		n = snprintf(out, sizeof(out), "%s%s%s\n", error ? "error " : "ok",
+		             error || !reply[0] ? "" : " ", error ? error : reply);
+		send(fd, out, n, MSG_NOSIGNAL);
+		c->length -= end - c->line;
+		memmove(c->line, end, c->length + 1);
+	}
+	if (c->length == sizeof(c->line) - 1) {
+		c->length = 0;
+	}
+	return 0;
+}
+
+static int
+handle_connection(int fd, uint32_t mask, void *data)
+{
+	struct conversation *c = calloc(1, sizeof(*c));
+
+	if (!c || (c->fd = accept4(fd, NULL, NULL, SOCK_CLOEXEC)) < 0) {
+		free(c);
+		return 0;
+	}
+	c->source = wl_event_loop_add_fd(swc.event_loop, c->fd, WL_EVENT_READABLE,
+	                                 &handle_line, c);
+	return 0;
+}
+
+static bool
+create_screens(struct wl_list *screens)
+{
+	return backend_create_screen(screens, mem.width, mem.height, "memory");
+}
+
+static int
+present(struct primary_plane *plane, struct wld_buffer *buffer,
+        pixman_region32_t *damage)
+{
+	backend_frame_later(plane);
+	return 0;
+}
+
+static void
+finalize(void)
+{
+	wl_event_source_remove(mem.source);
+	close(mem.fd);
+	unlink(mem.path);
+}
+
+static struct swc_backend backend = {
+    .cursor_width = 64,
+    .cursor_height = 64,
+    .create_screens = &create_screens,
+    .present = &present,
+    .finalize = &finalize,
+};
+
+bool
+mem_initialize(void)
+{
+	struct sockaddr_un addr = {.sun_family = AF_LOCAL};
+	const char *path = getenv("SWC_SOCKET"), *dir = getenv("XDG_RUNTIME_DIR");
+
+	if (sscanf(getenv("SWC_HEADLESS"), "%ux%u", &mem.width, &mem.height) != 2 ||
+	    !mem.width || !mem.height || mem.width > 8192 || mem.height > 8192) {
+		ERROR("SWC_HEADLESS is not WIDTHxHEIGHT\n");
+		return false;
+	}
+	if (path) {
+		snprintf(mem.path, sizeof(mem.path), "%s", path);
+	} else {
+		snprintf(mem.path, sizeof(mem.path), "%s/swc-test", dir ? dir : "/tmp");
+	}
+	strcpy(addr.sun_path, mem.path);
+	unlink(mem.path);
+	mem.fd = socket(PF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (mem.fd < 0 || bind(mem.fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+	    listen(mem.fd, 4) < 0) {
+		ERROR("%s: %s\n", mem.path, strerror(errno));
+		return false;
+	}
+	mem.source = wl_event_loop_add_fd(swc.event_loop, mem.fd, WL_EVENT_READABLE,
+	                                  &handle_connection, NULL);
+	backend.cursor_context = wld_pixman_create_context();
+	swc.backend = &backend;
+	swc.active = true;
+	return true;
+}

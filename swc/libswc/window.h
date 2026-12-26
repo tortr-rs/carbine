@@ -36,12 +36,6 @@ struct window_pointer_interaction {
 	struct pointer_handler handler, *original_handler;
 };
 
-enum window_mode {
-	WINDOW_MODE_STACKED,
-	WINDOW_MODE_TILED,
-	WINDOW_MODE_FULLSCREEN,
-};
-
 struct window {
 	struct swc_window base;
 	const struct window_impl *impl;
@@ -51,36 +45,29 @@ struct window {
 	struct compositor_view *view;
 	struct view_handler view_handler;
 	bool managed;
-	unsigned mode;
-
-	struct {
-		struct swc_rectangle geom;
-		unsigned mode;
-	} prev;
+	bool focused;
+	uint32_t state;
 
 	struct {
 		struct window_pointer_interaction interaction;
-		struct {
-			int32_t x, y;
-		} offset;
+		int32_t dx, dy;
 
+		/* where to go when the size asked for has come */
 		bool pending;
 		int32_t x, y;
-		uint32_t last_time;
 	} move;
 
 	struct {
 		struct window_pointer_interaction interaction;
-		struct {
-			int32_t x, y;
-		} offset;
+		int32_t dx, dy;
 		uint32_t edges;
-		uint32_t last_time;
+		bool wanted;
+		uint32_t width, height;
 	} resize;
 
 	struct {
 		bool pending, acknowledged;
-		uint32_t width, height;
+		uint32_t time, width, height;
 	} configure;
 };
 
@@ -90,7 +77,7 @@ struct window_impl {
 	void (*focus)(struct window *window);
 	void (*unfocus)(struct window *window);
 	void (*close)(struct window *window);
-	void (*set_mode)(struct window *window, enum window_mode mode);
+	void (*set_state)(struct window *window);
 };
 
 extern struct wl_listener window_enter_listener;
@@ -111,9 +98,17 @@ window_set_app_id(struct window *window, const char *app_id);
 void
 window_set_parent(struct window *window, struct window *parent);
 void
+window_set_client_decorated(struct window *window, bool on);
+void
 window_begin_move(struct window *window, struct button *button);
 void
 window_begin_resize(struct window *window, uint32_t edges,
                     struct button *button);
+
+/* A menu, or a layer surface that asks for the keyboard, has it instead of the
+ * focused window until it is NULL again. */
+enum { WINDOW_FOCUS_LAYER, WINDOW_FOCUS_POPUP, WINDOW_FOCUS_LAST };
+void
+window_override_focus(unsigned kind, struct compositor_view *view);
 
 #endif

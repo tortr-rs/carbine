@@ -40,6 +40,12 @@
 #include <wld/pixman.h>
 #include <wld/wld.h>
 
+struct mapping {
+	void *data;
+	size_t size;
+	struct mapping *next;
+};
+
 struct pool {
 	struct wl_resource *resource;
 	struct swc_shm *shm;
@@ -48,6 +54,7 @@ struct pool {
 	int fd;
 	bool writable;
 	unsigned references;
+	struct mapping *old; /* buffers still point into these */
 };
 
 struct pool_reference {
@@ -90,26 +97,6 @@ handle_shm_buffer_resource_destroy(struct wl_listener *listener, void *data)
 	free(record);
 }
 
-static void *
-swc_mremap(struct pool *pool, void *oldp, size_t oldsize, size_t newsize)
-{
-#ifdef __NetBSD__
-	return mremap(oldp, oldsize, NULL, newsize, 0);
-#elif defined(__linux__)
-	return mremap(oldp, oldsize, newsize, MREMAP_MAYMOVE);
-#else
-	void *newp;
-
-	newp = mmap(NULL, newsize, PROT_READ, MAP_SHARED, pool->fd, 0);
-	if (newp == MAP_FAILED) {
-		return MAP_FAILED;
-	}
-
-	(void)munmap(oldp, oldsize);
-	return newp;
-#endif
-}
-
 static void
 unref_pool(struct pool *pool)
 {
@@ -117,6 +104,13 @@ unref_pool(struct pool *pool)
 		return;
 	}
 
+	struct mapping *m, *next;
+
+	for (m = pool->old; m; m = next) {
+		next = m->next;
+		munmap(m->data, m->size);
+		free(m);
+	}
 	munmap(pool->data, pool->size);
 	close(pool->fd);
 	free(pool);
@@ -162,9 +156,10 @@ create_buffer(struct wl_client *client, struct wl_resource *resource,
 	struct wl_resource *buffer_resource;
 	union wld_object object;
 
-	if (offset > pool->size || offset < 0) {
+	if (offset < 0 || width <= 0 || height <= 0 || width > INT32_MAX / 4 ||
+	    stride < width * 4 || (uint64_t)offset + (uint64_t)stride * height > pool->size) {
 		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_STRIDE,
-		                       "offset is too big or negative");
+		                       "buffer does not fit in the pool");
 		return;
 	}
 
@@ -229,12 +224,16 @@ static void
 resize(struct wl_client *client, struct wl_resource *resource, int32_t size)
 {
 	struct pool *pool = wl_resource_get_user_data(resource);
+	struct mapping *m;
 	void *data;
 	struct stat st;
 
 	if (fstat(pool->fd, &st) != 0) {
 		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD,
 		                       "fstat failed: %s", strerror(errno));
+		return;
+	}
+	if (size <= 0) {
 		return;
 	}
 	if (st.st_size < size) {
@@ -253,12 +252,17 @@ resize(struct wl_client *client, struct wl_resource *resource, int32_t size)
 	}
 
 remap:
-	data = swc_mremap(pool, pool->data, pool->size, size);
-	if (data == MAP_FAILED) {
-		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD,
-		                       "mremap failed: %s", strerror(errno));
+	if (size <= pool->size) {
 		return;
 	}
+	data = mmap(NULL, size, PROT_READ, MAP_SHARED, pool->fd, 0);
+	if (data == MAP_FAILED || !(m = malloc(sizeof(*m)))) {
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD,
+		                       "mmap failed: %s", strerror(errno));
+		return;
+	}
+	*m = (struct mapping){pool->data, pool->size, pool->old};
+	pool->old = m;
 	pool->data = data;
 	pool->size = size;
 }
@@ -282,6 +286,7 @@ create_pool(struct wl_client *client, struct wl_resource *resource, uint32_t id,
 		goto error0;
 	}
 	pool->shm = shm;
+	pool->old = NULL;
 	pool->resource = wl_resource_create(client, &wl_shm_pool_interface,
 	                                    wl_resource_get_version(resource), id);
 	if (!pool->resource) {

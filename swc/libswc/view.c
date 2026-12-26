@@ -69,12 +69,12 @@ view_attach(struct view *view, struct wld_buffer *buffer)
 		return ret;
 	}
 
-	if (view->buffer) {
-		wld_buffer_unreference(view->buffer);
-	}
-
 	if (buffer) {
 		wld_buffer_reference(buffer);
+	}
+
+	if (view->buffer) {
+		wld_buffer_unreference(view->buffer);
 	}
 
 	view->buffer = buffer;

@@ -22,22 +22,16 @@
  */
 
 #include "screen.h"
-#ifdef ENABLE_DRM
+#include "backend.h"
 #include "drm.h"
-#else
-#include "fb.h"
-#endif
 #include "event.h"
 #include "internal.h"
 #include "mode.h"
 #include "output.h"
-#ifdef ENABLE_DRM
 #include "plane.h"
-#endif
 #include "pointer.h"
 #include "util.h"
 
-#include "swc-server-protocol.h"
 #include <stdlib.h>
 
 #define INTERNAL(s) ((struct screen *)(s))
@@ -72,11 +66,7 @@ screens_initialize(void)
 	wl_list_init(&swc.screens);
 
 	if (!
-#ifdef ENABLE_DRM
-	    drm_create_screens(&swc.screens)
-#else
-	    fb_create_screens(&swc.screens)
-#endif
+	    swc.backend->create_screens(&swc.screens)
 	) {
 		return false;
 	}
@@ -97,29 +87,8 @@ screens_finalize(void)
 	    screen_destroy(screen);
 }
 
-static void
-bind_screen(struct wl_client *client, void *data, uint32_t version, uint32_t id)
-{
-	struct screen *screen = data;
-	struct wl_resource *resource;
-
-	resource = wl_resource_create(client, &swc_screen_interface, version, id);
-
-	if (!resource) {
-		wl_client_post_no_memory(client);
-		return;
-	}
-
-	wl_resource_set_implementation(resource, NULL, screen, &remove_resource);
-	wl_list_insert(&screen->resources, wl_resource_get_link(resource));
-}
-
 struct screen *
-#ifdef ENABLE_DRM
 screen_new(uint32_t crtc, struct output *output, struct plane *cursor_plane)
-#else
-screen_new(struct output *output)
-#endif
 {
 	struct screen *screen;
 	int32_t x = 0;
@@ -132,15 +101,6 @@ screen_new(struct output *output)
 		goto error0;
 	}
 
-	screen->global = wl_global_create(
-	    swc.display, &swc_screen_interface, 1, screen, &bind_screen);
-
-	if (!screen->global) {
-		ERROR("Failed to create screen global\n");
-		goto error1;
-	}
-
-#ifdef ENABLE_DRM
 	screen->crtc = crtc;
 	if (!primary_plane_initialize(&screen->planes.primary,
 	                              crtc,
@@ -148,23 +108,16 @@ screen_new(struct output *output)
 	                              &output->connector,
 	                              1)) {
 		ERROR("Failed to initialize primary plane\n");
-		goto error2;
+		goto error1;
 	}
 
-	cursor_plane->screen = screen;
-	screen->planes.cursor = cursor_plane;
-#else
-	if (!primary_plane_initialize(&screen->planes.primary,
-	                              output->preferred_mode)) {
-		ERROR("Failed to initialize primary plane\n");
-		goto error2;
+	if (cursor_plane) {
+		cursor_plane->screen = screen;
 	}
-	screen->planes.cursor = NULL;
-#endif
+	screen->planes.cursor = cursor_plane;
 
 	screen->handler = &null_handler;
 	wl_signal_init(&screen->destroy_signal);
-	wl_list_init(&screen->resources);
 	wl_list_init(&screen->outputs);
 	wl_list_insert(&screen->outputs, &output->link);
 	wl_list_init(&screen->modifiers);
@@ -177,8 +130,6 @@ screen_new(struct output *output)
 
 	return screen;
 
-error2:
-	wl_global_destroy(screen->global);
 error1:
 	free(screen);
 error0:
@@ -200,11 +151,9 @@ screen_destroy(struct screen *screen)
 	wl_list_for_each_safe(output, next, &screen->outputs, link)
 	    output_destroy(output);
 	primary_plane_finalize(&screen->planes.primary);
-#ifdef ENABLE_DRM
 	if (screen->planes.cursor) {
 		plane_destroy(screen->planes.cursor);
 	}
-#endif
 	free(screen);
 }
 

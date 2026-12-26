@@ -31,7 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/time.h>
+#include <time.h>
 #include <wayland-util.h>
 
 #define EXPORT __attribute__((visibility("default")))
@@ -73,10 +73,11 @@ destroy_resource(struct wl_client *client, struct wl_resource *resource);
 static inline uint32_t
 get_time(void)
 {
-	struct timeval timeval;
+	struct timespec ts;
 
-	gettimeofday(&timeval, NULL);
-	return timeval.tv_sec * 1000 + timeval.tv_usec / 1000;
+	/* the clock of libinput's events */
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 extern pixman_box32_t infinite_extents;
@@ -86,8 +87,8 @@ rectangle_contains_point(const struct swc_rectangle *rectangle,
                          int32_t x,
                          int32_t y)
 {
-	return x > rectangle->x && x < rectangle->x + rectangle->width &&
-	       y > rectangle->y && y < rectangle->y + rectangle->height;
+	return x >= rectangle->x && x < rectangle->x + rectangle->width &&
+	       y >= rectangle->y && y < rectangle->y + rectangle->height;
 }
 
 static inline bool

@@ -22,7 +22,10 @@
  */
 
 #include "kde_decoration.h"
+#include "surface.h"
 #include "util.h"
+#include "window.h"
+#include "xdg_shell.h"
 
 #include "server-decoration-server-protocol.h"
 #include <wayland-server.h>
@@ -31,9 +34,21 @@ static void
 request_mode(struct wl_client *client, struct wl_resource *resource,
              uint32_t mode)
 {
-	/* Server is required to send back the mode requested by
-	 * the client, we just don't plan to do anything with it. */
+	struct wl_resource *surface_resource = wl_resource_get_user_data(resource);
+	struct surface *surface;
+	struct window *window;
+
+	/* the protocol wants the client's choice back */
 	org_kde_kwin_server_decoration_send_mode(resource, mode);
+	if (!surface_resource) {
+		return;
+	}
+	surface = wl_resource_get_user_data(surface_resource);
+	surface->server_decorated =
+	    mode == ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_SERVER;
+	if (surface->role && (window = xdg_toplevel_window(surface->role))) {
+		window_set_client_decorated(window, !surface->server_decorated);
+	}
 }
 
 static const struct org_kde_kwin_server_decoration_interface decoration_impl = {
@@ -43,7 +58,7 @@ static const struct org_kde_kwin_server_decoration_interface decoration_impl = {
 
 static void
 create(struct wl_client *client, struct wl_resource *resource, uint32_t id,
-       struct wl_resource *toplevel_resource)
+       struct wl_resource *surface_resource)
 {
 	struct wl_resource *decoration;
 
@@ -54,7 +69,8 @@ create(struct wl_client *client, struct wl_resource *resource, uint32_t id,
 		wl_resource_post_no_memory(resource);
 		return;
 	}
-	wl_resource_set_implementation(decoration, &decoration_impl, NULL, NULL);
+	wl_resource_set_implementation(decoration, &decoration_impl,
+	                               surface_resource, NULL);
 	org_kde_kwin_server_decoration_send_mode(
 	    decoration, ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_SERVER);
 }

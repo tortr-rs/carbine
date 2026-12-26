@@ -47,38 +47,13 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#ifdef __linux__
-#include <sys/sysmacros.h>
-#endif
 
-#if defined(__FreeBSD__)
 #include <sys/consio.h>
 #include <sys/kbio.h>
 #include <dev/evdev/input.h> /* needed for eviocgrab */
-#elif defined(__NetBSD__)
-#include <dev/wscons/wsdisplay_usl_io.h>
 
-#elif defined(__OpenBSD__)
-#include <dev/wscons/wsdisplay_usl_io.h>
-
-#elif defined(__linux__)
-#include <linux/input.h>
-#include <linux/kd.h>
-#include <linux/vt.h>
-
-#else
-#include <dev/wscons/wsdisplay_usl_io.h>
-#endif
-
-#ifdef ENABLE_DRM
 #include <xf86drm.h>
-#endif
 
-#ifdef __OpenBSD__
-/* required by the runtime for setuid executables */
-__attribute__((visibility("default")))
-mode_t _permit_setugid = S_ISUID;
-#endif
 
 #define ARRAY_LENGTH(array) (sizeof(array) / sizeof(array)[0])
 
@@ -90,9 +65,7 @@ deactivate(void);
 static bool nflag;
 static int sigfd[2], sock[2];
 static int input_fds[128], num_input_fds;
-#ifdef ENABLE_DRM
 static int drm_fds[16], num_drm_fds;
-#endif
 static int tty_fd;
 static bool active;
 static pid_t child_pid = -1;
@@ -135,7 +108,6 @@ die(const char *format, ...)
 static void
 start_devices(void)
 {
-#ifdef ENABLE_DRM
 	int i;
 
 	for (i = 0; i < num_drm_fds; ++i) {
@@ -143,7 +115,6 @@ start_devices(void)
 			die("failed to set DRM master");
 		}
 	}
-#endif
 }
 
 static void
@@ -151,13 +122,11 @@ stop_devices(bool fatal)
 {
 	int i;
 
-#ifdef ENABLE_DRM
 	for (i = 0; i < num_drm_fds; ++i) {
 		if (drmDropMaster(drm_fds[i]) < 0 && fatal) {
 			die("drmDropMaster:");
 		}
 	}
-#endif
 	for (i = 0; i < num_input_fds; ++i) {
 #ifdef EVIOCREVOKE
 		if (ioctl(input_fds[i], EVIOCREVOKE, 0) < 0 && errno != ENODEV &&
@@ -185,9 +154,7 @@ cleanup(void)
 
 	/* stop VT signal delivery before restoring tty */
 	ioctl(tty_fd, VT_SETMODE, &mode);
-#ifndef __OpenBSD__
 	ioctl(tty_fd, KDSKBMODE, original_vt_state.kb_mode);
-#endif
 	ioctl(tty_fd, KDSETMODE, original_vt_state.console_mode);
 	ioctl(tty_fd, VT_ACTIVATE, original_vt_state.vt);
 	original_vt_state.altered = false;
@@ -277,7 +244,6 @@ handle_socket_data(int socket)
 				fprintf(stderr, "too many input devices opened\n");
 				goto fail;
 			}
-			#ifdef __FreeBSD__
 			/* this (EVIOCGRAB) is the only way to
 			 * prevent the TTY from recieving
 			 * input from the neuswc session.
@@ -287,31 +253,13 @@ handle_socket_data(int socket)
 			    fprintf(stderr, "EVIOCGRAB %s: %s", path, strerror(errno));
 			    goto fail;
 			  }
-			#endif
 			input_fds[num_input_fds++] = fd;
 		} else if (device_is_drm(st.st_rdev)) {
-#ifdef ENABLE_DRM
 			if (num_drm_fds == ARRAY_LENGTH(drm_fds)) {
 				fprintf(stderr, "too many DRM devices opened\n");
 				goto fail;
 			}
 			drm_fds[num_drm_fds++] = fd;
-#else
-			fprintf(stderr, "DRM device requested by non-DRM backend\n");
-			goto fail;
-#endif
-#ifdef ENABLE_FBDEV
-		} else if (device_is_fbdev(st.st_rdev)) {
-			if (!active) {
-				goto fail;
-			}
-#endif
-#ifdef ENABLE_WSDISPLAY
-		} else if (device_is_tty(st.st_rdev)) {
-			if (!active) {
-				goto fail;
-			}
-#endif
 		} else {
 			fprintf(stderr, "requested fd is not a video or input device\n");
 			goto fail;
@@ -348,20 +296,6 @@ done:
 static void
 find_vt(char *vt, size_t size)
 {
-#if defined(__NetBSD__)
-	if (snprintf(vt, size, "/dev/ttyE1") >= size) {
-		die("VT number is too large");
-	}
-#elif defined(__OpenBSD__)
-	const char *tty;
-	tty = ttyname(STDIN_FILENO);
-	if (!tty || strncmp(tty, "/dev/ttyC", 8) != 0) {
-		die("must be run from wscons VT (/dev/ttyC*)");
-	}
-	if (snprintf(vt, size, "%s", tty) >= size) {
-		die("VT number is too large");
-	}
-#else
 	char *vtnr;
 	int tty0_fd, vt_num;
 
@@ -369,11 +303,7 @@ find_vt(char *vt, size_t size)
 	 * new VT instead of using the current one. */
 	if (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY") ||
 	    !(vtnr = getenv("XDG_VTNR"))) {
-#if defined(__FreeBSD__)
 	  tty0_fd=open("/dev/ttyv0", O_RDWR | O_CLOEXEC);
-	  #else
-		tty0_fd = open("/dev/tty0", O_RDWR | O_CLOEXEC);
-		#endif
 		if (tty0_fd == -1) {
 			die("open /dev/tty0:");
 		}
@@ -381,25 +311,15 @@ find_vt(char *vt, size_t size)
 			die("VT open query failed:");
 		}
 		close(tty0_fd);
-#if defined(__FreeBSD__)
 		if (snprintf(vt, size, "/dev/ttyv%d", vt_num - 1) >= size) {
-		#else
-		if (snprintf(vt, size, "/dev/tty%d", vt_num) >= size) {
-		
-		#endif
 		  			die("VT number is too large");
 		}
 	} else {
-#if defined(__FreeBSD__)
 		  int n=atoi(vtnr);
 		  if (snprintf(vt, size, "/dev/ttyv%d", n - 1) >= size) {
-		  #else
-		if (snprintf(vt, size, "/dev/tty%s", vtnr) >= size) {
-		  #endif
 			die("XDG_VTNR is too long");
 		}
 	}
-#endif
 }
 
 static int
@@ -427,15 +347,8 @@ setup_tty(int fd)
 {
 	struct stat st;
 	int vt;
-#if !defined(__FreeBSD__)
-	struct vt_stat state;
-#endif
 	struct vt_mode mode = {
 	    .mode = VT_PROCESS, .relsig = SIGUSR1, .acqsig = SIGUSR2,
-#ifdef __OpenBSD__
-	    /* wsdisplay validates frsig but is unused */
-	    .frsig = SIGUSR1,
-#endif
 	};
 
 	if (fstat(fd, &st) == -1) {
@@ -443,38 +356,15 @@ setup_tty(int fd)
 	}
 	vt = minor(st.st_rdev);
 
-#ifdef __OpenBSD__
 	if (!device_is_tty(st.st_rdev)) {
 		die("not a valid VT");
 	}
-#else
-	if (!device_is_tty(st.st_rdev) || vt == 0) {
-		die("not a valid VT");
-	}
-#endif
 
-#if defined(__FreeBSD__)
-	{
-	  int vt_num;
-	  if (ioctl(fd, VT_GETACTIVE, &vt_num) == -1)
-	    {
-	      die("failed to get current VT state:");
-	    }
-	  original_vt_state.vt=vt_num;
+	if (ioctl(fd, VT_GETACTIVE, &original_vt_state.vt) == -1) {
+		die("failed to get current VT state:");
 	}
-#else
-	if (ioctl(fd, VT_GETSTATE, &state) == -1) {
-		die("failed to get the current VT state:");
-	}
-#endif
+	++vt; /* the ioctls count from 1 */
 
-#if !defined(__FreeBSD__)
-	original_vt_state.vt = state.v_active;
-#endif
-#ifdef __OpenBSD__
-	/* VT ioctl api expects it to start from 1 */
-	++vt;
-#endif
 
 #ifdef KDGETMODE
 	if (ioctl(fd, KDGKBMODE, &original_vt_state.kb_mode)) {
@@ -488,61 +378,35 @@ setup_tty(int fd)
 	original_vt_state.console_mode = KD_TEXT;
 #endif
 
-#ifdef K_OFF
-	if (ioctl(fd, KDSKBMODE, K_OFF) == -1) {
-		die("failed to set keyboard mode to K_OFF:");
-	}
-#elif defined(__FreeBSD__)
+	/* there is no K_OFF; the devices are also grabbed */
 	if (ioctl(fd, KDSKBMODE, K_CODE) == -1) {
-	  	 die("failed to set keyboard mode to K_RAW:");
+		die("failed to set keyboard mode:");
 	}
-#endif
 	if (ioctl(fd, KDSETMODE, KD_GRAPHICS) == -1) {
 		perror("KDSETMODE KD_GRAPHICS");
 		goto error0;
 	}
 
-#ifndef __FreeBSD__
+
 	if (ioctl(fd, VT_SETMODE, &mode) == -1) {
 		perror("failed to set VT mode");
 		goto error1;
 	}
-#endif
+	original_vt_state.altered = true;
 
-#ifdef __OpenBSD__
-	if (vt != original_vt_state.vt) {
-		fprintf(stderr, "OpenBSD: start on the active ttyC console\n");
-		goto error2;
-	}
-	activate();
-#else
 	if (vt == original_vt_state.vt) {
 		activate();
 	} else if (!nflag) {
+		/* a SIGUSR2 follows, and activate() with it */
 		if (ioctl(fd, VT_ACTIVATE, vt) == -1) {
-			perror("failed to activate VT");
-			goto error2;
-		}
-
-		if (ioctl(fd, VT_WAITACTIVE, vt) == -1) {
-			perror("failed to wait for VT to become active");
-			goto error2;
+			die("failed to activate VT:");
 		}
 	}
-#endif
-	original_vt_state.altered = true;
 
 	return;
 
-#ifndef __FreeBSD__
-error2:
-	mode = (struct vt_mode){.mode = VT_AUTO};
-	ioctl(fd, VT_SETMODE, &mode);
 error1:
-#endif
-#ifndef __OpenBSD__
 	ioctl(fd, KDSKBMODE, original_vt_state.kb_mode);
-#endif
 error0:
 	ioctl(fd, KDSETMODE, original_vt_state.console_mode);
 	exit(EXIT_FAILURE);
@@ -623,11 +487,7 @@ main(int argc, char *argv[])
 
 	
 	if (socketpair(AF_LOCAL,
-		       #ifdef __linux__
-		       SOCK_SEQPACKET,
-		       #else
 		       SOCK_STREAM,
-		       #endif
 		       0, sock) == -1) {
 		die("socketpair:");
 	}

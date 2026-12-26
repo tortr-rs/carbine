@@ -24,6 +24,7 @@
 #include "xdg_shell.h"
 #include "compositor.h"
 #include "internal.h"
+#include "screen.h"
 #include "seat.h"
 #include "surface.h"
 #include "util.h"
@@ -54,8 +55,10 @@ struct xdg_positioner {
 struct xdg_toplevel {
 	struct window window;
 	struct wl_resource *resource;
-	struct wl_array states;
 	struct xdg_surface *xdg_surface;
+	struct wl_listener surface_commit_listener;
+	bool configured;
+	uint32_t wanted; /* states asked for before there was a window */
 };
 
 struct xdg_popup {
@@ -63,7 +66,13 @@ struct xdg_popup {
 	struct xdg_surface *xdg_surface;
 	struct xdg_positioner positioner;
 	struct compositor_view *view;
+	struct wl_listener surface_commit_listener;
+	bool configured;
+	struct wl_list grab_link; /* empty without a grab */
 };
+
+/* those with a grab, topmost first */
+static struct wl_list grabs = {&grabs, &grabs};
 
 /* xdg_positioner */
 static void
@@ -143,6 +152,24 @@ set_offset(struct wl_client *client, struct wl_resource *resource, int32_t x,
 	positioner->offset_y = y;
 }
 
+/* Popups are placed once, from where the parent is. */
+static void
+set_reactive(struct wl_client *client, struct wl_resource *resource)
+{
+}
+
+static void
+set_parent_size(struct wl_client *client, struct wl_resource *resource,
+                int32_t width, int32_t height)
+{
+}
+
+static void
+set_parent_configure(struct wl_client *client, struct wl_resource *resource,
+                     uint32_t serial)
+{
+}
+
 static const struct xdg_positioner_interface positioner_impl = {
     .destroy = destroy_resource,
     .set_size = set_size,
@@ -151,10 +178,13 @@ static const struct xdg_positioner_interface positioner_impl = {
     .set_gravity = set_gravity,
     .set_constraint_adjustment = set_constraint_adjustment,
     .set_offset = set_offset,
+    .set_reactive = set_reactive,
+    .set_parent_size = set_parent_size,
+    .set_parent_configure = set_parent_configure,
 };
 
 static struct swc_rectangle
-calculate_position(struct xdg_positioner *positioner)
+unconstrained_position(const struct xdg_positioner *positioner)
 {
 	struct swc_rectangle r = {
 	    .x = positioner->offset_x,
@@ -222,67 +252,134 @@ calculate_position(struct xdg_positioner *positioner)
 	return r;
 }
 
+/* anchors and gravities by their sides: top 1, bottom 2, left 4, right 8 */
+static const uint8_t sides[] = {0, 1, 2, 4, 8, 5, 6, 9, 10};
+
+static uint32_t
+mirror(uint32_t direction, uint8_t axis)
+{
+	uint8_t want;
+	uint32_t i;
+
+	if (direction >= ARRAY_LENGTH(sides)) {
+		return direction;
+	}
+	want = sides[direction];
+	if (want & axis) {
+		want ^= axis;
+	}
+	for (i = 0; i < ARRAY_LENGTH(sides); ++i) {
+		if (sides[i] == want) {
+			return i;
+		}
+	}
+	return direction;
+}
+
+/* how far a span is outside of another */
+static int32_t
+overflow(int32_t start, int32_t length, int32_t low, int32_t high)
+{
+	return MAX(low - start, 0) + MAX(start + length - high, 0);
+}
+
+static void
+constrain(int32_t *start, uint32_t *length, int32_t low, int32_t high,
+          int32_t flipped, bool flip, bool slide, bool resize)
+{
+	if (!overflow(*start, *length, low, high)) {
+		return;
+	}
+	if (flip && !overflow(flipped, *length, low, high)) {
+		*start = flipped;
+		return;
+	}
+	if (slide) {
+		*start = MAX(MIN(*start, high - (int32_t)*length), low);
+	}
+	if (resize && overflow(*start, *length, low, high)) {
+		int32_t end = MIN(*start + (int32_t)*length, high);
+
+		*start = MAX(*start, low);
+		*length = MAX(end - *start, 1);
+	}
+}
+
+/* Relative to the parent, and inside the parent's screen. */
+static struct swc_rectangle
+calculate_position(const struct xdg_positioner *positioner,
+                   const struct swc_rectangle *parent)
+{
+	struct swc_rectangle r = unconstrained_position(positioner), fx, fy;
+	struct xdg_positioner flipped = *positioner;
+	struct screen *screen, *s;
+	const struct swc_rectangle *g;
+	uint32_t c = positioner->constraint;
+
+	screen = wl_container_of(swc.screens.next, screen, link);
+	wl_list_for_each(s, &swc.screens, link)
+	{
+		if (rectangle_contains_point(&s->base.geometry, parent->x + r.x,
+		                             parent->y + r.y)) {
+			screen = s;
+		}
+	}
+	g = &screen->base.geometry;
+
+	flipped.anchor = mirror(positioner->anchor, 4 | 8);
+	flipped.gravity = mirror(positioner->gravity, 4 | 8);
+	flipped.offset_x = -positioner->offset_x;
+	fx = unconstrained_position(&flipped);
+	flipped = *positioner;
+	flipped.anchor = mirror(positioner->anchor, 1 | 2);
+	flipped.gravity = mirror(positioner->gravity, 1 | 2);
+	flipped.offset_y = -positioner->offset_y;
+	fy = unconstrained_position(&flipped);
+
+	constrain(&r.x, &r.width, g->x - parent->x,
+	          g->x + (int32_t)g->width - parent->x, fx.x,
+	          c & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X,
+	          c & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X,
+	          c & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X);
+	constrain(&r.y, &r.height, g->y - parent->y,
+	          g->y + (int32_t)g->height - parent->y, fy.y,
+	          c & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y,
+	          c & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y,
+	          c & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y);
+	return r;
+}
+
 /* xdg_toplevel */
 static void
 destroy_toplevel(struct wl_resource *resource)
 {
 	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
 
+	wl_list_remove(&toplevel->surface_commit_listener.link);
 	window_finalize(&toplevel->window);
 	free(toplevel);
 }
 
-static bool
-add_state(struct xdg_toplevel *toplevel, uint32_t state)
-{
-	uint32_t *current_state;
-
-	wl_array_for_each(current_state, &toplevel->states)
-	{
-		if (*current_state == state) {
-			return false;
-		}
-	}
-
-	if (!(current_state = wl_array_add(&toplevel->states, sizeof(state)))) {
-		WARNING("xdg_toplevel: Failed to allocate new state\n");
-		return false;
-	}
-
-	*current_state = state;
-	return true;
-}
-
-static bool
-remove_state(struct xdg_toplevel *toplevel, uint32_t state)
-{
-	uint32_t *current_state;
-
-	wl_array_for_each(current_state, &toplevel->states)
-	{
-		if (*current_state == state) {
-			array_remove(&toplevel->states, current_state, sizeof(state));
-			return true;
-		}
-	}
-
-	return false;
-}
-
 static uint32_t
-send_configure(struct xdg_toplevel *toplevel, int32_t width, int32_t height)
+send_configure(struct xdg_toplevel *toplevel, uint32_t width, uint32_t height)
 {
-	uint32_t serial = wl_display_next_serial(swc.display);
+	uint32_t serial = wl_display_next_serial(swc.display), list[4], n = 0;
+	struct wl_array states = {.data = list};
 
-	if (width < 0) {
-		width = toplevel->window.configure.width;
+	if (toplevel->window.focused) {
+		list[n++] = XDG_TOPLEVEL_STATE_ACTIVATED;
 	}
-	if (height < 0) {
-		height = toplevel->window.configure.height;
+	if (toplevel->window.state & SWC_WINDOW_MAXIMIZED) {
+		list[n++] = XDG_TOPLEVEL_STATE_MAXIMIZED;
 	}
-
-	xdg_toplevel_send_configure(toplevel->resource, width, height,
-	                            &toplevel->states);
+	if (toplevel->window.state & SWC_WINDOW_FULLSCREEN) {
+		list[n++] = XDG_TOPLEVEL_STATE_FULLSCREEN;
+	}
+	if (toplevel->window.state & SWC_WINDOW_RESIZING) {
+		list[n++] = XDG_TOPLEVEL_STATE_RESIZING;
+	}
+	states.size = n * sizeof(list[0]);
+	xdg_toplevel_send_configure(toplevel->resource, width, height, &states);
 	xdg_surface_send_configure(toplevel->xdg_surface->resource, serial);
 
 	return serial;
@@ -294,33 +391,27 @@ configure(struct window *window, uint32_t width, uint32_t height)
 	struct xdg_toplevel *toplevel = wl_container_of(window, toplevel, window);
 
 	window->configure.acknowledged = false;
+	window->configure.width = width;
+	window->configure.height = height;
 	toplevel->xdg_surface->configure_serial =
 	    send_configure(toplevel, width, height);
 }
 
 static void
-focus(struct window *window)
+set_state(struct window *window)
 {
 	struct xdg_toplevel *toplevel = wl_container_of(window, toplevel, window);
-	uint32_t width = window->view->base.geometry.width;
-	uint32_t height = window->view->base.geometry.height;
+	struct swc_rectangle *g = &window->view->base.geometry;
 
-	add_state(toplevel, XDG_TOPLEVEL_STATE_ACTIVATED);
-	/* dont send  0x0 on focus change */
-	send_configure(toplevel, width ? (int32_t)width : -1,
-	               height ? (int32_t)height : -1);
-}
-
-static void
-unfocus(struct window *window)
-{
-	struct xdg_toplevel *toplevel = wl_container_of(window, toplevel, window);
-	uint32_t width = window->view->base.geometry.width;
-	uint32_t height = window->view->base.geometry.height;
-
-	remove_state(toplevel, XDG_TOPLEVEL_STATE_ACTIVATED);
-	send_configure(toplevel, width ? (int32_t)width : -1,
-	               height ? (int32_t)height : -1);
+	if (!toplevel->configured) {
+		return;
+	}
+	if (window->configure.pending) {
+		send_configure(toplevel, window->configure.width,
+		               window->configure.height);
+	} else {
+		send_configure(toplevel, g->width, g->height);
+	}
 }
 
 static void
@@ -331,38 +422,12 @@ close_(struct window *window)
 	xdg_toplevel_send_close(toplevel->resource);
 }
 
-static void
-set_mode(struct window *window, unsigned mode)
-{
-	struct xdg_toplevel *toplevel = wl_container_of(window, toplevel, window);
-
-	switch (window->mode) {
-	case WINDOW_MODE_TILED:
-		remove_state(toplevel, XDG_TOPLEVEL_STATE_MAXIMIZED);
-		break;
-	case WINDOW_MODE_FULLSCREEN:
-		remove_state(toplevel, XDG_TOPLEVEL_STATE_FULLSCREEN);
-		break;
-	}
-
-	switch (mode) {
-	case WINDOW_MODE_TILED:
-		add_state(toplevel, XDG_TOPLEVEL_STATE_MAXIMIZED);
-		break;
-	case WINDOW_MODE_FULLSCREEN:
-		add_state(toplevel, XDG_TOPLEVEL_STATE_FULLSCREEN);
-		break;
-	}
-
-	send_configure(toplevel, -1, -1);
-}
-
 static const struct window_impl toplevel_window_impl = {
     .configure = configure,
-    .focus = focus,
-    .unfocus = unfocus,
+    .focus = set_state,
+    .unfocus = set_state,
     .close = close_,
-    .set_mode = set_mode,
+    .set_state = set_state,
 };
 
 static void
@@ -431,38 +496,72 @@ static void
 set_max_size(struct wl_client *client, struct wl_resource *resource,
              int32_t width, int32_t height)
 {
+	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
+
+	toplevel->window.base.max_width = MAX(width, 0);
+	toplevel->window.base.max_height = MAX(height, 0);
 }
 
 static void
 set_min_size(struct wl_client *client, struct wl_resource *resource,
              int32_t width, int32_t height)
 {
+	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
+
+	toplevel->window.base.min_width = MAX(width, 0);
+	toplevel->window.base.min_height = MAX(height, 0);
+}
+
+static void
+want_state(struct wl_resource *resource, uint32_t state, bool on)
+{
+	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
+	struct window *window = &toplevel->window;
+
+	if (!window->managed) {
+		toplevel->wanted = on ? toplevel->wanted | state
+		                      : toplevel->wanted & ~state;
+	} else if (state == SWC_WINDOW_MAXIMIZED && window->handler->maximize) {
+		window->handler->maximize(window->handler_data, on);
+	} else if (state == SWC_WINDOW_FULLSCREEN && window->handler->fullscreen) {
+		window->handler->fullscreen(window->handler_data, on);
+	}
 }
 
 static void
 set_maximized(struct wl_client *client, struct wl_resource *resource)
 {
+	want_state(resource, SWC_WINDOW_MAXIMIZED, true);
 }
 
 static void
 unset_maximized(struct wl_client *client, struct wl_resource *resource)
 {
+	want_state(resource, SWC_WINDOW_MAXIMIZED, false);
 }
 
 static void
 set_fullscreen(struct wl_client *client, struct wl_resource *resource,
                struct wl_resource *output)
 {
+	want_state(resource, SWC_WINDOW_FULLSCREEN, true);
 }
 
 static void
 unset_fullscreen(struct wl_client *client, struct wl_resource *resource)
 {
+	want_state(resource, SWC_WINDOW_FULLSCREEN, false);
 }
 
 static void
 set_minimized(struct wl_client *client, struct wl_resource *resource)
 {
+	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
+	struct window *window = &toplevel->window;
+
+	if (window->handler->minimize) {
+		window->handler->minimize(window->handler_data);
+	}
 }
 
 static const struct xdg_toplevel_interface toplevel_impl = {
@@ -482,50 +581,158 @@ static const struct xdg_toplevel_interface toplevel_impl = {
     .set_minimized = set_minimized,
 };
 
+static void
+handle_toplevel_commit(struct wl_listener *listener, void *data)
+{
+	struct xdg_toplevel *toplevel =
+	    wl_container_of(listener, toplevel, surface_commit_listener);
+	struct window *window = &toplevel->window;
+
+	if (window->view->base.buffer) {
+		if (!window->managed) {
+			window_manage(window);
+			if (toplevel->wanted) {
+				want_state(toplevel->resource, toplevel->wanted, true);
+				toplevel->wanted = 0;
+			}
+		}
+	} else if (window->managed) {
+		window_unmanage(window);
+		toplevel->configured = false;
+	} else if (!toplevel->configured) {
+		toplevel->configured = true;
+		send_configure(toplevel, 0, 0);
+	}
+}
+
 static struct xdg_toplevel *
 xdg_toplevel_new(struct wl_client *client, uint32_t version, uint32_t id,
                  struct xdg_surface *xdg_surface)
 {
 	struct xdg_toplevel *toplevel;
 
-	toplevel = malloc(sizeof(*toplevel));
+	toplevel = calloc(1, sizeof(*toplevel));
 	if (!toplevel) {
-		goto error0;
+		return NULL;
 	}
 	toplevel->xdg_surface = xdg_surface;
+	if (!window_initialize(&toplevel->window, &toplevel_window_impl,
+	                       xdg_surface->surface)) {
+		goto error0;
+	}
+	/* until it asks for ours, by one of the decoration protocols */
+	toplevel->window.base.client_decorated =
+	    !xdg_surface->surface->server_decorated;
 	toplevel->resource =
 	    wl_resource_create(client, &xdg_toplevel_interface, version, id);
 	if (!toplevel->resource) {
 		goto error1;
 	}
-	if (!surface_set_role(xdg_surface->surface, toplevel->resource)) {
-		goto error2;
-	}
-	if (!window_initialize(&toplevel->window, &toplevel_window_impl,
-	                       xdg_surface->surface)) {
-		goto error2;
-	}
-	wl_array_init(&toplevel->states);
+	surface_set_role(xdg_surface->surface, toplevel->resource);
+	toplevel->surface_commit_listener.notify = &handle_toplevel_commit;
+	wl_signal_add(&xdg_surface->surface->signal.commit,
+	              &toplevel->surface_commit_listener);
 	wl_resource_set_implementation(toplevel->resource, &toplevel_impl, toplevel,
 	                               &destroy_toplevel);
-	window_manage(&toplevel->window);
 
 	return toplevel;
 
-error2:
-	wl_resource_destroy(toplevel->resource);
-	free(toplevel);
 error1:
+	window_finalize(&toplevel->window);
 error0:
+	free(toplevel);
 	return NULL;
 }
 
+struct window *
+xdg_toplevel_window(struct wl_resource *resource)
+{
+	if (!wl_resource_instance_of(resource, &xdg_toplevel_interface,
+	                             &toplevel_impl)) {
+		return NULL;
+	}
+	return &((struct xdg_toplevel *)wl_resource_get_user_data(resource))->window;
+}
+
 /* xdg_popup */
+static bool
+grab_button(struct pointer_handler *handler, uint32_t time,
+            struct button *button, uint32_t state)
+{
+	struct xdg_popup *popup, *tmp;
+	struct compositor_view *view;
+
+	if (state != WL_POINTER_BUTTON_STATE_PRESSED) {
+		return true; /* of a press that dismissed the popups */
+	}
+	popup = wl_container_of(grabs.next, popup, grab_link);
+	view = compositor_view_at(wl_fixed_to_int(swc.seat->pointer->x),
+	                          wl_fixed_to_int(swc.seat->pointer->y));
+	if (view && wl_resource_get_client(view->surface->resource) ==
+	                wl_resource_get_client(popup->resource)) {
+		return false;
+	}
+	wl_list_for_each_safe(popup, tmp, &grabs, grab_link)
+	    xdg_popup_send_popup_done(popup->resource);
+	return true;
+}
+
+/* A menu can be used with one press: the pointer goes from one of the client's
+ * surfaces to another while the button is down. */
+static bool
+grab_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t x,
+            wl_fixed_t y)
+{
+	struct pointer *pointer = swc.seat->pointer;
+	struct compositor_view *view;
+
+	if (pointer->buttons.size > 0 && pointer->focus.view) {
+		view = compositor_view_at(wl_fixed_to_int(x), wl_fixed_to_int(y));
+		if (view && wl_resource_get_client(view->surface->resource) ==
+		                pointer->focus.client) {
+			pointer_set_focus(pointer, view);
+		}
+	}
+	return false;
+}
+
+static struct pointer_handler grab_handler = {
+    .motion = grab_motion,
+    .button = grab_button,
+};
+
+static void
+update_grab(void)
+{
+	static bool active;
+	struct xdg_popup *popup;
+	struct compositor_view *top = NULL;
+
+	wl_list_for_each_reverse(popup, &grabs, grab_link)
+	{
+		if (popup->view->shown) {
+			top = popup->view;
+		}
+	}
+	if (active == wl_list_empty(&grabs)) {
+		active = !active;
+		if (active) {
+			wl_list_insert(&swc.seat->pointer->handlers, &grab_handler.link);
+		} else {
+			wl_list_remove(&grab_handler.link);
+		}
+	}
+	window_override_focus(WINDOW_FOCUS_POPUP, top);
+}
+
 static void
 destroy_popup(struct wl_resource *resource)
 {
 	struct xdg_popup *popup = wl_resource_get_user_data(resource);
 
+	wl_list_remove(&popup->grab_link);
+	update_grab();
+	wl_list_remove(&popup->surface_commit_listener.link);
 	compositor_view_destroy(popup->view);
 	free(popup);
 }
@@ -534,12 +741,93 @@ static void
 grab(struct wl_client *client, struct wl_resource *resource,
      struct wl_resource *seat, uint32_t serial)
 {
+	struct xdg_popup *popup = wl_resource_get_user_data(resource);
+	struct xdg_popup *top;
+
+	if (!wl_list_empty(&popup->grab_link)) {
+		return;
+	}
+	if (!wl_list_empty(&grabs)) {
+		top = wl_container_of(grabs.next, top, grab_link);
+		if (wl_resource_get_client(top->resource) != client) {
+			xdg_popup_send_popup_done(resource);
+			return;
+		}
+	}
+	wl_list_insert(&grabs, &popup->grab_link);
+	update_grab();
+}
+
+static void
+place_popup(struct xdg_popup *popup)
+{
+	struct swc_rectangle *parent = &popup->view->parent->base.geometry, rect;
+
+	rect = calculate_position(&popup->positioner, parent);
+	view_move(&popup->view->base, parent->x + rect.x, parent->y + rect.y);
+	xdg_popup_send_configure(popup->resource, rect.x, rect.y, rect.width,
+	                         rect.height);
+	xdg_surface_send_configure(popup->xdg_surface->resource,
+	                           wl_display_next_serial(swc.display));
+}
+
+static void
+reposition(struct wl_client *client, struct wl_resource *resource,
+           struct wl_resource *positioner, uint32_t token)
+{
+	struct xdg_popup *popup = wl_resource_get_user_data(resource);
+
+	popup->positioner =
+	    *(struct xdg_positioner *)wl_resource_get_user_data(positioner);
+	if (popup->view->parent) {
+		xdg_popup_send_repositioned(resource, token);
+		place_popup(popup);
+	}
 }
 
 static const struct xdg_popup_interface popup_impl = {
     .destroy = destroy_resource,
     .grab = grab,
+    .reposition = reposition,
 };
+
+static void
+handle_popup_commit(struct wl_listener *listener, void *data)
+{
+	struct xdg_popup *popup =
+	    wl_container_of(listener, popup, surface_commit_listener);
+
+	if (!popup->view->parent) {
+		xdg_popup_send_popup_done(popup->resource);
+		return;
+	}
+	if (!popup->configured) {
+		popup->configured = true;
+		place_popup(popup);
+	}
+	if (popup->view->shown != (popup->view->base.buffer != NULL)) {
+		if (popup->view->shown) {
+			compositor_view_hide(popup->view);
+		} else {
+			compositor_view_show(popup->view);
+		}
+		update_grab();
+	}
+}
+
+bool
+xdg_popup_set_parent(struct wl_resource *resource,
+                     struct compositor_view *parent)
+{
+	struct xdg_popup *popup;
+
+	if (!wl_resource_instance_of(resource, &xdg_popup_interface, &popup_impl)) {
+		return false;
+	}
+	popup = wl_resource_get_user_data(resource);
+	compositor_view_set_parent(popup->view, parent);
+	return true;
+}
 
 static struct xdg_popup *
 xdg_popup_new(struct wl_client *client, uint32_t version, uint32_t id,
@@ -547,51 +835,42 @@ xdg_popup_new(struct wl_client *client, uint32_t version, uint32_t id,
               struct xdg_positioner *positioner)
 {
 	struct xdg_popup *popup;
-	struct compositor_view *parent_view =
-	    compositor_view(parent->surface->view);
-	uint32_t serial = wl_display_next_serial(swc.display);
-	struct swc_rectangle rect;
 
-	if (!parent_view) {
-		goto error0;
-	}
-	popup = malloc(sizeof(*popup));
+	popup = calloc(1, sizeof(*popup));
 	if (!popup) {
-		goto error0;
+		return NULL;
 	}
 	popup->xdg_surface = xdg_surface;
 	popup->positioner = *positioner;
+	popup->view = compositor_create_view(xdg_surface->surface);
+	if (!popup->view) {
+		goto error0;
+	}
+	popup->view->popup = true;
 	popup->resource =
 	    wl_resource_create(client, &xdg_popup_interface, version, id);
 	if (!popup->resource) {
 		goto error1;
 	}
-	if (!surface_set_role(xdg_surface->surface, popup->resource)) {
-		goto error2;
-	}
-	popup->view = compositor_create_view(xdg_surface->surface);
-	if (!popup->view) {
-		goto error3;
-	}
+	surface_set_role(xdg_surface->surface, popup->resource);
+	wl_list_init(&popup->grab_link);
+	popup->surface_commit_listener.notify = &handle_popup_commit;
+	wl_signal_add(&xdg_surface->surface->signal.commit,
+	              &popup->surface_commit_listener);
 	wl_resource_set_implementation(popup->resource, &popup_impl, popup,
 	                               &destroy_popup);
-
-	rect = calculate_position(positioner);
-	compositor_view_set_parent(popup->view, parent_view);
-	view_move(&popup->view->base, parent_view->base.geometry.x + rect.x,
-	          parent_view->base.geometry.y + rect.y);
-	xdg_popup_send_configure(popup->resource, rect.x, rect.y, rect.width,
-	                         rect.height);
-	xdg_surface_send_configure(xdg_surface->resource, serial);
+	/* that of a layer surface comes with its get_popup */
+	if (parent) {
+		compositor_view_set_parent(popup->view,
+		                           compositor_view(parent->surface->view));
+	}
 
 	return popup;
 
-error3:
-	wl_resource_destroy(popup->resource);
-error2:
-	free(popup);
 error1:
+	compositor_view_destroy(popup->view);
 error0:
+	free(popup);
 	return NULL;
 }
 
@@ -630,7 +909,8 @@ get_popup(struct wl_client *client, struct wl_resource *resource, uint32_t id,
           struct wl_resource *positioner_resource)
 {
 	struct xdg_surface *xdg_surface = wl_resource_get_user_data(resource);
-	struct xdg_surface *parent = wl_resource_get_user_data(parent_resource);
+	struct xdg_surface *parent =
+	    parent_resource ? wl_resource_get_user_data(parent_resource) : NULL;
 	struct xdg_positioner *positioner =
 	    wl_resource_get_user_data(positioner_resource);
 	struct xdg_popup *popup;
@@ -663,11 +943,9 @@ ack_configure(struct wl_client *client, struct wl_resource *resource,
 	struct xdg_surface *xdg_surface = wl_resource_get_user_data(resource);
 	struct window *window;
 
-	if (!xdg_surface->role) {
-		return;
-	}
-	window = wl_resource_get_user_data(xdg_surface->role);
-	if (window && serial == xdg_surface->configure_serial) {
+	if (xdg_surface->role &&
+	    (window = xdg_toplevel_window(xdg_surface->role)) &&
+	    (int32_t)(serial - xdg_surface->configure_serial) >= 0) {
 		window->configure.acknowledged = true;
 	}
 }
@@ -681,21 +959,15 @@ set_window_geometry(struct wl_client *client, struct wl_resource *resource,
 	struct surface *surface = xdg_surface->surface;
 
 	if (width <= 0 || height <= 0) {
-		surface->has_window_geometry = false;
+		wl_resource_post_error(resource, XDG_SURFACE_ERROR_INVALID_SIZE,
+		                       "invalid window geometry");
 		return;
 	}
-
-	surface->has_window_geometry = true;
-	surface->window_x = x;
-	surface->window_y = y;
-	surface->window_width = width;
-	surface->window_height = height;
-	if (!surface->window_geometry_applied && surface->view &&
-	    (x != 0 || y != 0)) {
-		struct swc_rectangle *geom = &surface->view->geometry;
-		view_move(surface->view, geom->x - x, geom->y - y);
-		surface->window_geometry_applied = true;
-	}
+	surface->pending.commit |= SURFACE_COMMIT_GEOMETRY;
+	surface->pending.window_x = x;
+	surface->pending.window_y = y;
+	surface->pending.window_width = width;
+	surface->pending.window_height = height;
 }
 
 static const struct xdg_surface_interface xdg_surface_impl = {
@@ -742,7 +1014,7 @@ xdg_surface_new(struct wl_client *client, uint32_t version, uint32_t id,
 {
 	struct xdg_surface *xdg_surface;
 
-	xdg_surface = malloc(sizeof(*xdg_surface));
+	xdg_surface = calloc(1, sizeof(*xdg_surface));
 	if (!xdg_surface) {
 		goto error0;
 	}
@@ -841,6 +1113,6 @@ bind_wm_base(struct wl_client *client, void *data, uint32_t version,
 struct wl_global *
 xdg_shell_create(struct wl_display *display)
 {
-	return wl_global_create(display, &xdg_wm_base_interface, 1, NULL,
+	return wl_global_create(display, &xdg_wm_base_interface, 3, NULL,
 	                        &bind_wm_base);
 }

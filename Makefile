@@ -1,0 +1,96 @@
+# bmake; everything lands in out/
+CC=	clang
+O=	out
+PREFIX?=	/usr/local
+# our own swc and wld come before installed ones on the include path
+CFLAGS=	-O2 -g
+CFLAGS+=	-std=gnu2x -MD -MP -fvisibility=hidden -Wall -Wno-missing-braces -I${O}/proto
+P=	pkgconf
+WP=	${PREFIX}/share/wayland-protocols
+
+all: ${O}/swc-launch ${O}/carbine
+
+# protocols: X-protocol.c, X-client-protocol.h, X-server-protocol.h
+XML=	proto/desk.xml \
+	swc/protocol/server-decoration.xml \
+	swc/protocol/wlr-layer-shell-unstable-v1.xml \
+	${WP}/stable/xdg-shell/xdg-shell.xml \
+	${WP}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml \
+	${WP}/unstable/xdg-output/xdg-output-unstable-v1.xml
+WCFLAGS!=	${P} --cflags wayland-server
+HDRS=
+POBJ=
+DIRS=	proto wld swc launch kit wm bar dock files edit
+.for d in ${DIRS}
+_!=	mkdir -p ${O}/${d}
+.endfor
+.for x in ${XML}
+${O}/proto/${x:T:R}-protocol.c: ${x}
+	wayland-scanner private-code ${x} ${.TARGET}
+${O}/proto/${x:T:R}-client-protocol.h: ${x}
+	wayland-scanner client-header ${x} ${.TARGET}
+${O}/proto/${x:T:R}-server-protocol.h: ${x}
+	wayland-scanner server-header ${x} ${.TARGET}
+${O}/proto/${x:T:R}.o: ${O}/proto/${x:T:R}-protocol.c
+	${CC} ${CFLAGS} ${WCFLAGS} -c -o ${.TARGET} ${O}/proto/${.TARGET:T:R}-protocol.c
+HDRS:=	${HDRS} ${O}/proto/${x:T:R}-client-protocol.h ${O}/proto/${x:T:R}-server-protocol.h
+POBJ:=	${POBJ} ${O}/proto/${x:T:R}.o
+.endfor
+
+# wld and swc
+FONT!=	${P} --cflags fontconfig freetype2 pixman-1 libdrm
+WLD=	buffer buffered_surface color context font renderer surface pixman drm dumb
+.for s in ${WLD}
+${O}/wld/${s}.o: wld/${s}.c
+	${CC} ${CFLAGS} ${FONT} -Wno-everything -iquote wld -c -o ${.TARGET} wld/${.TARGET:T:R}.c
+WOBJ+=	${O}/wld/${s}.o
+.endfor
+
+${O}/libwld.a: ${WOBJ}
+	rm -f ${.TARGET}; ar rcs ${.TARGET} ${.ALLSRC}
+
+${O}/include/wld: 
+	mkdir -p ${O}/include && ln -sfn ../../wld ${.TARGET}
+${O}/convert_font: swc/cursor/convert_font.c
+	${CC} -O -w -o ${.TARGET} swc/cursor/convert_font.c
+${O}/cursor/cursor_data.h: ${O}/convert_font swc/cursor/cursor.pcf
+	mkdir -p ${O}/cursor && ${O}/convert_font swc/cursor/cursor.pcf ${.TARGET}
+
+SPKG=	wayland-server cairo libinput libudev xkbcommon pixman-1 libdrm xcb xcb-composite xcb-ewmh xcb-icccm
+SCF!=	${P} --cflags ${SPKG}
+SSRC!=	echo swc/libswc/*.c
+.for s in ${SSRC}
+${O}/swc/${s:T:R}.o: ${s} ${HDRS} ${O}/include/wld ${O}/cursor/cursor_data.h
+	${CC} ${CFLAGS} -Iswc -Iswc/libswc -I${O}/include -I${O} ${SCF} -c -o ${.TARGET} swc/libswc/${.TARGET:T:R}.c
+SOBJ+=	${O}/swc/${s:T:R}.o
+.endfor
+${O}/swc/protocol.o: swc/launch/protocol.c
+	${CC} ${CFLAGS} -Iswc -c -o ${.TARGET} swc/launch/protocol.c
+
+${O}/libswc.a: ${SOBJ} ${O}/swc/protocol.o ${POBJ}
+	rm -f ${.TARGET}; ar rcs ${.TARGET} ${.ALLSRC}
+
+LSRC=	swc/launch/launch.c swc/launch/protocol.c swc/launch/devmajor-freebsd.c
+${O}/swc-launch: ${LSRC}
+	${CC} ${CFLAGS} `${P} --cflags --libs libdrm` -Iswc -o ${.TARGET} ${LSRC}
+
+# the window manager
+WPKG=	${SPKG} fontconfig freetype2 cairo pangocairo
+WCF!=	${P} --cflags ${WPKG}
+WLIB!=	${P} --libs ${WPKG}
+WSRC!=	echo wm/*.c
+.for s in ${WSRC}
+${O}/wm/${s:T:R}.o: ${s} ${HDRS}
+	${CC} ${CFLAGS} -Iswc/libswc ${WCF} -c -o ${.TARGET} wm/${.TARGET:T:R}.c
+WMOBJ+=	${O}/wm/${s:T:R}.o
+.endfor
+${O}/carbine: ${WMOBJ} ${O}/libswc.a ${O}/libwld.a
+	${CC} -o ${.TARGET} ${WMOBJ} ${O}/libswc.a ${O}/libwld.a ${WLIB} -lm
+
+clean:
+	rm -rf ${O}
+
+.for d in ${SOBJ} ${WMOBJ} ${WOBJ}
+.sinclude "${d:R}.d"
+.endfor
+.PHONY: all clean
