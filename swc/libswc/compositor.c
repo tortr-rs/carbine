@@ -917,7 +917,8 @@ compositor_view_destroy(struct compositor_view *view)
 {
 	struct compositor_view *child, *tmp;
 
-	wl_signal_emit(&view->destroy_signal, NULL);
+	/* the focus moves on in here, and takes listeners away */
+	wl_signal_emit_mutable(&view->destroy_signal, NULL);
 	compositor_view_hide(view);
 	wl_list_for_each_safe(child, tmp, &view->children, sibling)
 	    compositor_view_set_parent(child, NULL);

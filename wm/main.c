@@ -284,6 +284,7 @@ main(int argc, char *argv[])
 	setenv("XDG_CURRENT_DESKTOP", "Carbine", 1);
 	/* there are no GPU buffers: keep GTK 4 from trying Vulkan */
 	setenv("GSK_RENDERER", "cairo", 0);
+	setenv("MOZ_DISABLE_WAYLAND_PROXY", "1", 0);
 	fprintf(stderr, "carbine: WAYLAND_DISPLAY=%s DISPLAY=%s\n", sock,
 	    getenv("DISPLAY") ? getenv("DISPLAY") : "");
 	cursor("default");
