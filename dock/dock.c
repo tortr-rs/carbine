@@ -176,6 +176,11 @@ changed(void)
 	for (a = sh_apps; a; a = a->next) {
 		for (i = items; i && (i->kind != APP || i->app != a->id); i = i->next)
 			;
+		if (i && strcmp(i->id, a->app_id) != 0 && (i->e == NULL || !same(i, a))) {	/* it said who it is only now */
+			i->app = 0;
+			i->gone = !i->kept;
+			i = NULL;
+		}
 		if (i == NULL)
 			for (i = items; i && (i->kind != APP || (i->app && sh_app(i->app)) || !same(i, a)); i = i->next)
 				;
@@ -498,7 +503,7 @@ draw(struct kw *w, cairo_t *cr)
 	for (i = items; i; i = i->next)
 		draw_item(cr, i, now);
 	if (held && moved)
-		image(cr, held->icon, mx - base * 0.6, my - base * 0.6, base * 1.2, 0.9);
+		image(cr, held->icon, mx - base * 0.6, MAX(my - base * 0.6, 0), base * 1.2, 0.9);
 	else if (hot && !menuopen && zoom > 0.3)
 		draw_name(cr, hot);
 }
@@ -596,7 +601,7 @@ context(struct item *i)
 			menu[n++] = (struct kitem){ "Quit", NULL, mi_quit, i };
 		}
 	}
-	k_popup(dock, i->x - 60, dock->h - EDGE - FOOT - i->w - 2, menu, menuclosed, NULL);
+	k_popup(dock, i->x - 60, dock->h - EDGE - FOOT - BIG - 8, menu, menuclosed, NULL);
 	menuopen = 1;
 	menuof = i;
 }
