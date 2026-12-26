@@ -1,6 +1,6 @@
 # Carbine, the Chamesle desktop
 
-It behaves like OS X and looks like Chamesle. Wayland, C, BSD 2-Clause, on Noel (FreeBSD base underneath).
+It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, BSD 2-Clause, on Noel (FreeBSD base underneath).
 
 ## Behaviour
 - Windows float. Title bar with three round buttons on the left: close, minimise, zoom.
@@ -29,5 +29,5 @@ It behaves like OS X and looks like Chamesle. Wayland, C, BSD 2-Clause, on Noel 
 ## Rules
 - C, terse and classic Unix style, no narrating comments. One bmake Makefile at the top. clang.
 - Nothing from GNU, no GTK, no Qt, no wlroots. neuswc, wayland, xkbcommon, cairo, pango, libinput.
-- Nothing of Apple's: no logo, icons, fonts, wallpapers or names. Colours: #ff3333 #00bf63 #3b5bff, on calm greys.
+- The look is in LOOK.md: Snow Leopard, almost one to one, drawn by us. None of Apple's files, logos, fonts or names.
 - Must run without a graphics card (pixman) as well as with one.
