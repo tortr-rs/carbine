@@ -13,7 +13,7 @@ const struct look look = {
 	.font = "Go,Geist,Noto Sans,sans-serif",
 	.mono = "Go Mono,Noto Sans Mono,DejaVu Sans Mono,monospace",
 	.body = 13, .small = 11, .large = 18,
-	.toolbar = 32, .foot = 24,
+	.toolbar = 32, .toolbarmid = 13, .foot = 24,
 	.buttonh = 24, .buttonpad = 18, .buttonmin = 72,
 	.toolw = 27, .toolh = 24,
 	.fieldh = 28, .fieldin = 7, .searchin = 24, .searchend = 24,
@@ -254,7 +254,7 @@ look_sheet(cairo_t *cr, double x, double y, double w, double h)
 	cairo_clip(cr);
 	k_shadow(cr, x, y - 30, w, h + 30, 0.01, 26, 0.55);
 	cairo_restore(cr);
-	rgb(cr, palette[KC_BG], 0.97);
+	rgb(cr, palette[KC_BG], 0.98);
 	fill(cr, x, y, w, h, 0);
 	ink(cr, 0.35);
 	fill(cr, x, y, w, 1, 0);
@@ -320,6 +320,7 @@ look_button(cairo_t *cr, int w, int h, const char *text, int state, double pulse
 {
 	int lit = state & LMAIN && state & LACTIVE && !(state & LOFF), th, b = h - 3;
 
+	cairo_translate(cr, 0, 1);
 	ink(cr, 0.10);
 	fill(cr, 1, 2, w - 2, b + 1, 11.5);
 	ink(cr, 0.20);
@@ -357,6 +358,7 @@ look_tool(cairo_t *cr, int w, int h, const char *symbol, int state)
 {
 	double x0 = state & LLEFT ? -8 : 0, x1 = state & LRIGHT ? w + 8 : w, b = h - 2;
 
+	cairo_translate(cr, 0, 1);
 	cairo_save(cr);
 	cairo_rectangle(cr, 0, 0, w + (state & LRIGHT ? 1 : 0), h);
 	cairo_clip(cr);
@@ -510,10 +512,8 @@ look_scroll(cairo_t *cr, int vert, int len, double at, double size, int press, i
 	cairo_arc_negative(cr, 7.5, end - 8, 7.5, M_PI, 0);
 	cairo_close_path(cr);
 	cairo_clip(cr);
-	rgb(cr, 0xf7f7f7, 1);
+	rgb(cr, 0xf2f2f2, 1);
 	fill(cr, 0, end - 8, w, len - end + 8, 0);
-	rgb(cr, 0xe4e4e4, 1);
-	fill(cr, 5, end, 5, len - end, 0);
 	cairo_restore(cr);
 	ink(cr, 0.35);
 	cairo_set_line_width(cr, 1);

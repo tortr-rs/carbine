@@ -70,7 +70,7 @@ load(const char *path, const char *file)
 static struct entry *
 search(const char *id)
 {
-	const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_DIRS"), *base;
+	const char *home = getenv("HOME"), *own = getenv("XDG_DATA_HOME"), *xdg = getenv("XDG_DATA_DIRS"), *base;
 	char dirs[2048], path[2048], *p = dirs, *d;
 	struct entry *e, *best = NULL;
 	struct dirent *f;
@@ -78,7 +78,7 @@ search(const char *id)
 	size_t n;
 	int score, top = 0;
 
-	snprintf(dirs, sizeof dirs, "%s/.local/share:%s", home ? home : "",
+	snprintf(dirs, sizeof dirs, "%s%s:%s", own && *own ? own : home ? home : "", own && *own ? "" : "/.local/share",
 	    xdg && *xdg ? xdg : "/usr/local/share:/usr/share");
 	while (top < 5 && (d = strsep(&p, ":"))) {
 		snprintf(path, sizeof path, "%s/applications", d);

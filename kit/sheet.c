@@ -277,7 +277,6 @@ ask_read(struct ask *a, const char *dir)
 	struct stat st;
 	DIR *d;
 
-
 	if ((d = opendir(dir)) == NULL)
 		return;
 	if (dir != a->dir)
@@ -294,7 +293,6 @@ ask_read(struct ask *a, const char *dir)
 	}
 	closedir(d);
 	qsort(a->v, a->n, sizeof *a->v, entcmp);
-
 	k_label_set(a->where, a->dir);
 	k_list_rows(a->list, a->n);
 	ask_state(a);

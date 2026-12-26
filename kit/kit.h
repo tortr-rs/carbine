@@ -171,7 +171,7 @@ struct kcol {
 };
 struct kcell {
 	char	text[256];
-	const char *icon;		/* icon name or path; kept until the next cell() */
+	const char *icon;		/* name or path, in KSIDEBAR also a symbol; kept until the next cell() */
 	cairo_surface_t *image;		/* or this, not freed */
 	unsigned head:1, dim:1;		/* heading: not selectable */
 };

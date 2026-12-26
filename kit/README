@@ -14,8 +14,9 @@ A program in files/ needs only this Makefile, and lands in ../out/files:
 	SRCS=	main.c view.c
 	.include "../kit/kit.mk"
 
-Install share/ as ${PREFIX}/share/carbine, or point CARBINE_DATA at it to run
-from the tree.  CARBINE_ICONS names an icon theme to look in before the others.
+Run from the tree, a program finds share/ and ../art/icons by itself.  Installed, it
+looks in ${PREFIX}/share/carbine; CARBINE_DATA names another place.  CARBINE_ICONS
+names an icon theme to look in before the others.
 
 CHECK
 
@@ -23,6 +24,13 @@ CHECK
 
 runs test.c, and then demo with the bar and the dock in the compositor's memory
 backend, where the bar never restarts or shuts down anything.
+
+THE LOOK
+
+Every colour, gradient, size, font and shadow, and what draws the controls, the bar
+and the dock, is in look.c, declared in look.h.  Programs do not include look.h and
+name no colours but KC_ ones: then they follow when the look changes.  Title bars,
+spread and switcher are in ../wm/frame.c.  LOOK.md says what it should be.
 
 HOW IT GOES
 
@@ -46,12 +54,16 @@ HOW IT GOES
   scrolling, inertia and the bars come from k_scroll().
 - An editor's canvas gets keys as KKEY with text, commands as KCMD, and uses
   k_layout() for a pango layout in the right font (KMONO for a fixed one).
-- Icons are names: ours in share/icons first (folder, text-x-generic,
-  image-x-generic, audio-x-generic, video-x-generic, package-x-generic,
-  application-x-executable, user-trash, carbine-files, carbine-edit), then
-  hicolor, elementary, Papirus, Adwaita.  Symbols for buttons, sidebars and
-  menus are in share/symbols, drawn in the current colour.
-- In KSIDEBAR a cell's icon is a symbol.
+- Icons are names, from ../art/icons first (folder, user-home, folder-documents,
+  drive-harddisk, text-x-generic, image-x-generic, application-x-executable,
+  system-file-manager, accessories-text-editor, dialog-warning, user-trash...), then
+  hicolor, elementary, Papirus, Adwaita.  Symbols for buttons and menus are in
+  share/symbols, drawn in the current colour.
+- In KSIDEBAR a cell's icon may be either; an icon wins.
+- A window is k_col(0, 0): k_bar() first, which joins the title bar, then the contents,
+  then k_foot() with a KSMALL | KCENTER label.  Icon buttons in a k_row(0, 0) in the
+  bar are drawn as one piece, for back and forward or for the views.
+- Scroll bars take their 15 px beside the child, and only when it does not fit.
 - Drags carry whole paths.  drop() is asked first with paths NULL: may I?  The
   one who takes the drop moves or copies the files.  Alt makes it a copy.
 - k_trash(), k_trashcount() and k_trashempty() are what the dock uses too.

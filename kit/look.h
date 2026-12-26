@@ -25,7 +25,7 @@ enum {	/* state */
 extern const struct look {
 	const char *font, *mono;
 	int	body, small, large;		/* px */
-	int	toolbar, foot;
+	int	toolbar, toolbarmid, foot;		/* mid: what its buttons are centred on */
 	int	buttonh, buttonpad, buttonmin;
 	int	toolw, toolh;			/* icon button */
 	int	fieldh, fieldin, searchin, searchend;	/* text starts, ends */

@@ -20,6 +20,7 @@ struct buttonw { struct kw w; char *text, *symbol; void (*f)(struct kw *); int o
 struct progw { struct kw w; int percent; struct ktimer *t; };
 
 static void box_layout(struct kw *);
+static void bar_draw(struct kw *, cairo_t *);
 static void scroll_layout(struct kw *);
 static void label_draw(struct kw *, cairo_t *);
 static void button_draw(struct kw *, cairo_t *);
@@ -314,7 +315,7 @@ box_layout(struct kw *w)
 			place(k, w->x + b->pad, w->y + at, w->w - 2 * b->pad, sz);
 		else {
 			h = stretches(k) ? w->h - 2 * b->pad : k->minh;
-			place(k, w->x + at, w->y + (w->h - h) / 2, sz, h);
+			place(k, w->x + at, w->y + (w->draw == bar_draw ? look.toolbarmid : w->h / 2) - h / 2, sz, h);
 		}
 		at += sz + b->gap;
 	}
