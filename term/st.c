@@ -393,7 +393,7 @@ char *
 getsel(Term *t)
 {
 	char *str, *ptr;
-	int y, lastx, linelen;
+	int y, lastx, linelen, wraps;
 	size_t bufsize;
 	const Glyph *gp, *last;
 
@@ -419,7 +419,8 @@ getsel(Term *t)
 			lastx = (sel.ne.y == y) ? sel.ne.x : term.col-1;
 		}
 		last = &TLINE(y)[MIN(lastx, linelen-1)];
-		while (last >= gp && last->u == ' ')
+		wraps = last->mode & ATTR_WRAP;	/* then a space at the end counts */
+		while (!wraps && last >= gp && last->u == ' ')
 			--last;
 
 		for ( ; gp <= last; ++gp) {
@@ -439,7 +440,7 @@ getsel(Term *t)
 		 * FIXME: Fix the computer world.
 		 */
 		if ((y < sel.ne.y || lastx >= linelen) &&
-		    (!(last->mode & ATTR_WRAP) || sel.type == SEL_RECTANGULAR))
+		    (!wraps || sel.type == SEL_RECTANGULAR))
 			*ptr++ = '\n';
 	}
 	*ptr = 0;

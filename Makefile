@@ -11,7 +11,7 @@ WP=	${PREFIX}/share/wayland-protocols
 .MAIN: all
 
 # on kit, each with a Makefile of its own
-.for d in kit bar dock find files edit
+.for d in kit bar dock find term files edit
 .if exists(${d}/Makefile)
 PARTS+=	${d}
 .endif
@@ -112,15 +112,20 @@ ${O}/carbine: ${WMOBJ} ${O}/libswc.a ${O}/libwld.a ${O}/kit/libkit.a
 # in memory, with a few windows of kit's demo
 test: all
 	sh wm/test ${O}
+	cd term && ${MAKE} test
 
 BIN=	${DESTDIR}${PREFIX}/bin
 LIBEXEC=	${DESTDIR}${PREFIX}/libexec
 DATA=	${DESTDIR}${PREFIX}/share/carbine
 ICONS=	${DESTDIR}${PREFIX}/share/icons
+APPS=	${DESTDIR}${PREFIX}/share/applications
 install: all
 	mkdir -p ${BIN} ${LIBEXEC} ${DATA}
 	install -s ${O}/carbine ${O}/swc-launch ${BIN}
 	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${O}/find/carbine-find ${LIBEXEC}
+	install -s ${O}/term/barrel ${BIN}
+	mkdir -p ${APPS}
+	install -m 644 term/org.chamesle.barrel.desktop ${APPS}
 	cp -R kit/share/. ${DATA}
 	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
 	mkdir -p ${ICONS}

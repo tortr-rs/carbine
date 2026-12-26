@@ -27,7 +27,8 @@ struct window {
 	struct kw *col, *bar, *search, *none, *strip;
 	struct view **v;
 	int	n, cur, px;
-	struct ktimer *look;		/* at the title, soon */
+	struct ktimer *look;		/* at the title, and for a second after the last output */
+	int	fresh;
 	struct window *next;
 };
 struct strip { struct kw w; struct window *o; int over; };
@@ -104,12 +105,14 @@ retitle(void *u)
 	struct view *v = now(o);
 	char s[600], p[64], *has = v->t->title;
 
-	o->look = NULL;
 	proc_name(v->t, p, sizeof p);
 	snprintf(s, sizeof s, "%s%s%s — %d×%d", has, *has && *p ? " — " : "", p, v->t->col, v->t->row);
 	k_title(o->win, s);
 	if (o->n > 1)
 		k_dirty(o->strip);
+	if (--o->fresh > 0)
+		return 1;
+	o->look = NULL;
 	return 0;
 }
 
@@ -118,6 +121,8 @@ changed(struct view *v)
 {
 	struct window *o = owner(v);
 
+	if (o)
+		o->fresh = 6;
 	if (o && o->look == NULL)
 		o->look = k_timer(150, retitle, o);
 }
@@ -151,18 +156,9 @@ fit(struct kwin *win, int *w, int *h)
 }
 
 static void
-refit(struct window *o)
-{
-	int w = o->win->w, h = o->win->h;
-
-	fit(o->win, &w, &h);
-	k_resize(o->win, w, h);
-}
-
-static void
 place_tabs(struct window *o)
 {
-	int i, was = o->strip->hidden;
+	int i;
 
 	for (i = 0; i < o->n; i++)
 		k_hide(o->v[i]->w.up, i != o->cur);
@@ -170,8 +166,6 @@ place_tabs(struct window *o)
 		o->v[i]->w.hidden = i != o->cur;
 	k_hide(o->strip, o->n < 2);
 	k_dirty(o->strip);
-	if (was != (o->n < 2))
-		refit(o);
 }
 
 static void
@@ -388,8 +382,22 @@ search_done(struct kw *w)
 	struct window *o = w->u;
 
 	k_hide(o->bar, 1);
-	refit(o);
 	k_focus(&now(o)->w);
+}
+
+/* the field, but Escape and Return are for the search */
+static int (*field_event)(struct kw *, struct kev *);
+
+static int
+search_event(struct kw *w, struct kev *e)
+{
+	if (e->type == KKEY && e->sym == XKB_KEY_Escape)
+		search_done(w);
+	else if (e->type == KKEY && (e->sym == XKB_KEY_Return || e->sym == XKB_KEY_KP_Enter))
+		find(w->u, !(e->mods & KSHIFT));
+	else
+		return field_event(w, e);
+	return 1;
 }
 
 /* keys no menu has */
@@ -403,10 +411,6 @@ win_key(struct kwin *win, struct kev *e)
 		search_done(o->bar);
 		return 1;
 	}
-	if (!o->bar->hidden && (e->sym == XKB_KEY_Return || e->sym == XKB_KEY_KP_Enter)) {
-		find(o, !(e->mods & KSHIFT));
-		return 1;
-	}
 	if (!(e->mods & KSUPER))
 		return 0;
 	if (e->sym >= XKB_KEY_1 && e->sym <= XKB_KEY_9) {
@@ -415,6 +419,8 @@ win_key(struct kwin *win, struct kev *e)
 			show(o, i);
 	} else if (e->sym == XKB_KEY_plus || e->sym == XKB_KEY_KP_Add || e->sym == XKB_KEY_equal)
 		resize_text(o, o->px + 1);
+	else if (e->sym == XKB_KEY_braceleft || e->sym == XKB_KEY_braceright)	/* without a compositor of ours */
+		show(o, (o->cur + (e->sym == XKB_KEY_braceright ? 1 : o->n - 1)) % o->n);
 	else
 		return 0;
 	return 1;
@@ -444,6 +450,8 @@ window_new(const char *dir, char **args)
 	k_add(o->bar, k_space(0), 1);
 	o->none = k_add(o->bar, k_label("", KSMALL), 0);
 	o->search = k_add(o->bar, k_search("Find", search_changed, o), 0);
+	field_event = o->search->event;
+	o->search->event = search_event;
 	row = k_add(o->bar, k_row(0, 0), 0);
 	k_add(row, k_iconbutton("up", search_up, o), 0);
 	k_add(row, k_iconbutton("down", search_down, o), 0);
@@ -487,10 +495,7 @@ do_find(struct kitem *i)
 	if (o == NULL)
 		return;
 	if (i->u == NULL) {
-		if (o->bar->hidden) {
-			k_hide(o->bar, 0);
-			refit(o);
-		}
+		k_hide(o->bar, 0);
 		k_focus(o->search);
 		k_field_select(o->search, 0, -1);
 	} else
@@ -518,7 +523,6 @@ resize_text(struct window *o, int px)
 	size0 = o->px = px;
 	for (i = 0; i < o->n; i++)
 		view_font(o->v[i], px);
-	refit(o);
 	save();
 }
 
@@ -543,8 +547,8 @@ static struct kitem viewmenu[] = {
 	{ "Bigger Text", "plus", do_bigger }, { "Smaller Text", "minus", do_smaller },
 	{ "Normal Size", "0", do_normal }, { "-" },
 	{ "", NULL, do_look }, { "", NULL, do_look }, { "", NULL, do_look }, { "-" },
-	{ "Next Tab", "Shift+braceright", do_next, (void *)1 },
-	{ "Previous Tab", "Shift+braceleft", do_next, (void *)-1 }, {0}
+	{ "Next Tab", "Shift+bracketright", do_next, (void *)1 },
+	{ "Previous Tab", "Shift+bracketleft", do_next, (void *)-1 }, {0}
 };
 static struct kitem menus[] = {
 	{ "Shell", .sub = shellmenu }, { "Edit", .sub = editmenu }, { "View", .sub = viewmenu }, {0}
@@ -561,11 +565,10 @@ do_look(struct kitem *item)
 	for (i = 0; i < NLOOK; i++)
 		LOOKS[i].flags = i == view_look ? KTICK : 0;
 	k_menus();
-	for (o = windows; o; o = o->next) {
+	for (o = windows; o; o = o->next)
 		for (i = 0; i < o->n; i++)
 			view_redo(o->v[i]);
-		refit(o);
-	}
+
 	save();
 }
 

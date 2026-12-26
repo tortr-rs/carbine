@@ -16,7 +16,7 @@ static struct app *choice;		/* in the switcher, while Cmd is down */
 static int
 is_terminal(struct app *a)
 {
-	static const char *const ids[] = { "foot", "footclient", "xterm", "st",
+	static const char *const ids[] = { "barrel", "foot", "footclient", "xterm", "st",
 	    "alacritty", "kitty", "urxvt" };
 	const char *id = strrchr(a->app_id, '.');
 	size_t i;
