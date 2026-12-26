@@ -65,14 +65,41 @@ child(void)
 	signal(SIGPIPE, SIG_DFL);
 }
 
+/* in the child: installed, all in one directory, or as built */
+static void
+run(const char *name)
+{
+	static const char *const where[] = { "../libexec", ".", "" };
+	char path[PATH_MAX + 64];
+	size_t i;
+
+	for (i = 0; i < nitems(where); i++) {
+		snprintf(path, sizeof(path), "%s/%s%s/carbine-%s", here, where[i],
+		    i == 2 ? name : "", name);
+		execl(path, name, NULL);
+	}
+	_exit(127);
+}
+
+static pid_t finder;
+
+void
+launcher(void)
+{
+	if (finder > 0)
+		kill(finder, SIGTERM);
+	else if ((finder = fork()) == 0) {
+		child();
+		run("find");
+	}
+}
+
 static int
 start(void *data)
 {
-	static const char *const where[] = { "../libexec", ".", "" };
 	struct part *p = data;
-	char path[PATH_MAX + 64], num[16];
+	char num[16];
 	int sv[2];
-	size_t i;
 
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0)
 		return 0;
@@ -82,13 +109,7 @@ start(void *data)
 		fcntl(sv[1], F_SETFD, 0);
 		snprintf(num, sizeof(num), "%d", sv[1]);
 		setenv("WAYLAND_SOCKET", num, 1);
-		/* installed, all in one directory, or as built */
-		for (i = 0; i < nitems(where); i++) {
-			snprintf(path, sizeof(path), "%s/%s%s/carbine-%s", here, where[i],
-			    i == 2 ? p->name : "", p->name);
-			execl(path, p->name, NULL);
-		}
-		_exit(127);
+		run(p->name);
 	case -1:
 		close(sv[0]);
 		break;
@@ -110,7 +131,9 @@ reap(int sig, void *data)
 	int st;
 	size_t i;
 
-	while ((pid = waitpid(-1, &st, WNOHANG)) > 0)
+	while ((pid = waitpid(-1, &st, WNOHANG)) > 0) {
+		if (pid == finder)
+			finder = 0;
 		for (i = 0; i < nitems(parts); i++) {
 			struct part *p = &parts[i];
 
@@ -126,6 +149,7 @@ reap(int sig, void *data)
 			/* 0.2 s, and longer if it keeps failing */
 			wl_event_source_timer_update(p->timer, 200 << MIN(p->fails++, 6));
 		}
+	}
 	return 0;
 }
 

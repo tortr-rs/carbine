@@ -7,7 +7,7 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 - An app is not its windows. Closing the last window leaves the app running; Quit ends it.
 - One menu bar on top, showing the menus of the app in front. The app's own name is its first menu: About, Hide, Hide others, Quit.
 - One dock at the bottom, for apps: kept ones, running ones with a dot, a line, minimised windows, the trash. Icons grow under the pointer and bounce while an app starts. A click brings all of an app's windows forward; an app without windows is asked to open one.
-- Cmd (Super) does the shortcuts: C X V A Z S O N W Q H M F, Tab for apps, ` for the windows of an app, Space for search (later). Other systems' programs get theirs translated: Ctrl for most, Ctrl+Shift in terminals.
+- Cmd (Super) does the shortcuts: C X V A Z S O N W Q H M F, Tab for apps, ` for the windows of an app, Space for the launcher. Other systems' programs get theirs translated: Ctrl for most, Ctrl+Shift in terminals.
 - All windows spread out: F3, Ctrl+Up, three fingers up. Click one to choose it.
 - Space in the file browser previews a file.
 
@@ -35,4 +35,3 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 ## Next, once kit is finished
 - files/: file browser. The text editor is joey, in the terminal: text files open in it (a .desktop file with Terminal=true). No edit/.
 - term/: Barrel (working name), a fork of the user's st in ~/src/st-boso: keep st.c, replace x.c by kit. Tabs (Cmd+T, Cmd+1 to 9), windows, menus Shell, Edit, View, Window, scrollback with the blue scroll bar, Cmd+F, text size, a warning before closing a tab where something runs. Until then foot.
-- find/: the launcher, Cmd+Space. A box in the middle of the screen, a third from the top, in the 10.6 look (the user's choice over the corner). wmenu's behaviour, on kit: k_layer, a field and a list with icons, the programs from the dock's .desktop reader. Type, arrows, Enter; Esc closes. Shows the best match first. Sums and files later.

@@ -4,6 +4,9 @@ out=$(cd "$1" && pwd) || exit 1
 dir=$(mktemp -d /tmp/carbine.XXXXXX) || exit 1
 export XDG_RUNTIME_DIR=$dir SWC_HEADLESS=1440x900 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
 unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
+export XDG_DATA_HOME=$dir/data
+mkdir -p $dir/data/applications
+printf '[Desktop Entry]\nName=Two Zebras\nExec=touch %s/ran\n' $dir >$dir/data/applications/zebras.desktop
 "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $dir' EXIT
@@ -53,6 +56,12 @@ say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
 sleep .5
 if [ -n "$(top)" ]; then echo 'ok	the app lives on and opens one again'; else
 	echo 'NOT	the app has no window'; bad=1; fi
+say 'key down Super_L' 'key tap space' 'key up Super_L' >/dev/null
+sleep 1
+say 'key tap z' 'key tap e' 'key tap b' 'key tap Return' >/dev/null
+sleep .5
+if [ -e $dir/ran ]; then echo 'ok	Cmd+Space finds a program and starts it'; else
+	echo 'NOT	the launcher started nothing'; bad=1; fi
 say 'key down Super_L' 'key tap q' 'key up Super_L' >/dev/null
 is 'Cmd+Q quits' ''
 kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }

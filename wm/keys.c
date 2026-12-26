@@ -141,6 +141,12 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 	if (!(mods & SWC_MOD_LOGO))
 		return spreading;
 
+	if (sym == XKB_KEY_space) {
+		switched(0);
+		spread(0);
+		launcher();
+		return true;
+	}
 	if (sym == XKB_KEY_Tab) {
 		next(mods & SWC_MOD_SHIFT);
 		return true;

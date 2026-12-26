@@ -11,7 +11,7 @@ WP=	${PREFIX}/share/wayland-protocols
 .MAIN: all
 
 # on kit, each with a Makefile of its own
-.for d in kit bar dock files edit
+.for d in kit bar dock find files edit
 .if exists(${d}/Makefile)
 PARTS+=	${d}
 .endif
@@ -26,6 +26,8 @@ ${O}/kit/libkit.a:
 ${d}: .PHONY kit
 	cd ${.TARGET} && ${MAKE}
 .endfor
+
+find: dock		# has its desktop.o
 
 # protocols: X-protocol.c, X-client-protocol.h, X-server-protocol.h
 XML=	proto/desk.xml \
@@ -118,7 +120,7 @@ ICONS=	${DESTDIR}${PREFIX}/share/icons
 install: all
 	mkdir -p ${BIN} ${LIBEXEC} ${DATA}
 	install -s ${O}/carbine ${O}/swc-launch ${BIN}
-	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${LIBEXEC}
+	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${O}/find/carbine-find ${LIBEXEC}
 	cp -R kit/share/. ${DATA}
 	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
 	mkdir -p ${ICONS}

@@ -18,6 +18,7 @@ drop(struct entry *e)
 		return;
 	free(e->id);
 	free(e->name);
+	free(e->generic);
 	free(e->icon);
 	free(e->exec);
 	free(e->class);
@@ -47,6 +48,8 @@ load(const char *path, const char *file)
 		line[strcspn(line, " ")] = 0;
 		if (strcmp(line, "Name") == 0 && e->name == NULL)
 			e->name = strdup(v);
+		else if (strcmp(line, "GenericName") == 0 && e->generic == NULL)
+			e->generic = strdup(v);
 		else if (strcmp(line, "Icon") == 0)
 			e->icon = strdup(v);
 		else if (strcmp(line, "Exec") == 0)
@@ -55,6 +58,10 @@ load(const char *path, const char *file)
 			e->class = strdup(v);
 		else if (strcmp(line, "Terminal") == 0)
 			e->term = strcmp(v, "true") == 0;
+		else if (strcmp(line, "NoDisplay") == 0 || strcmp(line, "Hidden") == 0)
+			e->hide |= strcmp(v, "true") == 0;
+		else if (strcmp(line, "OnlyShowIn") == 0)
+			e->hide |= strstr(v, "Carbine") == NULL;
 	}
 	fclose(f);
 	if (e->name == NULL || e->exec == NULL) {
@@ -67,10 +74,52 @@ load(const char *path, const char *file)
 	return e;
 }
 
+static void
+datadirs(char *s, size_t n)
+{
+	const char *home = getenv("HOME"), *own = getenv("XDG_DATA_HOME"), *xdg = getenv("XDG_DATA_DIRS");
+
+	snprintf(s, n, "%s%s:%s", own && *own ? own : home ? home : "", own && *own ? "" : "/.local/share",
+	    xdg && *xdg ? xdg : "/usr/local/share:/usr/share");
+}
+
+struct entry *
+entry_all(void)
+{
+	char dirs[2048], path[2048], *p = dirs, *d;
+	struct entry *v = NULL, *e;
+	struct dirent *f;
+	DIR *dir;
+	size_t n;
+
+	datadirs(dirs, sizeof dirs);
+	while ((d = strsep(&p, ":"))) {
+		snprintf(path, sizeof path, "%s/applications", d);
+		if ((dir = opendir(path)) == NULL)
+			continue;
+		while ((f = readdir(dir))) {
+			n = strlen(f->d_name);
+			if (n < 9 || strcmp(f->d_name + n - 8, ".desktop") != 0)
+				continue;
+			for (e = v; e && (strlen(e->id) != n - 8 || strncmp(e->id, f->d_name, n - 8) != 0); e = e->next)
+				;
+			if (e)
+				continue;
+			snprintf(path, sizeof path, "%s/applications/%s", d, f->d_name);
+			if ((e = load(path, f->d_name))) {
+				e->next = v;
+				v = e;
+			}
+		}
+		closedir(dir);
+	}
+	return v;
+}
+
 static struct entry *
 search(const char *id)
 {
-	const char *home = getenv("HOME"), *own = getenv("XDG_DATA_HOME"), *xdg = getenv("XDG_DATA_DIRS"), *base;
+	const char *base;
 	char dirs[2048], path[2048], *p = dirs, *d;
 	struct entry *e, *best = NULL;
 	struct dirent *f;
@@ -78,8 +127,7 @@ search(const char *id)
 	size_t n;
 	int score, top = 0;
 
-	snprintf(dirs, sizeof dirs, "%s%s:%s", own && *own ? own : home ? home : "", own && *own ? "" : "/.local/share",
-	    xdg && *xdg ? xdg : "/usr/local/share:/usr/share");
+	datadirs(dirs, sizeof dirs);
 	while (top < 5 && (d = strsep(&p, ":"))) {
 		snprintf(path, sizeof path, "%s/applications", d);
 		if ((dir = opendir(path)) == NULL)
