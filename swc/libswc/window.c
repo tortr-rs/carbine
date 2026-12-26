@@ -328,6 +328,10 @@ end_interaction(struct window_pointer_interaction *interaction,
 }
 
 static bool
+resize_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
+              wl_fixed_t fy);
+
+static bool
 handle_button(struct pointer_handler *handler, uint32_t time,
               struct button *button, uint32_t state)
 {
@@ -339,6 +343,13 @@ handle_button(struct pointer_handler *handler, uint32_t time,
 		return false;
 	}
 	end_interaction(interaction, button);
+	if (handler->motion == resize_motion) {
+		struct window *window =
+		    wl_container_of(interaction, window, resize.interaction);
+
+		swc_window_set_state(&window->base,
+		                     window->state & ~SWC_WINDOW_RESIZING);
+	}
 	return true;
 }
 
