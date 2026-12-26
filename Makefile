@@ -8,7 +8,20 @@ CFLAGS+=	-std=gnu2x -MD -MP -fvisibility=hidden -Wall -Wno-missing-braces -I${O}
 P=	pkgconf
 WP=	${PREFIX}/share/wayland-protocols
 
-all: ${O}/swc-launch ${O}/carbine
+all: ${O}/swc-launch ${O}/carbine ${PARTS}
+
+# on kit, each with a Makefile of its own
+.for d in kit bar dock files edit
+.if exists(${d}/Makefile)
+PARTS+=	${d}
+.endif
+.endfor
+kit ${O}/kit/libkit.a: .PHONY
+	cd kit && ${MAKE}
+.for d in ${PARTS:Nkit}
+${d}: .PHONY ${O}/kit/libkit.a
+	cd ${.TARGET} && ${MAKE}
+.endfor
 
 # protocols: X-protocol.c, X-client-protocol.h, X-server-protocol.h
 XML=	proto/desk.xml \
@@ -20,7 +33,7 @@ XML=	proto/desk.xml \
 WCFLAGS!=	${P} --cflags wayland-server
 HDRS=
 POBJ=
-DIRS=	proto wld swc launch kit wm bar dock files edit
+DIRS=	proto wld swc wm
 .for d in ${DIRS}
 _!=	mkdir -p ${O}/${d}
 .endfor
@@ -75,17 +88,18 @@ ${O}/swc-launch: ${LSRC}
 	${CC} ${CFLAGS} `${P} --cflags --libs libdrm` -Iswc -o ${.TARGET} ${LSRC}
 
 # the window manager
-WPKG=	${SPKG} fontconfig freetype2 cairo pangocairo
+WPKG=	${SPKG} fontconfig freetype2 cairo pangocairo librsvg-2.0 xcursor
 WCF!=	${P} --cflags ${WPKG}
 WLIB!=	${P} --libs ${WPKG}
 WSRC!=	echo wm/*.c
 .for s in ${WSRC}
 ${O}/wm/${s:T:R}.o: ${s} ${HDRS}
-	${CC} ${CFLAGS} -Iswc/libswc ${WCF} -c -o ${.TARGET} wm/${.TARGET:T:R}.c
+	${CC} ${CFLAGS} -Iswc/libswc -Ikit ${WCF} -c -o ${.TARGET} wm/${.TARGET:T:R}.c
 WMOBJ+=	${O}/wm/${s:T:R}.o
 .endfor
-${O}/carbine: ${WMOBJ} ${O}/libswc.a ${O}/libwld.a
-	${CC} -o ${.TARGET} ${WMOBJ} ${O}/libswc.a ${O}/libwld.a ${WLIB} -lm
+${O}/carbine: ${WMOBJ} ${O}/libswc.a ${O}/libwld.a ${O}/kit/libkit.a
+	${CC} -o ${.TARGET} ${WMOBJ} ${O}/libswc.a ${O}/libwld.a \
+	    ${O}/kit/libkit.a ${WLIB} -lwayland-client -lwayland-cursor -lm
 
 clean:
 	rm -rf ${O}

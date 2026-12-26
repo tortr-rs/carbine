@@ -39,15 +39,7 @@
 #include <string.h>
 #include <wld/wld.h>
 
-static enum swc_cursor_kind cursor_override = SWC_CURSOR_DEFAULT;
-static enum swc_cursor_mode cursor_mode = SWC_CURSOR_MODE_CLIENT;
-
-static struct {
-	const uint32_t *data;
-	uint32_t width, height;
-	int32_t hotspot_x, hotspot_y;
-	bool active;
-} cursor_images[6];
+static const struct swc_cursor *default_cursor;
 
 EXPORT void
 swc_pointer_send_button(uint32_t time, uint32_t button, uint32_t state)
@@ -258,138 +250,64 @@ update_cursor(struct pointer *pointer)
 static void
 drop_client_cursor_surface(struct pointer *pointer)
 {
-	if (!pointer || !pointer->cursor.surface) {
-		return;
-	}
-	surface_set_view(pointer->cursor.surface, NULL);
-	wl_list_remove(&pointer->cursor.destroy_listener.link);
-	pointer->cursor.surface = NULL;
-}
-
-static void
-apply_cursor_override(struct pointer *pointer)
-{
-	if (!pointer || pointer->cursor.surface) {
-		return;
-	}
-
-	pointer_set_cursor(pointer, cursor_left_ptr);
-}
-
-EXPORT void
-swc_set_cursor(enum swc_cursor_kind kind)
-{
-	struct pointer *pointer = swc.seat ? swc.seat->pointer : NULL;
-
-	cursor_override = kind;
-
-	drop_client_cursor_surface(pointer);
-
-	apply_cursor_override(pointer);
-}
-
-EXPORT void
-swc_set_cursor_mode(enum swc_cursor_mode mode)
-{
-	struct pointer *pointer = swc.seat ? swc.seat->pointer : NULL;
-
-	cursor_mode = mode;
-	if (cursor_mode == SWC_CURSOR_MODE_COMPOSITOR) {
-		drop_client_cursor_surface(pointer);
-	}
-	apply_cursor_override(pointer);
-}
-
-EXPORT void
-swc_set_cursor_image(enum swc_cursor_kind kind, const uint32_t *argb8888,
-                     uint32_t width, uint32_t height, int32_t hotspot_x,
-                     int32_t hotspot_y)
-{
-	struct pointer *pointer = swc.seat ? swc.seat->pointer : NULL;
-
-	if (kind < 0 || kind >= (int)ARRAY_LENGTH(cursor_images)) {
-		return;
-	}
-	if (!argb8888 || width == 0 || height == 0) {
-		return;
-	}
-
-	cursor_images[kind].data = argb8888;
-	cursor_images[kind].width = width;
-	cursor_images[kind].height = height;
-	cursor_images[kind].hotspot_x = hotspot_x;
-	cursor_images[kind].hotspot_y = hotspot_y;
-	cursor_images[kind].active = true;
-
-	if (cursor_mode == SWC_CURSOR_MODE_COMPOSITOR) {
-		drop_client_cursor_surface(pointer);
-	}
-	apply_cursor_override(pointer);
-}
-
-EXPORT void
-swc_clear_cursor_image(enum swc_cursor_kind kind)
-{
-	struct pointer *pointer = swc.seat ? swc.seat->pointer : NULL;
-
-	if (kind < 0 || kind >= (int)ARRAY_LENGTH(cursor_images)) {
-		return;
-	}
-
-	cursor_images[kind].active = false;
-	cursor_images[kind].data = NULL;
-
-	apply_cursor_override(pointer);
-}
-
-void
-pointer_set_cursor(struct pointer *pointer, uint32_t id)
-{
-	struct cursor *cursor = &cursor_metadata[id];
-	const uint32_t *data = cursor_data;
-	union wld_object object = {.ptr = &cursor_data[cursor->offset]};
-	struct wld_buffer *buffer;
-
-	if (id == cursor_left_ptr) {
-		enum swc_cursor_kind kind = cursor_override;
-		if (kind < 0 || kind >= (int)ARRAY_LENGTH(cursor_images)) {
-			kind = SWC_CURSOR_DEFAULT;
-		}
-
-		if (cursor_images[kind].active) {
-			static struct cursor custom_cursor;
-			custom_cursor.width = (int)cursor_images[kind].width;
-			custom_cursor.height = (int)cursor_images[kind].height;
-			custom_cursor.hotspot_x = (int)cursor_images[kind].hotspot_x;
-			custom_cursor.hotspot_y = (int)cursor_images[kind].hotspot_y;
-			custom_cursor.offset = 0;
-
-			cursor = &custom_cursor;
-			data = cursor_images[kind].data;
-			object.ptr = (void *)data;
-		}
-	}
-
-	if (pointer->cursor.internal_buffer) {
-		wld_buffer_unreference(pointer->cursor.internal_buffer);
-	}
 	if (pointer->cursor.surface) {
 		surface_set_view(pointer->cursor.surface, NULL);
 		wl_list_remove(&pointer->cursor.destroy_listener.link);
 		pointer->cursor.surface = NULL;
 	}
+}
 
-	buffer = wld_import_buffer(swc.shm->context, WLD_OBJECT_DATA, object,
-	                           cursor->width, cursor->height,
-	                           WLD_FORMAT_ARGB8888, cursor->width * 4);
-	if (!buffer) {
-		WARNING("Failed to create cursor buffer\n");
+static void
+show_picture(struct pointer *pointer, const uint32_t *data, uint32_t width,
+             uint32_t height, uint32_t stride, int32_t x, int32_t y)
+{
+	union wld_object object = {.ptr = (void *)data};
+	struct wld_buffer *buffer;
+
+	drop_client_cursor_surface(pointer);
+	if (pointer->cursor.internal_buffer) {
+		wld_buffer_unreference(pointer->cursor.internal_buffer);
 	}
+	buffer = wld_import_buffer(swc.shm->context, WLD_OBJECT_DATA, object, width,
+	                           height, WLD_FORMAT_ARGB8888, stride);
 	pointer->cursor.internal_buffer = buffer;
-	pointer->cursor.hotspot.x = cursor->hotspot_x;
-	pointer->cursor.hotspot.y = cursor->hotspot_y;
+	pointer->cursor.hotspot.x = x;
+	pointer->cursor.hotspot.y = y;
 	update_cursor(pointer);
 	view_attach(&pointer->cursor.view, buffer);
+}
+
+EXPORT void
+swc_set_default_cursor(const struct swc_cursor *cursor)
+{
+	default_cursor = cursor;
+	pointer_set_cursor(swc.seat->pointer, cursor_left_ptr);
+}
+
+EXPORT void
+swc_set_cursor(const struct swc_cursor *cursor)
+{
+	if (cursor) {
+		show_picture(swc.seat->pointer, cursor->picture.data,
+		             cursor->picture.width, cursor->picture.height,
+		             cursor->picture.stride, cursor->hotspot_x,
+		             cursor->hotspot_y);
+	} else {
+		pointer_set_cursor(swc.seat->pointer, cursor_left_ptr);
+	}
+}
+
+void
+pointer_set_cursor(struct pointer *pointer, uint32_t id)
+{
+	struct cursor *c = &cursor_metadata[id];
+
+	if (id == cursor_left_ptr && default_cursor) {
+		swc_set_cursor(default_cursor);
+	} else {
+		show_picture(pointer, &cursor_data[c->offset], c->width, c->height,
+		             c->width * 4, c->hotspot_x, c->hotspot_y);
+	}
 }
 
 static bool
@@ -601,12 +519,6 @@ set_cursor(struct wl_client *client, struct wl_resource *resource,
 		return;
 	}
 
-	/* If forcing compositor cursor, ignore client cursor surfaces. */
-	if (cursor_mode == SWC_CURSOR_MODE_COMPOSITOR ||
-	    cursor_override != SWC_CURSOR_DEFAULT) {
-		return;
-	}
-
 	if (pointer->cursor.surface) {
 		surface_set_view(pointer->cursor.surface, NULL);
 		wl_list_remove(&pointer->cursor.destroy_listener.link);
@@ -618,7 +530,9 @@ set_cursor(struct wl_client *client, struct wl_resource *resource,
 	pointer->cursor.hotspot.x = hotspot_x;
 	pointer->cursor.hotspot.y = hotspot_y;
 
-	if (surface) {
+	if (!surface) {
+		view_attach(&pointer->cursor.view, NULL); /* hidden */
+	} else {
 		surface_set_view(surface, &pointer->cursor.view);
 		wl_resource_add_destroy_listener(surface->resource,
 		                                 &pointer->cursor.destroy_listener);

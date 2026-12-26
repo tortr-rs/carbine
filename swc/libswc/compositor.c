@@ -53,6 +53,7 @@
 #define SHADOW 28 /* how far it reaches */
 #define SHADOW_DOWN 9
 #define RING 4
+#define EDGE 6 /* where a window can be resized from outside */
 
 struct target {
 	struct wld_buffer *buffer;
@@ -149,6 +150,9 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
 	}
 	if (target->due) {
 		schedule();
+	}
+	if (swc.manager->frame) {
+		swc.manager->frame(time);
 	}
 }
 
@@ -551,6 +555,7 @@ paint_top(struct target *target)
 		                         cursor->geometry.width,
 		                         cursor->geometry.height);
 		pixman_image_unref(src);
+		compositor.cursor = cursor->geometry;
 	}
 }
 
@@ -960,8 +965,8 @@ compositor_view_hide(struct compositor_view *view)
 	update_visible(view);
 }
 
-struct compositor_view *
-compositor_view_at(int32_t x, int32_t y)
+static struct compositor_view *
+part_at(int32_t x, int32_t y, enum swc_part *part)
 {
 	struct compositor_view *view;
 	struct swc_rectangle r;
@@ -978,16 +983,37 @@ compositor_view_at(int32_t x, int32_t y)
 		        &view->surface->state.input,
 		        x - view->base.geometry.x + view->buffer_offset_x,
 		        y - view->base.geometry.y + view->buffer_offset_y, NULL)) {
+			*part = SWC_PART_CONTENTS;
 			return view;
 		}
-		/* our title bar covers what is below it */
+		if (!view->look.frame) {
+			continue;
+		}
 		r = outer_rectangle(view);
-		if (view->look.frame && rectangle_contains_point(&r, x, y)) {
-			return NULL;
+		if (rectangle_contains_point(&r, x, y)) {
+			*part = SWC_PART_FRAME;
+			return view;
+		}
+		r.x -= EDGE;
+		r.y -= EDGE;
+		r.width += 2 * EDGE;
+		r.height += 2 * EDGE;
+		if (rectangle_contains_point(&r, x, y)) {
+			*part = SWC_PART_EDGE;
+			return view;
 		}
 	}
 
 	return NULL;
+}
+
+struct compositor_view *
+compositor_view_at(int32_t x, int32_t y)
+{
+	enum swc_part part;
+	struct compositor_view *view = part_at(x, y, &part);
+
+	return view && part == SWC_PART_CONTENTS ? view : NULL;
 }
 
 /* }}} */
@@ -1090,8 +1116,7 @@ compositor_damage_cursor(void)
 {
 	damage_rectangle(&compositor.cursor);
 	if (swc.seat) {
-		compositor.cursor = swc.seat->pointer->cursor.view.geometry;
-		damage_rectangle(&compositor.cursor);
+		damage_rectangle(&swc.seat->pointer->cursor.view.geometry);
 	}
 }
 
@@ -1188,9 +1213,9 @@ swc_window_lower(struct swc_window *window)
 }
 
 EXPORT struct swc_window *
-swc_window_at(int32_t x, int32_t y)
+swc_window_at(int32_t x, int32_t y, enum swc_part *part)
 {
-	struct compositor_view *view = compositor_view_at(x, y);
+	struct compositor_view *view = part_at(x, y, part);
 
 	if (view) {
 		view = compositor_view_root(view);

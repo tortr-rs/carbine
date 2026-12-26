@@ -99,6 +99,18 @@ window_override_focus(unsigned kind, struct compositor_view *view)
 	update_keyboard_focus();
 }
 
+/* A fullscreen window is above the panels while it has the focus. */
+static void
+update_layer(struct window *window)
+{
+	if (window) {
+		compositor_view_set_stack_layer(
+		    window->view, window == focused && window->state & SWC_WINDOW_FULLSCREEN
+		                      ? STACK_LAYER_OVERLAY
+		                      : STACK_LAYER_NORMAL);
+	}
+}
+
 EXPORT void
 swc_window_focus(struct swc_window *base)
 {
@@ -108,6 +120,8 @@ swc_window_focus(struct swc_window *base)
 		return;
 	}
 	focused = window;
+	update_layer(old);
+	update_layer(window);
 	/* The new one first: if both are X11 windows, the X focus must not go
 	 * through none. */
 	if (window) {
@@ -481,6 +495,7 @@ swc_window_set_state(struct swc_window *base, uint32_t state)
 
 	if (window->state != state) {
 		window->state = state;
+		update_layer(window);
 		if (window->impl->set_state) {
 			window->impl->set_state(window);
 		}
@@ -554,13 +569,13 @@ window_unmanage(struct window *window)
 	}
 	window->managed = false;
 	compositor_view_hide(window->view);
+	if (focused == window) {
+		swc_window_focus(NULL);
+	}
 	if (window->handler->destroy) {
 		window->handler->destroy(window->handler_data);
 	}
 	window->handler = &null_handler;
-	if (focused == window) {
-		swc_window_focus(NULL);
-	}
 }
 
 void

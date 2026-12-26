@@ -285,7 +285,7 @@ xserver_initialize(void)
 		setenv("WAYLAND_SOCKET", strings[0], true);
 
 		execlp("Xwayland", "Xwayland", xserver.display_name, "-rootless",
-		       "-terminate", "-listen", strings[3],
+		       "-listenfd", strings[3],
 		       "-wm", strings[1], NULL);
 
 	fail:

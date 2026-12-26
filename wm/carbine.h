@@ -1,0 +1,133 @@
+/*-
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Copyright (c) 2026 The Chamesle Project
+ */
+
+#include <sys/types.h>
+#include <stdint.h>
+#include <wayland-server.h>
+
+#include "swc.h"
+
+#define nitems(a)	(sizeof(a) / sizeof((a)[0]))
+#undef MAX
+#undef MIN
+#define MAX(a, b)	((a) > (b) ? (a) : (b))
+#define MIN(a, b)	((a) < (b) ? (a) : (b))
+#define TITLE		28		/* height of a title bar */
+
+struct win;
+
+struct item {
+	uint32_t id, parent, flags;
+	char	*title, *key;
+};
+struct menu {
+	struct item *v;
+	int	 n;
+};
+
+struct app {
+	struct wl_list link;		/* last used first */
+	struct wl_list wins;		/* last used first */
+	uint32_t id;
+	char	*app_id, *name, *icon;
+	pid_t	 pid;
+	struct wl_client *client;	/* only if it speaks desk_app_v1 */
+	struct wl_resource *res;
+	int	 hidden;
+	struct menu menu, next;
+	int	 building;
+	uint32_t sent_wins, sent_state;	/* last told to the shell */
+};
+
+struct anim {
+	int	 on;
+	struct swc_rectangle from, to, now;
+	int	 afrom, ato, alpha;
+	uint32_t start;
+	void	(*done)(struct win *);
+};
+
+struct win {
+	struct wl_list link;		/* of all, last used first */
+	struct wl_list alink;		/* of the app's */
+	struct app *app;
+	struct swc_window *swc;
+	uint32_t id;
+	int	 minimised, zoomed, full;
+	struct swc_rectangle back;	/* geometry before zoom or fullscreen */
+	struct _cairo_surface *bar;
+	struct anim anim;
+	struct swc_rectangle slot;	/* its place in the spread */
+};
+
+/* what the pointer is on in a title bar */
+enum { B_NONE = -1, B_CLOSE, B_MINIMISE, B_ZOOM, B_LAST };
+
+/* main.c */
+extern struct wl_display *server;
+extern struct swc_screen *screen;
+int	is_shell(const struct wl_client *);
+void	cursor(const char *);
+
+/* win.c */
+extern struct wl_list apps, wins;
+extern struct app *front;
+extern struct win *focused;
+extern struct win *hot;			/* pointer on its buttons */
+extern int pressed;			/* and one is held down */
+struct app *app_new(const char *app_id, struct wl_client *, pid_t);
+void	app_describe(struct app *, const char *, const char *, const char *);
+void	app_free(struct app *);
+void	app_activate(struct app *);
+void	app_hide(struct app *, int);
+void	app_hide_others(struct app *);
+void	app_quit(struct app *);
+void	app_show_all(void);
+void	win_new(struct swc_window *);
+struct swc_rectangle win_outer(struct win *);
+int	win_shown(struct win *);
+void	win_focus(struct win *);
+void	win_minimise(struct win *);
+void	win_restore(struct win *);
+void	win_zoom(struct win *);
+void	win_next(struct app *, int);
+void	win_adopt(struct app *);
+void	usable_changed(void *);
+bool	motion(uint32_t, int32_t, int32_t);
+bool	button(uint32_t, uint32_t, uint32_t);
+
+/* frame.c */
+void	frame_draw(struct win *);
+void	frame_free(struct win *);
+int	frame_hit(struct win *, int, int);
+void	label(const char *, const struct swc_rectangle *);
+void	switcher(struct app *);
+void	overlay_clear(void);
+
+/* spread.c */
+extern int spreading;
+void	animate(struct win *, struct swc_rectangle, struct swc_rectangle, int, int,
+	    void (*)(struct win *));
+void	frame(uint32_t);
+void	spread(int);			/* 1, 0, or -1 for the other way */
+struct win *spread_at(int, int);
+void	spread_hover(int, int);
+void	spread_gone(struct win *);
+
+/* shell.c */
+void	shell_init(void);
+void	shell_changed(void);
+void	shell_app(struct app *);
+void	shell_app_gone(struct app *);
+void	shell_minimised(struct win *);
+void	shell_restored(struct win *);
+struct menu *menu_of(struct app *);
+void	menu_free(struct menu *);
+void	choose(struct app *, uint32_t);
+
+/* keys.c */
+bool	key(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+bool	sees_cmd(struct wl_client *);

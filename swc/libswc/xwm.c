@@ -45,11 +45,14 @@ struct xwl_window {
 	/* Only used for paired windows. */
 	struct {
 		struct window window;
-		struct wl_listener surface_destroy_listener;
+		struct wl_listener surface_destroy_listener, commit_listener;
 	};
 };
 
 enum atom {
+	ATOM_MOTIF_WM_HINTS,
+	ATOM_NET_WM_STATE_FULLSCREEN,
+	ATOM_NET_WM_STATE_MAXIMIZED_VERT,
 	ATOM_WL_SURFACE_ID,
 	ATOM_WM_DELETE_WINDOW,
 	ATOM_WM_PROTOCOLS,
@@ -68,8 +71,12 @@ static struct {
 		const char *name;
 		xcb_intern_atom_cookie_t cookie;
 		xcb_atom_t value;
-	} atoms[4];
+	} atoms[7];
 } xwm = {.atoms = {
+             [ATOM_MOTIF_WM_HINTS] = {"_MOTIF_WM_HINTS"},
+             [ATOM_NET_WM_STATE_FULLSCREEN] = {"_NET_WM_STATE_FULLSCREEN"},
+             [ATOM_NET_WM_STATE_MAXIMIZED_VERT] =
+                 {"_NET_WM_STATE_MAXIMIZED_VERT"},
              [ATOM_WL_SURFACE_ID] = {"WL_SURFACE_ID"},
              [ATOM_WM_DELETE_WINDOW] = {"WM_DELETE_WINDOW"},
              [ATOM_WM_PROTOCOLS] = {"WM_PROTOCOLS"},
@@ -90,7 +97,78 @@ update_name(struct xwl_window *xwl_window)
 		                 wm_name_reply.strings_len);
 		xcb_ewmh_get_utf8_strings_reply_wipe(&wm_name_reply);
 	} else {
-		window_set_title(&xwl_window->window, NULL, 0);
+		xcb_icccm_get_text_property_reply_t name;
+
+		if (xcb_icccm_get_wm_name_reply(
+		        xwm.connection,
+		        xcb_icccm_get_wm_name(xwm.connection, xwl_window->id), &name,
+		        NULL)) {
+			window_set_title(&xwl_window->window, name.name, name.name_len);
+			xcb_icccm_get_text_property_reply_wipe(&name);
+		}
+	}
+}
+
+static void
+update_class(struct xwl_window *xwl_window)
+{
+	xcb_icccm_get_wm_class_reply_t reply;
+
+	if (xcb_icccm_get_wm_class_reply(
+	        xwm.connection,
+	        xcb_icccm_get_wm_class(xwm.connection, xwl_window->id), &reply,
+	        NULL)) {
+		window_set_app_id(&xwl_window->window, reply.class_name);
+		xcb_icccm_get_wm_class_reply_wipe(&reply);
+	}
+}
+
+static struct xwl_window *
+find_window(struct wl_list *list, xcb_window_t id);
+
+static void
+update_hints(struct xwl_window *xwl_window)
+{
+	struct swc_window *w = &xwl_window->window.base;
+	xcb_size_hints_t size;
+	xcb_window_t id;
+	struct xwl_window *parent;
+	xcb_get_property_reply_t *motif;
+
+	if (xcb_icccm_get_wm_normal_hints_reply(
+	        xwm.connection,
+	        xcb_icccm_get_wm_normal_hints(xwm.connection, xwl_window->id),
+	        &size, NULL)) {
+		if (size.flags & XCB_ICCCM_SIZE_HINT_P_MIN_SIZE) {
+			w->min_width = MAX(size.min_width, 0);
+			w->min_height = MAX(size.min_height, 0);
+		}
+		if (size.flags & XCB_ICCCM_SIZE_HINT_P_MAX_SIZE) {
+			w->max_width = MAX(size.max_width, 0);
+			w->max_height = MAX(size.max_height, 0);
+		}
+	}
+	if (xcb_icccm_get_wm_transient_for_reply(
+	        xwm.connection,
+	        xcb_icccm_get_wm_transient_for(xwm.connection, xwl_window->id), &id,
+	        NULL) &&
+	    (parent = find_window(&xwm.windows, id)) && parent != xwl_window) {
+		window_set_parent(&xwl_window->window, &parent->window);
+	}
+	/* programs that draw their own frame say so in the Motif hints */
+	if ((motif = xcb_get_property_reply(
+	         xwm.connection,
+	         xcb_get_property(xwm.connection, 0, xwl_window->id,
+	                          xwm.atoms[ATOM_MOTIF_WM_HINTS].value, XCB_ATOM_ANY,
+	                          0, 5),
+	         NULL))) {
+		uint32_t *hints = xcb_get_property_value(motif);
+
+		if (xcb_get_property_value_length(motif) >= 12) {
+			window_set_client_decorated(&xwl_window->window,
+			                            hints[0] & 2 && hints[2] == 0);
+		}
+		free(motif);
 	}
 }
 
@@ -103,7 +181,7 @@ update_protocols(struct xwl_window *xwl_window)
 
 	cookie = xcb_icccm_get_wm_protocols(xwm.connection, xwl_window->id,
 	                                    xwm.atoms[ATOM_WM_PROTOCOLS].value);
-	xwl_window->supports_delete = true;
+	xwl_window->supports_delete = false;
 
 	if (!xcb_icccm_get_wm_protocols_reply(xwm.connection, cookie, &reply,
 	                                      NULL)) {
@@ -173,6 +251,7 @@ configure(struct window *window, uint32_t width, uint32_t height)
 	values[0] = width;
 	values[1] = height;
 
+	/* X has no acks: the next buffer counts as the answer */
 	window->configure.acknowledged = true;
 	xcb_configure_window(xwm.connection, xwl_window->id, mask, values);
 	xcb_flush(xwm.connection);
@@ -250,10 +329,25 @@ handle_surface_destroy(struct wl_listener *listener, void *data)
 		xwm.focus = NULL;
 	}
 
+	if (!xwl_window->override_redirect) {
+		wl_list_remove(&xwl_window->commit_listener.link);
+	}
 	window_finalize(&xwl_window->window);
 	wl_list_remove(&xwl_window->link);
 	wl_list_insert(&xwm.unpaired_windows, &xwl_window->link);
 	xwl_window->surface_id = 0;
+}
+
+/* A window is managed once it has contents, and so a size. */
+static void
+handle_commit(struct wl_listener *listener, void *data)
+{
+	struct xwl_window *xwl_window =
+	    wl_container_of(listener, xwl_window, commit_listener);
+
+	if (xwl_window->window.view->base.buffer) {
+		window_manage(&xwl_window->window);
+	}
 }
 
 static bool
@@ -274,7 +368,10 @@ manage_window(struct xwl_window *xwl_window)
 	surface = wl_resource_get_user_data(resource);
 	geometry_cookie = xcb_get_geometry(xwm.connection, xwl_window->id);
 
-	window_initialize(&xwl_window->window, &xwl_window_handler, surface);
+	if (!window_initialize(&xwl_window->window, &xwl_window_handler, surface)) {
+		return false;
+	}
+	xwl_window->window.base.x11 = true;
 	xwl_window->surface_destroy_listener.notify = &handle_surface_destroy;
 	wl_resource_add_destroy_listener(surface->resource,
 	                                 &xwl_window->surface_destroy_listener);
@@ -286,6 +383,9 @@ manage_window(struct xwl_window *xwl_window)
 	}
 
 	if (xwl_window->override_redirect) {
+		/* menus and the like, placed by the program */
+		compositor_view_set_stack_layer(xwl_window->window.view,
+		                                STACK_LAYER_OVERLAY);
 		compositor_view_show(xwl_window->window.view);
 	} else {
 		uint32_t mask, values[1];
@@ -298,8 +398,11 @@ manage_window(struct xwl_window *xwl_window)
 		values[0] = 0;
 		xcb_configure_window(xwm.connection, xwl_window->id, mask, values);
 		update_name(xwl_window);
+		update_class(xwl_window);
+		update_hints(xwl_window);
 		update_protocols(xwl_window);
-		window_manage(&xwl_window->window);
+		xwl_window->commit_listener.notify = &handle_commit;
+		wl_signal_add(&surface->signal.commit, &xwl_window->commit_listener);
 	}
 
 	wl_list_remove(&xwl_window->link);
@@ -333,7 +436,7 @@ create_notify(xcb_create_notify_event_t *event)
 {
 	struct xwl_window *xwl_window;
 
-	if (!(xwl_window = malloc(sizeof *xwl_window))) {
+	if (!(xwl_window = calloc(1, sizeof *xwl_window))) {
 		return;
 	}
 
@@ -349,6 +452,12 @@ destroy_notify(xcb_destroy_notify_event_t *event)
 	struct xwl_window *xwl_window;
 
 	if ((xwl_window = find_window(&xwm.windows, event->window))) {
+		if (xwm.focus == xwl_window) {
+			xwm.focus = NULL;
+		}
+		if (!xwl_window->override_redirect) {
+			wl_list_remove(&xwl_window->commit_listener.link);
+		}
 		wl_list_remove(&xwl_window->surface_destroy_listener.link);
 		window_finalize(&xwl_window->window);
 	} else if (!(xwl_window =
@@ -369,6 +478,39 @@ map_request(xcb_map_request_event_t *event)
 static void
 configure_request(xcb_configure_request_event_t *event)
 {
+	struct xwl_window *xwl_window = find_window(&xwm.windows, event->window);
+	uint32_t values[5], n = 0, mask = event->value_mask;
+
+	/* the size is up to the program, but its place only until it is shown */
+	mask &= XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+	        XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT;
+	if (xwl_window && xwl_window->window.managed) {
+		mask &= ~(XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y);
+	}
+	if (mask & XCB_CONFIG_WINDOW_X) {
+		values[n++] = event->x;
+	}
+	if (mask & XCB_CONFIG_WINDOW_Y) {
+		values[n++] = event->y;
+	}
+	if (mask & XCB_CONFIG_WINDOW_WIDTH) {
+		values[n++] = event->width;
+	}
+	if (mask & XCB_CONFIG_WINDOW_HEIGHT) {
+		values[n++] = event->height;
+	}
+	xcb_configure_window(xwm.connection, event->window, mask, values);
+}
+
+/* Override redirect windows move themselves. */
+static void
+configure_notify(xcb_configure_notify_event_t *event)
+{
+	struct xwl_window *xwl_window = find_window(&xwm.windows, event->window);
+
+	if (xwl_window && xwl_window->override_redirect) {
+		view_move(&xwl_window->window.view->base, event->x, event->y);
+	}
 }
 
 static void
@@ -380,9 +522,15 @@ property_notify(xcb_property_notify_event_t *event)
 		return;
 	}
 
-	if (event->atom == xwm.ewmh._NET_WM_NAME &&
-	    event->state == XCB_PROPERTY_NEW_VALUE) {
+	if (event->atom == xwm.ewmh._NET_WM_NAME ||
+	    event->atom == XCB_ATOM_WM_NAME) {
 		update_name(xwl_window);
+	} else if (event->atom == XCB_ATOM_WM_CLASS) {
+		update_class(xwl_window);
+	} else if (event->atom == XCB_ATOM_WM_NORMAL_HINTS ||
+	           event->atom == XCB_ATOM_WM_TRANSIENT_FOR ||
+	           event->atom == xwm.atoms[ATOM_MOTIF_WM_HINTS].value) {
+		update_hints(xwl_window);
 	} else if (event->atom == xwm.atoms[ATOM_WM_PROTOCOLS].value) {
 		update_protocols(xwl_window);
 	}
@@ -391,9 +539,27 @@ property_notify(xcb_property_notify_event_t *event)
 static void
 client_message(xcb_client_message_event_t *event)
 {
-	if (event->type == xwm.atoms[ATOM_WL_SURFACE_ID].value) {
-		struct xwl_window *xwl_window;
+	struct xwl_window *xwl_window = find_window(&xwm.windows, event->window);
+	const struct swc_window_handler *h =
+	    xwl_window ? xwl_window->window.handler : NULL;
+	void *data = xwl_window ? xwl_window->window.handler_data : NULL;
+	uint32_t *l = event->data.data32;
 
+	if (h && event->type == xwm.ewmh._NET_ACTIVE_WINDOW && h->activate) {
+		h->activate(data);
+	} else if (h && event->type == xwm.ewmh._NET_WM_STATE) {
+		bool on = l[0] == 1 || (l[0] == 2 && !xwl_window->window.state);
+
+		if (l[1] == xwm.atoms[ATOM_NET_WM_STATE_FULLSCREEN].value &&
+		    h->fullscreen) {
+			h->fullscreen(data, on);
+		} else if ((l[1] == xwm.atoms[ATOM_NET_WM_STATE_MAXIMIZED_VERT].value ||
+		            l[2] == xwm.atoms[ATOM_NET_WM_STATE_MAXIMIZED_VERT].value) &&
+		           h->maximize) {
+			h->maximize(data, on);
+		}
+	}
+	if (event->type == xwm.atoms[ATOM_WL_SURFACE_ID].value) {
 		if (!(xwl_window = find_window(&xwm.unpaired_windows, event->window))) {
 			return;
 		}
@@ -422,6 +588,9 @@ connection_data(int fd, uint32_t mask, void *data)
 			break;
 		case XCB_CONFIGURE_REQUEST:
 			configure_request((xcb_configure_request_event_t *)event);
+			break;
+		case XCB_CONFIGURE_NOTIFY:
+			configure_notify((xcb_configure_notify_event_t *)event);
 			break;
 		case XCB_PROPERTY_NOTIFY:
 			property_notify((xcb_property_notify_event_t *)event);
@@ -539,7 +708,7 @@ xwm_initialize(int fd)
 
 		if (error) {
 			ERROR("xwm: Failed to get atom reply: %u\n", error->error_code);
-			return false;
+			goto error3;
 		}
 
 		xwm.atoms[index].value = atom_reply->atom;

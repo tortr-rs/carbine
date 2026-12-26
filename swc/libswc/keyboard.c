@@ -49,11 +49,15 @@
 __attribute__((visibility("default")))
 int32_t swc_repeat_rate = 40, swc_repeat_delay = 500;
 
-/* The window manager owns Cmd; swc_keyboard_send() shows it to clients. */
+/* The LOGO modifier is the window manager's, but for the clients it names. */
 static uint32_t
 shown_modifiers(struct keyboard *keyboard,
                 const struct keyboard_modifier_state *state)
 {
+	if (keyboard->focus.client && swc.manager->sees_logo &&
+	    swc.manager->sees_logo(keyboard->focus.client)) {
+		return state->depressed;
+	}
 	return state->depressed & ~(1 << keyboard->xkb.indices.super);
 }
 

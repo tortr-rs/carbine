@@ -1,0 +1,173 @@
+/*-
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Copyright (c) 2026 The Chamesle Project
+ */
+
+#include <string.h>
+#include <xkbcommon/xkbcommon.h>
+
+#include "carbine.h"
+#include "desk-server-protocol.h"
+
+static struct app *choice;		/* in the switcher, while Cmd is down */
+
+/* Where Ctrl+letter belongs to the program inside. */
+static int
+is_terminal(struct app *a)
+{
+	static const char *const ids[] = { "foot", "footclient", "xterm", "st",
+	    "alacritty", "kitty", "urxvt" };
+	const char *id = strrchr(a->app_id, '.');
+	size_t i;
+
+	id = id ? id + 1 : a->app_id;
+	for (i = 0; i < nitems(ids); i++)
+		if (strncasecmp(id, ids[i], strlen(ids[i])) == 0 &&
+		    (id[strlen(ids[i])] == '\0' || id[strlen(ids[i])] == '-'))
+			return 1;
+	return 0;
+}
+
+/* "Shift+Alt+Ctrl+keysym" */
+static int
+matches(const char *s, uint32_t sym, uint32_t mods)
+{
+	uint32_t want = 0;
+
+	if (!*s)
+		return 0;
+	if (strncmp(s, "Shift+", 6) == 0)
+		want |= SWC_MOD_SHIFT, s += 6;
+	if (strncmp(s, "Alt+", 4) == 0)
+		want |= SWC_MOD_ALT, s += 4;
+	if (strncmp(s, "Ctrl+", 5) == 0)
+		want |= SWC_MOD_CTRL, s += 5;
+	return want == (mods & ~SWC_MOD_LOGO) &&
+	    xkb_keysym_to_lower(xkb_keysym_from_name(s, XKB_KEYSYM_CASE_INSENSITIVE)) ==
+	    xkb_keysym_to_lower(sym);
+}
+
+static int
+from_menu(uint32_t sym, uint32_t mods)
+{
+	struct menu *m = menu_of(front);
+	int i;
+
+	for (i = 0; i < m->n; i++)
+		if (matches(m->v[i].key, sym, mods)) {
+			if (!(m->v[i].flags & DESK_APP_V1_FLAG_DISABLED))
+				choose(front, m->v[i].id);
+			return 1;
+		}
+	return 0;
+}
+
+static void
+next(int back)
+{
+	struct wl_list *l;
+
+	if (wl_list_empty(&apps))
+		return;
+	if (!choice)
+		choice = front ? front : wl_container_of(apps.prev, choice, link);
+	l = back ? choice->link.prev : choice->link.next;
+	if (l == &apps)
+		l = back ? l->prev : l->next;
+	choice = wl_container_of(l, choice, link);
+	switcher(choice);
+}
+
+static void
+switched(int go)
+{
+	struct app *a = choice, *b;
+
+	if (!a)
+		return;
+	choice = NULL;
+	overlay_clear();
+	wl_list_for_each(b, &apps, link)	/* it may have gone meanwhile */
+		if (go && b == a) {
+			spread(0);
+			app_activate(a);
+			return;
+		}
+}
+
+/* Our own apps know what Cmd is. */
+bool
+sees_cmd(struct wl_client *c)
+{
+	struct app *a;
+
+	wl_list_for_each(a, &apps, link)
+		if (a->client == c)
+			return true;
+	return false;
+}
+
+bool
+key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
+{
+	static uint32_t sent, sentmods;	/* a key given to the client changed */
+	uint32_t add;
+
+	if (!state) {
+		if (sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R)
+			switched(1);
+		if (sent == code + 1) {
+			sent = 0;
+			swc_keyboard_send(time, code, sentmods, 0);
+		}
+		return true;
+	}
+	if (sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R)
+		return true;
+	if (sym == XKB_KEY_F3 && !mods) {
+		spread(-1);
+		return true;
+	}
+	if (mods == SWC_MOD_CTRL && (sym == XKB_KEY_Up || sym == XKB_KEY_Down)) {
+		spread(sym == XKB_KEY_Up ? -1 : 0);
+		return true;
+	}
+	if (sym == XKB_KEY_Escape && (spreading || choice)) {
+		switched(0);
+		spread(0);
+		return true;
+	}
+	if (!(mods & SWC_MOD_LOGO))
+		return spreading;
+
+	if (sym == XKB_KEY_Tab) {
+		next(mods & SWC_MOD_SHIFT);
+		return true;
+	}
+	if (choice) {
+		if (sym == XKB_KEY_q)
+			app_quit(choice);
+		else if (sym == XKB_KEY_Left || sym == XKB_KEY_Right)
+			next(sym == XKB_KEY_Left);
+		return true;
+	}
+	if (!front || spreading)
+		return true;
+	if (sym == XKB_KEY_grave) {
+		win_next(front, mods & SWC_MOD_SHIFT);
+		return true;
+	}
+	if (from_menu(sym, mods))
+		return true;
+	if (front->res)
+		return false;
+	if (is_terminal(front))
+		add = SWC_MOD_CTRL | SWC_MOD_SHIFT;
+	else
+		add = SWC_MOD_CTRL;
+	sent = code + 1;
+	sentmods = add;
+	swc_keyboard_send(time, code, add, 1);
+	return true;
+}

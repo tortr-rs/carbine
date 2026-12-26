@@ -369,7 +369,9 @@ setup_tty(int fd)
 	if (fstat(fd, &st) == -1) {
 		die("failed to stat TTY fd:");
 	}
-	vt = minor(st.st_rdev);
+	if (ioctl(fd, VT_GETINDEX, &vt) == -1) {
+		die("failed to get the number of the VT:");
+	}
 
 	if (!device_is_tty(st.st_rdev)) {
 		die("not a valid VT");
@@ -378,7 +380,6 @@ setup_tty(int fd)
 	if (ioctl(fd, VT_GETACTIVE, &original_vt_state.vt) == -1) {
 		die("failed to get current VT state:");
 	}
-	++vt; /* the ioctls count from 1 */
 
 
 #ifdef KDGETMODE

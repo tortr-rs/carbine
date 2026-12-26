@@ -79,53 +79,6 @@ swc_pointer_send_button(uint32_t time, uint32_t button, uint32_t state);
 void
 swc_pointer_send_axis(uint32_t time, uint32_t axis, int32_t value120);
 
-/* Cursor control (compositor-internal cursor) */
-enum swc_cursor_kind {
-	SWC_CURSOR_DEFAULT = 0,
-	SWC_CURSOR_BOX = 1,
-	SWC_CURSOR_CROSS = 2,
-	SWC_CURSOR_SIGHT = 3,
-	SWC_CURSOR_UP = 4,
-	SWC_CURSOR_DOWN = 5,
-};
-
-enum swc_cursor_mode {
-	/* Allow clients to set their own cursors (I-beam, resize, etc). */
-	SWC_CURSOR_MODE_CLIENT = 0,
-	/* Force compositor cursor; ignore client wl_pointer.set_cursor. */
-	SWC_CURSOR_MODE_COMPOSITOR = 1,
-};
-
-/**
- * Override the compositor's internal cursor.
- *
- * this is intended for window managers to show mode cursors
- * (move/resize/select) like the ones in hevel If a client has set its own
- * cursor surface, swc may ignore the override.
- */
-void
-swc_set_cursor(enum swc_cursor_kind kind);
-
-/**
- * Control whether client cursor surfaces are honored.
- */
-void
-swc_set_cursor_mode(enum swc_cursor_mode mode);
-
-/**
- * set a custom argb8888 cursor image for a given kind
- *
- * `argb8888` is a pointer to `width*height` pixels in ARGB8888 order.
- * the caller has to keep the pixel memory alive for as long as it may be used
- */
-void
-swc_set_cursor_image(enum swc_cursor_kind kind, const uint32_t *argb8888,
-                     uint32_t width, uint32_t height, int32_t hotspot_x,
-                     int32_t hotspot_y);
-
-void
-swc_clear_cursor_image(enum swc_cursor_kind kind);
-
 /* Rectangles {{{ */
 
 struct swc_rectangle {
@@ -147,6 +100,20 @@ struct swc_picture {
 /* Drawn over everything but the cursor; NULL for none. */
 void
 swc_set_overlay(const struct swc_picture *picture, int32_t x, int32_t y);
+
+struct swc_cursor {
+	struct swc_picture picture; /* at most 64x64 */
+	int32_t hotspot_x, hotspot_y;
+};
+
+/* The arrow, where nobody sets another. */
+void
+swc_set_default_cursor(const struct swc_cursor *cursor);
+
+/* For while the window manager has the pointer; NULL for the default. A client
+ * that gets the pointer sets its own. */
+void
+swc_set_cursor(const struct swc_cursor *cursor);
 
 /* From the top left corner of each screen; NULL for a plain colour. */
 void
@@ -385,9 +352,16 @@ swc_window_begin_resize(struct swc_window *window, uint32_t edges);
 void
 swc_window_end_resize(struct swc_window *window);
 
-/* The topmost window whose contents are at that point, or NULL. */
+enum swc_part {
+	SWC_PART_CONTENTS,
+	SWC_PART_FRAME,
+	SWC_PART_EDGE, /* just outside of a window with a frame */
+};
+
+/* The window that can be seen, or grabbed by its edge, at that point; NULL if
+ * there is none or a panel is above it. */
 struct swc_window *
-swc_window_at(int32_t x, int32_t y);
+swc_window_at(int32_t x, int32_t y, enum swc_part *part);
 
 /* To the front or the back of all windows. */
 void
@@ -403,7 +377,7 @@ swc_window_lower(struct swc_window *window);
 extern int32_t swc_repeat_rate, swc_repeat_delay;
 
 /* Send the focused client a key with these modifiers added to the ones that are
- * down. Clients are not told of Cmd (LOGO) otherwise. Send the release too. */
+ * down. Send the release too. */
 void
 swc_keyboard_send(uint32_t time, uint32_t key, uint32_t modifiers,
                   uint32_t state);
@@ -496,6 +470,13 @@ struct swc_manager {
 	/* sym is what the key gives without modifiers */
 	bool (*key)(uint32_t time, uint32_t key, uint32_t sym, uint32_t modifiers,
 	            uint32_t state);
+
+	/* Other clients are not told when LOGO is down. */
+	bool (*sees_logo)(struct wl_client *client);
+
+	/* The last frame is on the screen: the time to change what moves. Comes
+	 * once after each change to what is shown. */
+	void (*frame)(uint32_t time);
 
 	/* Three fingers moved up (1) or down (-1). */
 	void (*swipe)(int direction);
