@@ -277,6 +277,12 @@ win_next(struct app *a, int back)
 		win_focus(found);
 }
 
+const char *
+win_title(struct win *w)
+{
+	return w->swc->title && *w->swc->title ? w->swc->title : w->app->name;
+}
+
 /* Contents and title bar. */
 struct swc_rectangle
 win_outer(struct win *w)
@@ -383,11 +389,17 @@ win_zoom(struct win *w)
 void
 usable_changed(void *data)
 {
+	struct swc_rectangle o;
 	struct win *w;
 
-	wl_list_for_each(w, &wins, link)
+	wl_list_for_each(w, &wins, link) {
+		o = win_outer(w);
 		if (w->zoomed || w->full)
 			fill(w);
+		else if (o.y < screen->usable_geometry.y)	/* the bar came later */
+			swc_window_set_position(w->swc, o.x,
+			    screen->usable_geometry.y + (w->bar ? TITLE : 0));
+	}
 }
 
 static void

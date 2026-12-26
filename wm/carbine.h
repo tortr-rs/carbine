@@ -89,6 +89,7 @@ void	app_show_all(void);
 void	win_new(struct swc_window *);
 struct swc_rectangle win_outer(struct win *);
 int	win_shown(struct win *);
+const char *win_title(struct win *);
 void	win_focus(struct win *);
 void	win_minimise(struct win *);
 void	win_restore(struct win *);

@@ -391,6 +391,8 @@ keyboard_reset(struct keyboard *keyboard)
 
 	xkb_state_unref(keyboard->xkb.state);
 	keyboard->xkb.state = state;
+	/* clients still think that Ctrl and Alt are down */
+	client_handle_modifiers(keyboard, &keyboard->modifier_state);
 
 	return true;
 }

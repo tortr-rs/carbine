@@ -130,7 +130,7 @@ menu_of(struct app *a)
 		add(&m, 0, I(WINDOW_MENU), "", "", LINE);
 	wl_list_for_each(w, &a->wins, alink)
 		add(&m, I(FIRST_WINDOW) + w->id, I(WINDOW_MENU),
-		    w->swc->title ? w->swc->title : a->name, "",
+		    win_title(w), "",
 		    w == focused ? TICK : 0);
 	return &m;
 }
@@ -261,7 +261,7 @@ shell_minimised(struct win *w)
 
 	wl_resource_for_each(r, &shells)
 		desk_shell_v1_send_minimised(r, w->id, w->app->id,
-		    w->swc->title ? w->swc->title : w->app->name);
+		    win_title(w));
 	shell_changed();
 }
 
@@ -386,7 +386,7 @@ bind_shell(struct wl_client *c, void *data, uint32_t version, uint32_t id)
 	wl_list_for_each(w, &wins, link)
 		if (w->minimised)
 			desk_shell_v1_send_minimised(r, w->id, w->app->id,
-			    w->swc->title ? w->swc->title : w->app->name);
+			    win_title(w));
 	send_menu(r);
 	desk_shell_v1_send_done(r);
 }

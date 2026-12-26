@@ -193,7 +193,7 @@ spread_hover(int x, int y)
 	overlay_clear();
 	if ((over = w)) {
 		swc_window_set_ring(w->swc, 0xff3b5bff);
-		label(w->swc->title ? w->swc->title : w->app->name, &w->slot);
+		label(win_title(w), &w->slot);
 	}
 }
 

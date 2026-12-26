@@ -140,8 +140,8 @@ frame_draw(struct win *w)
 	}
 
 	b = FIRST + B_LAST * STEP;
-	if (w->swc->title && (int)g.width > 2 * b + 20) {
-		l = text(cr, "Sans Medium 10", w->swc->title, g.width - 2 * b);
+	if ((int)g.width > 2 * b + 20) {
+		l = text(cr, "Sans Medium 10", win_title(w), g.width - 2 * b);
 		pango_layout_get_pixel_size(l, NULL, &th);
 		colour(cr, active ? 0x22242a : 0x7b7e88, 1);
 		cairo_move_to(cr, b, (TITLE - th) / 2);
