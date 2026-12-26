@@ -16,6 +16,8 @@
 #define DATADIR "/usr/local/share/carbine"
 #endif
 
+static double devscale(cairo_t *);
+
 static const uint32_t palette[] = {
 	[KC_BG] = 0xf2f2f4, [KC_BASE] = 0xffffff, [KC_SIDE] = 0xe8e9ed, [KC_LINE] = 0xd6d7dc,
 	[KC_TEXT] = 0x22242a, [KC_DIM] = 0x7b7e88, [KC_ACCENT] = 0x3b5bff,
@@ -43,8 +45,8 @@ k_rrect(cairo_t *cr, double x, double y, double w, double h, double r)
 }
 
 /* outside the box only, so that what is drawn on it may be translucent */
-void
-k_shadow(cairo_t *cr, double x, double y, double w, double h, double r, double size, double alpha)
+static void
+shadow(cairo_t *cr, double x, double y, double w, double h, double r, double size, double alpha)
 {
 	double i, t;
 
@@ -61,6 +63,51 @@ k_shadow(cairo_t *cr, double x, double y, double w, double h, double r, double s
 		cairo_fill(cr);
 	}
 	cairo_restore(cr);
+}
+
+/* drawn once for each kind, then its corners are copied and its sides stretched */
+void
+k_shadow(cairo_t *cr, double x, double y, double w, double h, double r, double size, double alpha)
+{
+	static struct tile { double r, size, alpha, k; cairo_surface_t *img; struct tile *next; } *tiles;
+	struct tile *t;
+	double k = devscale(cr), out = ceil(size * 4 / 3) + 1, in = ceil(r + size), c = out + in;
+	double sx[] = { 0, c, c + 1 }, sw[] = { c, 1, c };
+	double dx[] = { x - out, x + in, x + w - in }, dw[] = { c, w - 2 * in, c };
+	double dy[] = { y - out, y + in, y + h - in }, dh[] = { c, h - 2 * in, c };
+	cairo_t *tc;
+	int i, j;
+
+	if (w < 2 * in || h < 2 * in) {
+		shadow(cr, x, y, w, h, r, size, alpha);
+		return;
+	}
+	for (t = tiles; t && (t->r != r || t->size != size || t->alpha != alpha || t->k != k); t = t->next)
+		;
+	if (t == NULL) {
+		t = xmalloc(sizeof *t);
+		*t = (struct tile){ r, size, alpha, k, .next = tiles };
+		t->img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (2 * c + 1) * k, (2 * c + 1) * k);
+		cairo_surface_set_device_scale(t->img, k, k);
+		tc = cairo_create(t->img);
+		shadow(tc, out, out, 2 * in + 1, 2 * in + 1, r, size, alpha);
+		cairo_destroy(tc);
+		tiles = t;
+	}
+	for (j = 0; j < 3; j++)
+		for (i = 0; i < 3; i++) {
+			if ((i == 1 && j == 1) || dw[i] <= 0 || dh[j] <= 0)
+				continue;
+			cairo_save(cr);
+			cairo_rectangle(cr, dx[i], dy[j], dw[i], dh[j]);
+			cairo_clip(cr);
+			cairo_translate(cr, dx[i], dy[j]);
+			cairo_scale(cr, dw[i] / sw[i], dh[j] / sw[j]);
+			cairo_set_source_surface(cr, t->img, -sx[i], -sx[j]);
+			cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
+			cairo_paint(cr);
+			cairo_restore(cr);
+		}
 }
 
 /* text */
