@@ -1,0 +1,32 @@
+# The Chamesle desktop (no name yet)
+
+It behaves like OS X and looks like Chamesle. Wayland, C, BSD 2-Clause, on Noel (FreeBSD base underneath).
+
+## Behaviour
+- Windows float. Title bar with three round buttons on the left: close, minimise, zoom.
+- An app is not its windows. Closing the last window leaves the app running; Quit ends it.
+- One menu bar on top, showing the menus of the app in front. The app's own name is its first menu: About, Hide, Hide others, Quit.
+- One dock at the bottom, for apps: kept ones, running ones with a dot, a line, minimised windows, the trash. Icons grow under the pointer and bounce while an app starts. A click brings all of an app's windows forward; an app without windows is asked to open one.
+- Cmd (Super) does the shortcuts: C X V A Z S O N W Q H M F, Tab for apps, ` for the windows of an app, Space for search (later). Other systems' programs get theirs translated: Ctrl for most, Ctrl+Shift in terminals.
+- All windows spread out: F3, Ctrl+Up, three fingers up. Click one to choose it.
+- Space in the file browser previews a file.
+
+## Parts
+| directory | what | runs as |
+|---|---|---|
+| wm/ | compositor on wlroots: windows, title bars, focus, shortcuts, spread, Xwayland, the protocol's server | one process, starts the others |
+| kit/ | the toolkit: window, menu, button, text field, list, dialog, icons, drawn with cairo and pango on shm | a C library |
+| bar/ dock/ | layer-shell clients on kit | a process each |
+| files/ edit/ | the first apps, on kit | apps |
+| proto/ | desk.xml, the private protocol | |
+
+## Protocol, proto/desk.xml (wm owns the file)
+- desk_app_v1, for apps: name the app, give its menus as a tree (title, id, shortcut, enabled, checked, separator), be told an item was chosen, be asked to quit, be asked to reopen with no windows.
+- desk_shell_v1, for bar and dock only: apps coming and going, their name, icon name, pid, window count, hidden and in front; minimised windows; the menus of the app in front; requests to activate, hide, quit, choose a menu item, restore a window, spread windows.
+- An app that does not speak it is grouped by app_id (X11: class) and gets a plain menu: About, Hide, Quit, and Close, Minimise, Zoom under Window.
+
+## Rules
+- C, terse and classic Unix style, no narrating comments. One bmake Makefile at the top. clang.
+- Nothing from GNU, no GTK, no Qt. wlroots 0.20, wayland, xkbcommon, cairo, pango, libinput.
+- Nothing of Apple's: no logo, icons, fonts, wallpapers or names. Colours: #ff3333 #00bf63 #3b5bff, on calm greys.
+- Must run without a graphics card (pixman or llvmpipe) as well as with one.
