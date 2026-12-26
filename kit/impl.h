@@ -79,6 +79,7 @@ xkb_keysym_t latin(struct xkb_state *, xkb_keycode_t);
 void	place(struct kw *, int x, int y, int w, int h);
 struct kw *field_new(void (*enter)(struct kw *), void (*blur)(struct kw *), void *u);
 void	win_cancel(struct kwin *);
+void	paint(struct kw *, cairo_t *);
 void	win_draw(struct ksurf *, cairo_t *);
 void	win_layout(struct kwin *);
 void	win_pointer(struct kwin *, struct kev *);

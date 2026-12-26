@@ -36,5 +36,6 @@ void	sh_quit(uint32_t app);
 void	sh_choose(uint32_t app, uint32_t item);
 void	sh_restore(uint32_t win);
 void	sh_spread(void);
+void	sh_place(uint32_t win, int x, int up, int size);	/* win 0: the next one */
 
 #endif

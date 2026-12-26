@@ -333,6 +333,12 @@ void
 swc_window_set_box(struct swc_window *window, const struct swc_rectangle *box,
                    int alpha);
 
+/* Let the window run into a place in the dock and hide it, or come back out of
+ * there and show it at the end. */
+void
+swc_window_genie(struct swc_window *window, const struct swc_rectangle *into,
+                 bool back);
+
 /**
  * Begin an interactive move of the specified window.
  */

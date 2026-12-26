@@ -70,7 +70,64 @@ sheet_event(struct kw *w, struct kev *e)
 static struct kw *
 sheet_of(struct kwin *win)
 {
-	return win->root && win->root->kids ? win->root->kids->next : NULL;
+	struct kw *k = win->root && win->root->kids ? win->root->kids->next : NULL;
+
+	return k && k->event == sheet_event ? k : NULL;
+}
+
+/* A sheet that is done slides back as a picture. */
+struct gone { struct kw w; cairo_surface_t *pic; int x, y; uint32_t t0; double t; };
+
+static void
+gone_draw(struct kw *w, cairo_t *cr)
+{
+	struct gone *g = (struct gone *)w;
+
+	cairo_rectangle(cr, 0, g->y, w->w, w->h - g->y);
+	cairo_clip(cr);
+	cairo_set_source_surface(cr, g->pic, g->x,
+	    g->y - g->t * g->t * cairo_image_surface_get_height(g->pic));
+	cairo_paint(cr);
+}
+
+static int
+gone_event(struct kw *w, struct kev *e)
+{
+	struct gone *g = (struct gone *)w;
+
+	if (e->type != KFRAME)
+		return 0;
+	if (g->t0 == 0)
+		g->t0 = e->time;
+	g->t = (e->time - g->t0) / (double)SLIDE;
+	k_dirty(w);
+	if (g->t < 1)
+		k_animate(w);
+	else
+		k_remove(w);
+	return 1;
+}
+
+static void gone_free(struct kw *w) { cairo_surface_destroy(((struct gone *)w)->pic); }
+
+static struct gone *
+gone_new(struct sheet *s)
+{
+	struct kw *b = s->w.kids->kids;
+	struct gone *g = k_new(sizeof *g);
+	cairo_t *cr;
+
+	g->pic = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, MAX(b->w, 1), MAX(b->h, 1));
+	g->x = b->x - s->w.x;
+	g->y = s->w.kids->y - s->w.y;
+	cr = cairo_create(g->pic);
+	cairo_translate(cr, -b->x, -b->y);
+	paint(s->w.kids, cr);
+	cairo_destroy(cr);
+	g->w.draw = gone_draw;
+	g->w.event = gone_event;
+	g->w.free = gone_free;
+	return g;
 }
 
 void
@@ -78,11 +135,17 @@ k_unsheet(struct kwin *win)
 {
 	struct sheet *s = (struct sheet *)sheet_of(win);
 	struct kw *was;
+	struct gone *g;
 
 	if (s == NULL)
 		return;
 	was = s->was;
+	g = win->s->top && s->t == 1 ? gone_new(s) : NULL;
 	k_remove(&s->w);
+	if (g) {
+		k_add(win->root, &g->w, 0);
+		k_animate(&g->w);
+	}
 	if (was)
 		k_focus(was);
 }
@@ -109,6 +172,8 @@ k_sheet(struct kwin *win, struct kw *body, int cw, int ch)
 	if (sheet_of(win))	/* the one that is up hears that it is cancelled */
 		win_cancel(win);
 	k_unsheet(win);
+	if (win->root && win->root->kids && win->root->kids->next)
+		k_remove(win->root->kids->next);
 	if (win->root == NULL)
 		k_content(win, k_new(sizeof(struct kw)));
 	s->cw = cw;

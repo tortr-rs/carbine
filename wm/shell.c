@@ -350,6 +350,23 @@ s_spread(struct wl_client *c, struct wl_resource *r)
 	spread(-1);
 }
 
+static void
+s_place(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t x, int32_t up, int32_t size)
+{
+	struct swc_rectangle *g = &screen->geometry;
+	struct win *w;
+
+	if (size < 1 || size > 512)
+		return;
+	x += g->x - size / 2;
+	up = g->y + (int)g->height - up - size / 2;
+	if (id == 0)
+		dockplace = (struct swc_rectangle){ x, up, size, size };
+	wl_list_for_each(w, &wins, link)
+		if (w->id == id)
+			w->docked = (struct swc_rectangle){ x, up, size, size };
+}
+
 static const struct desk_shell_v1_interface shell_impl = {
 	.destroy = destroy,
 	.activate = s_activate,
@@ -358,6 +375,7 @@ static const struct desk_shell_v1_interface shell_impl = {
 	.choose = s_choose,
 	.restore = s_restore,
 	.spread = s_spread,
+	.place = s_place,
 };
 
 static void
@@ -510,5 +528,5 @@ shell_init(void)
 	wl_list_init(&shells);
 	wl_display_set_global_filter(server, allowed, NULL);
 	wl_global_create(server, &desk_app_v1_interface, 2, NULL, bind_app);
-	wl_global_create(server, &desk_shell_v1_interface, 1, NULL, bind_shell);
+	wl_global_create(server, &desk_shell_v1_interface, 2, NULL, bind_shell);
 }

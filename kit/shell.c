@@ -207,7 +207,7 @@ static void
 global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uint32_t v)
 {
 	if (strcmp(iface, desk_shell_v1_interface.name) == 0 && shell == NULL)
-		shell = wl_registry_bind(r, name, &desk_shell_v1_interface, 1);
+		shell = wl_registry_bind(r, name, &desk_shell_v1_interface, MIN(v, 2));
 }
 
 static void global_gone(void *u, struct wl_registry *r, uint32_t name) {}
@@ -230,4 +230,11 @@ void sh_hide(uint32_t a) { if (shell) desk_shell_v1_hide(shell, a); }
 void sh_quit(uint32_t a) { if (shell) desk_shell_v1_quit(shell, a); }
 void sh_choose(uint32_t a, uint32_t i) { if (shell) desk_shell_v1_choose(shell, a, i); }
 void sh_restore(uint32_t w) { if (shell) desk_shell_v1_restore(shell, w); }
+void
+sh_place(uint32_t w, int x, int up, int size)
+{
+	if (shell && desk_shell_v1_get_version(shell) >= 2)
+		desk_shell_v1_place(shell, w, x, up, size);
+}
+
 void sh_spread(void) { if (shell) desk_shell_v1_spread(shell); }

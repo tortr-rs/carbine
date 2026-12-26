@@ -61,6 +61,7 @@ struct win {
 	int	 toolbar;		/* height of the one that goes on from the title bar */
 	struct anim anim;
 	struct swc_rectangle slot;	/* its place in the spread */
+	struct swc_rectangle docked;	/* and in the dock */
 };
 
 /* what the pointer is on in a title bar */
@@ -80,6 +81,7 @@ extern struct app *front;
 extern struct win *focused;
 extern struct win *hot;			/* pointer on its buttons */
 extern int pressed;			/* and one is held down */
+extern struct swc_rectangle dockplace;	/* for the next one minimised */
 struct app *app_new(const char *app_id, struct wl_client *, pid_t);
 void	app_describe(struct app *, const char *, const char *, const char *);
 void	app_free(struct app *);

@@ -108,7 +108,7 @@
     </request>
   </interface>
 
-  <interface name="desk_shell_v1" version="1">
+  <interface name="desk_shell_v1" version="2">
     <description summary="for the bar and the dock">
       Only programs started by the compositor see this global. On bind it
       sends the whole state, then changes. Events up to done belong together.
@@ -200,6 +200,17 @@
 
     <request name="spread">
       <description summary="spread all windows, or put them back"/>
+    </request>
+
+    <request name="place" since="2">
+      <description summary="where the dock keeps a minimised window">
+        A square around x px from the left and up px from the foot of the
+        screen. Window 0 is the place the next one will get.
+      </description>
+      <arg name="window" type="uint"/>
+      <arg name="x" type="int"/>
+      <arg name="up" type="int"/>
+      <arg name="size" type="int"/>
     </request>
   </interface>
 </protocol>

@@ -16,6 +16,7 @@ struct wl_list apps, wins;
 struct app *front;
 struct win *focused, *hot;
 int pressed = B_NONE;
+struct swc_rectangle dockplace;
 
 static uint32_t lastid;
 static struct {
@@ -220,8 +221,10 @@ app_hide(struct app *a, int hide)
 			continue;
 		if (hide)
 			swc_window_hide(w->swc);
-		else
+		else {
+			animate(w, win_outer(w), win_outer(w), 0, 255, NULL);
 			swc_window_show(w->swc);
+		}
 	}
 	if (hide && front == a)
 		next_app(a);
@@ -298,32 +301,18 @@ win_outer(struct win *w)
 	return r;
 }
 
-/* The place in the dock a minimised window goes to, more or less. */
-static struct swc_rectangle
-dock_box(struct win *w)
-{
-	struct swc_rectangle o = win_outer(w), *g = &screen->geometry;
-
-	o.height = MAX(o.height * 64 / MAX(o.width, 1), 1);
-	o.width = 64;
-	o.x = g->x + g->width / 2 + 100;
-	o.y = g->y + g->height - 60;
-	return o;
-}
-
-static void
-gone_down(struct win *w)
-{
-	swc_window_hide(w->swc);
-}
-
 void
 win_minimise(struct win *w)
 {
 	if (w->minimised)
 		return;
 	w->minimised = 1;
-	animate(w, win_outer(w), dock_box(w), 255, 255, gone_down);
+	w->anim.on = 0;
+	w->docked = dockplace;
+	if (w->docked.width == 0)	/* no dock */
+		w->docked = (struct swc_rectangle){ screen->geometry.x + screen->geometry.width / 2,
+		    screen->geometry.y + screen->geometry.height - 60, 48, 48 };
+	swc_window_genie(w->swc, &w->docked, 0);
 	shell_minimised(w);
 	if (focused == w) {
 		if (first(w->app))
@@ -333,7 +322,6 @@ win_minimise(struct win *w)
 		else
 			next_app(w->app);
 	}
-	swc_window_raise(w->swc);	/* stays above them on its way down */
 	shell_changed();
 }
 
@@ -344,8 +332,7 @@ win_restore(struct win *w)
 		app_hide(w->app, 0);
 	if (w->minimised) {
 		w->minimised = 0;
-		animate(w, dock_box(w), win_outer(w), 255, 255, NULL);
-		swc_window_show(w->swc);
+		swc_window_genie(w->swc, &w->docked, 1);
 		shell_restored(w);
 	}
 	win_focus(w);
@@ -368,7 +355,7 @@ fill(struct win *w)
 static void
 set_size(struct win *w, int zoomed, int full)
 {
-	struct swc_rectangle *u = &screen->usable_geometry;
+	struct swc_rectangle *u = &screen->usable_geometry, from = win_outer(w), to;
 
 	if (!w->zoomed && !w->full) {
 		swc_window_get_geometry(w->swc, &w->back);
@@ -384,6 +371,14 @@ set_size(struct win *w, int zoomed, int full)
 		fill(w);
 	else
 		swc_window_set_geometry(w->swc, &w->back);
+	if (!win_shown(w) || spreading)
+		return;
+	to = full ? screen->geometry : zoomed ? *u : w->back;
+	if (!full && !zoomed && w->bar) {
+		to.y -= TITLE;
+		to.height += TITLE;
+	}
+	animate(w, w->anim.on ? w->anim.now : from, to, 255, 255, NULL);
 }
 
 void

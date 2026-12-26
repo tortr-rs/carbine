@@ -918,7 +918,7 @@ win_gone(struct kwin *win)
 	free(win);
 }
 
-static void
+void
 paint(struct kw *w, cairo_t *cr)
 {
 	struct kw *k;

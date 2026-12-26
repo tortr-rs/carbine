@@ -72,6 +72,14 @@ handle_button(struct pointer_handler *handler, uint32_t time,
               struct button *button, uint32_t state);
 static void
 perform_update(void *data);
+static void
+paint_ghosts(pixman_image_t *dst, const struct swc_rectangle *screen);
+static void
+move_ghosts(void);
+static void
+leave_ghost(struct compositor_view *view);
+static void
+forget_ghosts(struct compositor_view *view);
 
 static struct pointer_handler pointer_handler = {
     .motion = handle_motion,
@@ -149,6 +157,7 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
 	if (target->due) {
 		schedule();
 	}
+	move_ghosts();
 	if (swc.manager->frame) {
 		swc.manager->frame(time);
 	}
@@ -573,6 +582,7 @@ paint_top(struct target *target)
 	struct view *cursor = swc.seat ? &swc.seat->pointer->cursor.view : NULL;
 	pixman_image_t *src;
 
+	paint_ghosts(target->image, g);
 	if (compositor.overlay) {
 		pixman_image_composite32(
 		    PIXMAN_OP_OVER, compositor.overlay, NULL, target->image, 0, 0, 0, 0,
@@ -777,6 +787,9 @@ update_visible(struct compositor_view *view)
 
 	if (visible != view->visible) {
 		if (!visible) {
+			if (!view->shown) {
+				leave_ghost(view);
+			}
 			damage_box(&view->extents);
 		}
 		view->visible = visible;
@@ -877,6 +890,9 @@ attach(struct view *base, struct wld_buffer *buffer)
 		y = s->window_y;
 		width = s->window_width;
 		height = s->window_height;
+	}
+	if (!buffer) { /* that takes it off the screen */
+		leave_ghost(view);
 	}
 	if (x != view->buffer_offset_x || y != view->buffer_offset_y) {
 		view->buffer_offset_x = x;
@@ -1009,6 +1025,7 @@ compositor_view_show(struct compositor_view *view)
 void
 compositor_view_hide(struct compositor_view *view)
 {
+	forget_ghosts(view);
 	view->shown = false;
 	update_visible(view);
 }
@@ -1062,6 +1079,242 @@ compositor_view_at(int32_t x, int32_t y)
 	struct compositor_view *view = part_at(x, y, &part);
 
 	return view && part == SWC_PART_CONTENTS ? view : NULL;
+}
+
+/* }}} */
+
+/* Ghosts {{{ */
+
+/* What has left the screen, or comes back to it, as a picture in motion. */
+struct ghost {
+	struct wl_list link;
+	pixman_image_t *image;
+	pixman_box32_t box, now;
+	pixman_region32_t clip;       /* what was above it */
+	struct swc_rectangle into;    /* genie: the place in the dock */
+	struct compositor_view *view; /* genie: until it is gone */
+	uint32_t start, length;
+	double t;
+	bool genie, back;
+};
+static struct wl_list ghosts = {&ghosts, &ghosts};
+
+static void
+paint_whole(pixman_image_t *dst, struct compositor_view *view,
+            const struct swc_rectangle *at)
+{
+	struct compositor_view *root = compositor_view_root(view), *child;
+	struct swc_rectangle r = content_rectangle(view);
+	pixman_region32_t clip;
+	pixman_image_t *src;
+	int pass;
+
+	for (pass = 0; pass < 3; ++pass) { /* below, above, popups */
+		if (pass == 1) {
+			pixman_region32_init_rect(&clip, 0, 0, at->width, at->height);
+			if (view == root) {
+				paint_look(dst, view, &clip, at);
+			}
+			pixman_image_set_clip_region32(dst, &clip);
+			if ((src = content_image(view, &r))) {
+				paint_image(dst, PIXMAN_OP_OVER, src, root, r, at);
+				pixman_image_unref(src);
+			}
+			pixman_region32_fini(&clip);
+		}
+		wl_list_for_each_reverse(child, &view->children, sibling)
+		{
+			if (child->shown && pass == (child->below ? 0 : child->popup ? 2 : 1)) {
+				paint_whole(dst, child, at);
+			}
+		}
+	}
+}
+
+static struct ghost *
+ghost_new(struct compositor_view *view, uint32_t length)
+{
+	struct compositor_look *look = &compositor_view_root(view)->look, was = *look;
+	struct ghost *ghost;
+	pixman_box32_t *b;
+
+	if (!swc.active || !view->base.buffer ||
+	    !(ghost = calloc(1, sizeof(*ghost)))) {
+		return NULL;
+	}
+	look->scaled = false;
+	look->alpha = 255;
+	update_extents(view);
+	b = &ghost->box;
+	*b = ghost->now = view->extents;
+	ghost->image = pixman_image_create_bits(PIXMAN_a8r8g8b8, b->x2 - b->x1,
+	                                        b->y2 - b->y1, NULL, 0);
+	if (ghost->image) {
+		paint_whole(ghost->image, view,
+		            &(struct swc_rectangle){b->x1, b->y1, b->x2 - b->x1,
+		                                    b->y2 - b->y1});
+	}
+	*look = was;
+	update_extents(view);
+	if (!ghost->image) {
+		free(ghost);
+		return NULL;
+	}
+	pixman_image_set_clip_region32(ghost->image, NULL);
+	pixman_region32_init(&ghost->clip);
+	ghost->start = get_time();
+	ghost->length = length;
+	wl_list_insert(&ghosts, &ghost->link);
+	damage_box(&ghost->now);
+	return ghost;
+}
+
+static void
+ghost_free(struct ghost *ghost)
+{
+	damage_box(&ghost->now);
+	wl_list_remove(&ghost->link);
+	pixman_image_unref(ghost->image);
+	pixman_region32_fini(&ghost->clip);
+	free(ghost);
+}
+
+static void
+forget_ghosts(struct compositor_view *view)
+{
+	struct ghost *ghost, *tmp;
+
+	wl_list_for_each_safe(ghost, tmp, &ghosts, link)
+	{
+		if (ghost->view == view) {
+			ghost_free(ghost);
+		}
+	}
+}
+
+/* Windows, layers and popups fade when they go. */
+static void
+leave_ghost(struct compositor_view *view)
+{
+	struct compositor_view *other;
+	pixman_region32_t region;
+	struct ghost *ghost;
+
+	if (!view->visible || view->ghost || (view->parent && !view->popup) ||
+	    !plain(compositor_view_root(view)) || !(ghost = ghost_new(view, 150))) {
+		return;
+	}
+	pixman_region32_copy(&ghost->clip, &view->clip);
+	/* the bar and the dock are not opaque */
+	wl_list_for_each(other, &compositor.views, link)
+	{
+		if (other == view) {
+			break;
+		}
+		if (other->window || other->parent || !other->surface) {
+			continue;
+		}
+		pixman_region32_init(&region);
+		pixman_region32_copy(&region, &other->surface->state.input);
+		pixman_region32_translate(&region, other->base.geometry.x,
+		                          other->base.geometry.y);
+		pixman_region32_intersect_rect(
+		    &region, &region, other->base.geometry.x, other->base.geometry.y,
+		    other->base.geometry.width, other->base.geometry.height);
+		pixman_region32_union(&ghost->clip, &ghost->clip, &region);
+		pixman_region32_fini(&region);
+	}
+}
+
+static double
+ease(double t)
+{
+	t = t < 0 ? 0 : t > 1 ? 1 : t;
+	return t * t * (3 - 2 * t);
+}
+
+/* The sides bend towards the dock, then the picture runs down between them. */
+static void
+paint_genie(pixman_image_t *dst, struct ghost *ghost,
+            const struct swc_rectangle *screen)
+{
+	const pixman_box32_t *b = &ghost->box;
+	const struct swc_rectangle *to = &ghost->into;
+	double t = ghost->back ? 1 - ghost->t : ghost->t;
+	double bend = ease(t / 0.45), run = ease((t - 0.25) / 0.75);
+	int w = b->x2 - b->x1, h = b->y2 - b->y1, end = to->y + to->height, y;
+	double way = end - b->y1, tall = h + (MAX(way, h) - h) * bend;
+	double top = b->y1 + way * run, k, x1, x2;
+	pixman_transform_t m;
+
+	pixman_transform_init_identity(&m);
+	pixman_image_set_filter(ghost->image, PIXMAN_FILTER_BILINEAR, NULL, 0);
+	for (y = top; y < end && y < top + tall; ++y) {
+		k = ease((y - b->y1) / way) * bend;
+		x1 = b->x1 + (to->x - b->x1) * k;
+		x2 = b->x2 + (to->x + (int)to->width - b->x2) * k;
+		if (x2 - x1 < 1) {
+			continue;
+		}
+		m.matrix[0][0] = pixman_double_to_fixed(w / (x2 - x1));
+		m.matrix[1][2] = pixman_int_to_fixed(
+		    MAX(MIN((int)((y - top) * h / tall), h - 1), 0));
+		pixman_image_set_transform(ghost->image, &m);
+		pixman_image_composite32(PIXMAN_OP_OVER, ghost->image, NULL, dst, 0, 0,
+		                         0, 0, lround(x1) - screen->x, y - screen->y,
+		                         lround(x2 - x1), 1);
+	}
+}
+
+static void
+paint_ghosts(pixman_image_t *dst, const struct swc_rectangle *screen)
+{
+	pixman_region32_t clip;
+	struct ghost *ghost;
+	pixman_image_t *mask;
+
+	wl_list_for_each_reverse(ghost, &ghosts, link)
+	{
+		const pixman_box32_t *b = &ghost->box;
+
+		if (ghost->genie) {
+			paint_genie(dst, ghost, screen);
+			continue;
+		}
+		pixman_region32_init_with_extents(&clip, &ghost->box);
+		pixman_region32_subtract(&clip, &clip, &ghost->clip);
+		pixman_region32_translate(&clip, -b->x1, -b->y1);
+		pixman_image_set_clip_region32(ghost->image, &clip);
+		pixman_image_set_source_clipping(ghost->image, 1);
+		pixman_region32_fini(&clip);
+		mask = pixman_image_create_solid_fill(
+		    &(pixman_color_t){.alpha = (1 - ghost->t) * 0xffff});
+		pixman_image_composite32(PIXMAN_OP_OVER, ghost->image, mask, dst, 0, 0,
+		                         0, 0, b->x1 - screen->x, b->y1 - screen->y,
+		                         b->x2 - b->x1, b->y2 - b->y1);
+		pixman_image_unref(mask);
+	}
+}
+
+/* After every frame. */
+static void
+move_ghosts(void)
+{
+	struct ghost *ghost, *tmp;
+	uint32_t now = get_time();
+
+	wl_list_for_each_safe(ghost, tmp, &ghosts, link)
+	{
+		ghost->t = (double)(now - ghost->start) / ghost->length;
+		if (ghost->t < 1) {
+			damage_box(&ghost->now);
+			continue;
+		}
+		if (ghost->back) {
+			compositor_view_show(ghost->view);
+		}
+		ghost_free(ghost);
+	}
 }
 
 /* }}} */
@@ -1264,6 +1517,36 @@ swc_window_set_box(struct swc_window *window, const struct swc_rectangle *box,
 	look->scaled = box != NULL;
 	look->alpha = alpha;
 	changed_tree(VIEW(window));
+}
+
+EXPORT void
+swc_window_genie(struct swc_window *window, const struct swc_rectangle *into,
+                 bool back)
+{
+	struct compositor_view *view = VIEW(window);
+	struct ghost *ghost;
+
+	forget_ghosts(view);
+	if ((ghost = ghost_new(view, 420))) {
+		ghost->genie = true;
+		ghost->back = back;
+		ghost->t = 0;
+		ghost->into = *into;
+		ghost->now.x1 = MIN(ghost->box.x1, into->x);
+		ghost->now.x2 = MAX(ghost->box.x2, into->x + (int)into->width);
+		ghost->now.y2 = MAX(ghost->box.y2, into->y + (int)into->height);
+		damage_box(&ghost->now);
+		view->look.alpha = 0; /* it goes without a fade */
+	}
+	compositor_view_hide(view);
+	if (ghost) {
+		ghost->view = view;
+	}
+	view->look.alpha = 255;
+	view->look.scaled = false;
+	if (back && !ghost) {
+		compositor_view_show(view);
+	}
 }
 
 EXPORT void

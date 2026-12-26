@@ -25,6 +25,7 @@ struct item {
 	char	*id, *name, *icon;
 	struct entry *e;
 	uint32_t app, win;		/* running, minimised window */
+	int	told;			/* the place the compositor knows */
 	uint32_t start;			/* started then, not here yet */
 	double	grow;			/* 0 to 1 as it comes */
 	double	x, w;			/* centre and slot, as drawn */
@@ -299,6 +300,10 @@ arrange(void)
 	for (x = px, i = items; i; i = i->next) {
 		i->x = x + i->w / 2;
 		x += i->w;
+		/* one more moves all the others by half a slot */
+		n = i->kind == TRASH ? i->x - i->w / 2 : i->x;
+		if ((i->kind == MIN_ || i->kind == TRASH) && n != i->told)
+			sh_place(i->win, i->told = n, look.dockfoot + base / 2, base);
 	}
 }
 
