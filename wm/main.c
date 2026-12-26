@@ -69,9 +69,11 @@ child(void)
 static int
 start(void *data)
 {
+	static const char *const where[] = { "../libexec", ".", "" };
 	struct part *p = data;
 	char path[PATH_MAX + 64], num[16];
 	int sv[2];
+	size_t i;
 
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0)
 		return 0;
@@ -81,10 +83,12 @@ start(void *data)
 		fcntl(sv[1], F_SETFD, 0);
 		snprintf(num, sizeof(num), "%d", sv[1]);
 		setenv("WAYLAND_SOCKET", num, 1);
-		snprintf(path, sizeof(path), "%s/%s/carbine-%s", here, p->name, p->name);
-		execl(path, p->name, NULL);
-		snprintf(path, sizeof(path), "%s/../libexec/carbine-%s", here, p->name);
-		execl(path, p->name, NULL);
+		/* installed, all in one directory, or as built */
+		for (i = 0; i < nitems(where); i++) {
+			snprintf(path, sizeof(path), "%s/%s%s/carbine-%s", here, where[i],
+			    i == 2 ? p->name : "", p->name);
+			execl(path, p->name, NULL);
+		}
 		_exit(127);
 	case -1:
 		close(sv[0]);

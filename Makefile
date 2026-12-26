@@ -8,7 +8,7 @@ CFLAGS+=	-std=gnu2x -MD -MP -fvisibility=hidden -Wall -Wno-missing-braces -I${O}
 P=	pkgconf
 WP=	${PREFIX}/share/wayland-protocols
 
-all: ${PARTS} .WAIT ${O}/swc-launch ${O}/carbine
+.MAIN: all
 
 # on kit, each with a Makefile of its own
 .for d in kit bar dock files edit
@@ -16,6 +16,8 @@ all: ${PARTS} .WAIT ${O}/swc-launch ${O}/carbine
 PARTS+=	${d}
 .endif
 .endfor
+all: ${PARTS} .WAIT ${O}/swc-launch ${O}/carbine
+
 kit: .PHONY
 	cd kit && ${MAKE}
 ${O}/kit/libkit.a:
