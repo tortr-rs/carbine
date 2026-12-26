@@ -1,0 +1,14 @@
+/*-
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include "../kit/shell.h"
+
+struct entry {			/* a .desktop file */
+	char	*id, *name, *icon, *exec, *class;
+	int	term;
+	struct entry *next;
+};
+
+struct entry *entry_find(const char *app_id);	/* also by class, any case, or org.x.name */
+int	entry_run(struct entry *, char **files);

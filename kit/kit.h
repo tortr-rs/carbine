@@ -241,6 +241,12 @@ void	k_pastefiles(void (*f)(char **paths, void *u), void *u);	/* NULL: none */
 int	k_drag(struct kw *, char **paths, const char *icon);
 void	k_freepaths(char **);
 
+/* the trash; k_trash() wants a whole path, and fails with EXDEV for one on another disk */
+const char *k_trashdir(void);		/* files/ and info/ are in it */
+int	k_trash(const char *path);
+int	k_trashcount(void);
+int	k_trashempty(void);			/* for good: ask first */
+
 /* drawing */
 enum { KBOLD = 1, KSMALL = 2, KLARGE = 4, KMONO = 8, KCENTER = 16, KRIGHT = 32,
 	KWRAP = 64, KDIM = 128, KMEDIUM = 256 };
