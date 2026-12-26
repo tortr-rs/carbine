@@ -323,7 +323,7 @@ win_minimise(struct win *w)
 	if (w->minimised)
 		return;
 	w->minimised = 1;
-	animate(w, win_outer(w), dock_box(w), 255, 0, gone_down);
+	animate(w, win_outer(w), dock_box(w), 255, 255, gone_down);
 	shell_minimised(w);
 	if (focused == w) {
 		if (first(w->app))
@@ -333,6 +333,7 @@ win_minimise(struct win *w)
 		else
 			next_app(w->app);
 	}
+	swc_window_raise(w->swc);	/* stays above them on its way down */
 	shell_changed();
 }
 
@@ -343,7 +344,7 @@ win_restore(struct win *w)
 		app_hide(w->app, 0);
 	if (w->minimised) {
 		w->minimised = 0;
-		animate(w, dock_box(w), win_outer(w), 0, 255, NULL);
+		animate(w, dock_box(w), win_outer(w), 255, 255, NULL);
 		swc_window_show(w->swc);
 		shell_restored(w);
 	}
