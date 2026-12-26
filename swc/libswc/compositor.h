@@ -76,6 +76,7 @@ struct compositor_view {
 	bool below;   /* under its parent's contents */
 	bool popup;   /* above its parent's other children */
 	bool moved;
+	bool ghost;   /* takes no input */
 	uint32_t stack_layer;
 	struct compositor_look look;
 

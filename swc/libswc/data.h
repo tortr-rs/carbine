@@ -24,6 +24,7 @@
 #ifndef SWC_DATA_H
 #define SWC_DATA_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 struct wl_client;
@@ -35,5 +36,12 @@ data_offer_new(struct wl_client *client, struct wl_resource *source,
                uint32_t version);
 void
 data_send_mime_types(struct wl_resource *source, struct wl_resource *offer);
+
+/* the drag of source is over a new surface, which got this offer */
+void
+data_enter(struct wl_resource *source, struct wl_resource *offer);
+/* false if the target did not want it */
+bool
+data_drop(struct wl_resource *source);
 
 #endif

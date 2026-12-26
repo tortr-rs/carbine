@@ -133,45 +133,51 @@ quit(int sig, void *data)
 	return 0;
 }
 
-/* Cursors from the theme that clients use, too. */
-void
-cursor(const char *name)
+/* From the theme that clients use, too. */
+static struct swc_cursor *
+load(const char *name)
 {
 	static struct {
 		const char *name;
 		struct swc_cursor c;
-	} loaded[16];
-	static const char *now;
-	const char *size = getenv("XCURSOR_SIZE");
+	} loaded[48];
+	const char *size = getenv("XCURSOR_SIZE"), *theme = getenv("XCURSOR_THEME");
 	XcursorImage *im;
 	size_t i;
 
-	if (now == name || (now && name && strcmp(now, name) == 0))
-		return;
-	now = name;
-	if (!name) {
-		swc_set_cursor(NULL);
-		return;
-	}
 	for (i = 0; i < nitems(loaded) && loaded[i].name; i++)
 		if (strcmp(loaded[i].name, name) == 0)
-			break;
-	if (i == nitems(loaded))
-		return;
-	if (!loaded[i].name) {
-		if (!(im = XcursorLibraryLoadImage(name, getenv("XCURSOR_THEME") ?
-		    getenv("XCURSOR_THEME") : "Adwaita", size ? atoi(size) : 24)) ||
-		    im->width > 64 || im->height > 64)
-			return;
-		loaded[i].name = name;
-		loaded[i].c = (struct swc_cursor){ { im->width, im->height,
-		    im->width * 4, im->pixels }, im->xhot, im->yhot };
+			return &loaded[i].c;
+	if (i == nitems(loaded) ||
+	    !(im = XcursorLibraryLoadImage(name, theme ? theme : "Adwaita",
+	    size ? atoi(size) : 24)))
+		return NULL;
+	if (im->width > 64 || im->height > 64) {
+		XcursorImageDestroy(im);
+		return NULL;
 	}
-	if (strcmp(name, "default") == 0) {
-		swc_set_default_cursor(&loaded[i].c);
-		now = NULL;
-	} else
-		swc_set_cursor(&loaded[i].c);
+	loaded[i].name = name;
+	loaded[i].c = (struct swc_cursor){ { im->width, im->height,
+	    im->width * 4, im->pixels }, im->xhot, im->yhot };
+	return &loaded[i].c;
+}
+
+/* For while the pointer is ours; NULL to give it back. */
+void
+cursor(const char *name)
+{
+	static const char *ours;
+
+	if (name == ours)
+		return;
+	ours = name;
+	swc_set_cursor(name ? load(name) : NULL);
+}
+
+static void
+client_cursor(const char *name)
+{
+	swc_set_cursor(load(name));
 }
 
 /* $CARBINE_BACKGROUND, a PNG, to cover the screen; or a soft grey. */
@@ -251,6 +257,7 @@ static const struct swc_manager manager = {
 	.sees_logo = sees_cmd,
 	.frame = frame,
 	.swipe = swipe,
+	.cursor = client_cursor,
 };
 
 int
@@ -287,7 +294,7 @@ main(int argc, char *argv[])
 	setenv("MOZ_DISABLE_WAYLAND_PROXY", "1", 0);
 	fprintf(stderr, "carbine: WAYLAND_DISPLAY=%s DISPLAY=%s\n", sock,
 	    getenv("DISPLAY") ? getenv("DISPLAY") : "");
-	cursor("default");
+	swc_set_default_cursor(load("default"));
 	background();
 	for (i = 0; i < nitems(parts); i++) {
 		parts[i].timer = wl_event_loop_add_timer(loop, start, &parts[i]);

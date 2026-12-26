@@ -22,9 +22,171 @@
  */
 
 #include "data_device.h"
+#include "compositor.h"
 #include "data.h"
 #include "event.h"
+#include "internal.h"
+#include "pointer.h"
+#include "seat.h"
+#include "surface.h"
 #include "util.h"
+
+static struct wl_resource *
+new_offer(struct wl_resource *resource, struct wl_client *client,
+          struct wl_resource *source);
+
+/* Drag and drop {{{ */
+
+/* There is one pointer, and so at most one drag. */
+static struct {
+	struct data_device *data_device; /* NULL: none */
+	struct wl_client *client;
+	struct wl_resource *source; /* NULL: only within the client */
+	struct wl_listener source_listener;
+	struct compositor_view *icon;
+	struct wl_listener icon_listener;
+	struct compositor_view *over;
+	struct wl_listener over_listener;
+	struct pointer_handler handler;
+} drag;
+
+static struct wl_resource *
+over_device(void)
+{
+	return drag.over ? wl_resource_find_for_client(
+	                       &drag.data_device->resources,
+	                       wl_resource_get_client(drag.over->surface->resource))
+	                 : NULL;
+}
+
+static void
+drag_leave(void)
+{
+	struct wl_resource *device = over_device();
+
+	if (device) {
+		wl_data_device_send_leave(device);
+	}
+	if (drag.over) {
+		wl_list_remove(&drag.over_listener.link);
+		drag.over = NULL;
+	}
+}
+
+static void
+handle_over_destroy(struct wl_listener *listener, void *data)
+{
+	drag_leave();
+}
+
+static void
+drag_enter(struct compositor_view *view, wl_fixed_t x, wl_fixed_t y)
+{
+	struct wl_client *client = wl_resource_get_client(view->surface->resource);
+	struct wl_resource *device, *offer = NULL;
+
+	if (!drag.source && client != drag.client) {
+		return;
+	}
+	drag.over = view;
+	drag.over_listener.notify = &handle_over_destroy;
+	wl_signal_add(&view->destroy_signal, &drag.over_listener);
+	if (!(device = over_device())) {
+		return;
+	}
+	if (drag.source && (offer = new_offer(device, client, drag.source))) {
+		data_enter(drag.source, offer);
+	}
+	wl_data_device_send_enter(device, wl_display_next_serial(swc.display),
+	                          view->surface->resource, x, y, offer);
+}
+
+static bool
+drag_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
+            wl_fixed_t fy)
+{
+	int32_t x = wl_fixed_to_int(fx), y = wl_fixed_to_int(fy);
+	struct compositor_view *view = compositor_view_at(x, y);
+	struct wl_resource *device;
+	wl_fixed_t sx, sy;
+
+	if (drag.icon) {
+		view_move(&drag.icon->base, x + drag.icon->surface->dx,
+		          y + drag.icon->surface->dy);
+	}
+	if (view) {
+		sx = fx - wl_fixed_from_int(view->base.geometry.x -
+		                            view->buffer_offset_x);
+		sy = fy - wl_fixed_from_int(view->base.geometry.y -
+		                            view->buffer_offset_y);
+	}
+	if (view != drag.over) {
+		drag_leave();
+		if (view) {
+			drag_enter(view, sx, sy);
+		}
+	} else if ((device = over_device())) {
+		wl_data_device_send_motion(device, time, sx, sy);
+	}
+	return true;
+}
+
+static void
+drag_end(bool drop)
+{
+	struct wl_resource *device = over_device(), *source = drag.source;
+
+	if (!drag.data_device) {
+		return;
+	}
+	if (source) {
+		wl_list_remove(&drag.source_listener.link);
+		drop = drop && device && data_drop(source);
+	}
+	if (drop && device) {
+		wl_data_device_send_drop(device);
+		/* no leave after a drop */
+		wl_list_remove(&drag.over_listener.link);
+		drag.over = NULL;
+	} else {
+		drag_leave();
+		if (source) {
+			wl_data_source_send_cancelled(source);
+		}
+	}
+	if (drag.icon) {
+		wl_list_remove(&drag.icon_listener.link);
+		compositor_view_destroy(drag.icon);
+	}
+	wl_list_remove(&drag.handler.link);
+	memset(&drag, 0, sizeof(drag));
+}
+
+static bool
+drag_button(struct pointer_handler *handler, uint32_t time,
+            struct button *button, uint32_t state)
+{
+	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
+		drag_end(true);
+	}
+	return true;
+}
+
+static void
+handle_source_destroy(struct wl_listener *listener, void *data)
+{
+	wl_list_remove(&drag.source_listener.link);
+	drag.source = NULL;
+	drag_end(false);
+}
+
+static void
+handle_icon_destroy(struct wl_listener *listener, void *data)
+{
+	wl_list_remove(&drag.icon_listener.link);
+	compositor_view_destroy(drag.icon);
+	drag.icon = NULL;
+}
 
 static void
 start_drag(struct wl_client *client, struct wl_resource *resource,
@@ -32,8 +194,46 @@ start_drag(struct wl_client *client, struct wl_resource *resource,
            struct wl_resource *origin_resource,
            struct wl_resource *icon_resource, uint32_t serial)
 {
-	/* XXX: Implement */
+	struct pointer *pointer = swc.seat->pointer;
+	struct button *button = pointer_get_button(pointer, serial);
+	struct surface *icon;
+
+	if (drag.data_device || !button || pointer->focus.client != client) {
+		if (source_resource) {
+			wl_data_source_send_cancelled(source_resource);
+		}
+		return;
+	}
+	drag.data_device = wl_resource_get_user_data(resource);
+	drag.client = client;
+	if ((drag.source = source_resource)) {
+		drag.source_listener.notify = &handle_source_destroy;
+		wl_resource_add_destroy_listener(source_resource,
+		                                 &drag.source_listener);
+	}
+	if (icon_resource) {
+		icon = wl_resource_get_user_data(icon_resource);
+		if (!icon->view && (drag.icon = compositor_create_view(icon))) {
+			drag.icon->ghost = true;
+			compositor_view_set_stack_layer(drag.icon, STACK_LAYER_OVERLAY);
+			view_move(&drag.icon->base, wl_fixed_to_int(pointer->x) + icon->dx,
+			          wl_fixed_to_int(pointer->y) + icon->dy);
+			compositor_view_show(drag.icon);
+			drag.icon_listener.notify = &handle_icon_destroy;
+			wl_resource_add_destroy_listener(icon_resource,
+			                                 &drag.icon_listener);
+		}
+	}
+	/* the pointer is the drag's now: the origin sees it leave */
+	drag.handler.motion = &drag_motion;
+	drag.handler.button = &drag_button;
+	wl_list_insert(&pointer->handlers, &drag.handler.link);
+	button->handler = &drag.handler;
+	pointer_set_focus(pointer, NULL);
+	drag_motion(&drag.handler, get_time(), pointer->x, pointer->y);
 }
+
+/* }}} */
 
 static void
 set_selection(struct wl_client *client, struct wl_resource *resource,

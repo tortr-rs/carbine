@@ -83,6 +83,7 @@ struct surface {
 
 	struct subsurface *subsurface;
 	struct wl_list subsurfaces;
+	int32_t dx, dy; /* sum of the offsets given to attach */
 	bool reordered; /* subsurfaces_above or _below changed */
 	bool server_decorated; /* asked for before it was a toplevel */
 	bool has_window_geometry;

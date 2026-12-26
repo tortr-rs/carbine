@@ -266,6 +266,8 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 
 		state_set_buffer(&surface->state,
 		                 surface->pending.state.buffer_resource);
+		surface->dx += surface->pending.x;
+		surface->dy += surface->pending.y;
 	}
 
 	buffer = surface->state.buffer;
@@ -458,6 +460,7 @@ surface_new(struct wl_client *client, uint32_t version, uint32_t id)
 	surface->window_y = 0;
 	surface->window_width = 0;
 	surface->window_height = 0;
+	surface->dx = surface->dy = 0;
 	surface->reordered = false;
 	surface->server_decorated = false;
 

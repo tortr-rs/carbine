@@ -474,6 +474,10 @@ struct swc_manager {
 	/* Other clients are not told when LOGO is down. */
 	bool (*sees_logo)(struct wl_client *client);
 
+	/* The client under the pointer wants this cursor, by its CSS name:
+	 * answer with swc_set_cursor(). */
+	void (*cursor)(const char *name);
+
 	/* The last frame is on the screen: the time to change what moves. Comes
 	 * once after each change to what is shown. */
 	void (*frame)(uint32_t time);

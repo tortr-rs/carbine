@@ -975,7 +975,7 @@ part_at(int32_t x, int32_t y, enum swc_part *part)
 	restack();
 	wl_list_for_each(view, &compositor.views, link)
 	{
-		if (compositor_view_root(view)->look.scaled) {
+		if (view->ghost || compositor_view_root(view)->look.scaled) {
 			continue;
 		}
 		r = content_rectangle(view);

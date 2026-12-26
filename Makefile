@@ -31,7 +31,9 @@ XML=	proto/desk.xml \
 	swc/protocol/wlr-layer-shell-unstable-v1.xml \
 	${WP}/stable/xdg-shell/xdg-shell.xml \
 	${WP}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml \
-	${WP}/unstable/xdg-output/xdg-output-unstable-v1.xml
+	${WP}/unstable/xdg-output/xdg-output-unstable-v1.xml \
+	${WP}/staging/cursor-shape/cursor-shape-v1.xml \
+	${WP}/stable/tablet/tablet-v2.xml
 WCFLAGS!=	${P} --cflags wayland-server
 HDRS=
 POBJ=
