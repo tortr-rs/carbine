@@ -53,7 +53,10 @@ get_output(struct wl_client *client, struct wl_resource *resource, uint32_t id, 
 		zxdg_output_v1_send_name(resource, output->name);
 		zxdg_output_v1_send_description(resource, output->name);
 	}
-	zxdg_output_v1_send_done(resource);
+	/* from version 3 on wl_output.done stands for both */
+	if (wl_resource_get_version(resource) < 3) {
+		zxdg_output_v1_send_done(resource);
+	}
 
 	wl_output_resource =
 	    wl_resource_find_for_client(&output->resources, client);

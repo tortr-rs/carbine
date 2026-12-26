@@ -15,7 +15,6 @@
 #undef MIN
 #define MAX(a, b)	((a) > (b) ? (a) : (b))
 #define MIN(a, b)	((a) < (b) ? (a) : (b))
-#define TITLE		28		/* height of a title bar */
 
 struct win;
 
@@ -101,6 +100,8 @@ bool	motion(uint32_t, int32_t, int32_t);
 bool	button(uint32_t, uint32_t, uint32_t);
 
 /* frame.c */
+extern const int TITLE;
+void	look_init(void);
 void	frame_draw(struct win *);
 void	frame_free(struct win *);
 int	frame_hit(struct win *, int, int);

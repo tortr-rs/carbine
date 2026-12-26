@@ -50,8 +50,6 @@
 #include <wld/wld.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-#define SHADOW 28 /* how far it reaches */
-#define SHADOW_DOWN 9
 #define RING 4
 #define EDGE 6 /* where a window can be resized from outside */
 
@@ -96,6 +94,7 @@ static struct {
 
 	pixman_image_t *background, *overlay;
 	pixman_image_t *shadow, *shadow_row, *shadow_column;
+	int shadow_reach, shadow_down;
 	int32_t overlay_x, overlay_y;
 	struct swc_rectangle cursor;
 	struct swc_frame_stats stats;
@@ -230,19 +229,25 @@ damage_all(void)
 
 /* The shadow of any rectangle is made of the corners and edges of this one. The
  * edges are single lines of it, repeated. */
-static bool
-shadow_initialize(void)
+EXPORT void
+swc_set_shadow(int reach, int down)
 {
-	int c = 2 * SHADOW, n = 2 * c + 1, x, y, stride;
-	double f[4 * SHADOW + 1], s = SHADOW / 2.6 * M_SQRT2;
+	int c, n, x, y, stride;
+	double f[4 * 64 + 1], s;
 	uint8_t *p;
 
-	compositor.shadow = pixman_image_create_bits(PIXMAN_a8, n, n, NULL, 0);
-	if (!compositor.shadow) {
-		return false;
+	reach = MAX(MIN(reach, 64), 2) & ~1; /* a8 images start at whole words */
+	c = 2 * reach;
+	n = 2 * c + 1;
+	s = reach / 2.6 * M_SQRT2;
+	if (!(compositor.shadow =
+	          pixman_image_create_bits(PIXMAN_a8, n, n, NULL, 0))) {
+		return;
 	}
+	compositor.shadow_reach = reach;
+	compositor.shadow_down = down;
 	for (x = 0; x < n; ++x) {
-		f[x] = (erf((x - SHADOW + .5) / s) - erf((x - 3 * SHADOW - .5) / s)) / 2;
+		f[x] = (erf((x - reach + .5) / s) - erf((x - 3 * reach - .5) / s)) / 2;
 	}
 	p = (uint8_t *)pixman_image_get_data(compositor.shadow);
 	stride = pixman_image_get_stride(compositor.shadow);
@@ -257,21 +262,20 @@ shadow_initialize(void)
 	    PIXMAN_a8, 1, n, (uint32_t *)(p + c), stride);
 	pixman_image_set_repeat(compositor.shadow_row, PIXMAN_REPEAT_NORMAL);
 	pixman_image_set_repeat(compositor.shadow_column, PIXMAN_REPEAT_NORMAL);
-	return true;
 }
 
 static void
 paint_shadow(pixman_image_t *dst, const struct swc_rectangle *r, int strength)
 {
-	int c = 2 * SHADOW, i, j;
+	int reach = compositor.shadow_reach, c = 2 * reach, i, j;
 	int w = (int)r->width - c, h = (int)r->height - c;
-	int x[] = {r->x - SHADOW, r->x + SHADOW, r->x + SHADOW + w};
-	int y[] = {r->y - SHADOW, r->y + SHADOW, r->y + SHADOW + h};
+	int x[] = {r->x - reach, r->x + reach, r->x + reach + w};
+	int y[] = {r->y - reach, r->y + reach, r->y + reach + h};
 	int src[] = {0, c, c + 1}, sw[] = {c, w, c}, sh[] = {c, h, c};
 	pixman_color_t color = {.alpha = strength * 257};
 	pixman_image_t *black, *mask;
 
-	if (w < 1 || h < 1 || !(black = pixman_image_create_solid_fill(&color))) {
+	if (!compositor.shadow || w < 1 || h < 1 || !(black = pixman_image_create_solid_fill(&color))) {
 		return;
 	}
 	for (j = 0; j < 3; ++j) {
@@ -284,7 +288,7 @@ paint_shadow(pixman_image_t *dst, const struct swc_rectangle *r, int strength)
 			                : compositor.shadow;
 			pixman_image_composite32(PIXMAN_OP_OVER, black, mask, dst, 0, 0,
 			                         i == 1 ? 0 : src[i], j == 1 ? 0 : src[j],
-			                         x[i], y[j] + SHADOW_DOWN, sw[i], sh[j]);
+			                         x[i], y[j] + compositor.shadow_down, sw[i], sh[j]);
 		}
 	}
 	pixman_image_unref(black);
@@ -679,7 +683,9 @@ update_extents(struct compositor_view *view)
 		return;
 	}
 	o = placed(root, outer_rectangle(root));
-	m = view->look.shadow ? SHADOW + SHADOW_DOWN : view->look.ring ? RING : 0;
+	m = view->look.shadow ? compositor.shadow_reach + compositor.shadow_down
+	    : view->look.ring ? RING
+	                      : 0;
 	view->extents.x1 = MIN(view->extents.x1, o.x - m);
 	view->extents.y1 = MIN(view->extents.y1, o.y - m);
 	view->extents.x2 = MAX(view->extents.x2, o.x + (int)o.width + m);
@@ -1368,7 +1374,7 @@ compositor_initialize(void)
 
 	compositor.global = wl_global_create(swc.display, &wl_compositor_interface,
 	                                     4, NULL, &bind_compositor);
-	if (!compositor.global || !shadow_initialize()) {
+	if (!compositor.global) {
 		return false;
 	}
 	pixman_region32_init(&compositor.damage);

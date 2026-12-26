@@ -8,7 +8,6 @@
 #include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <X11/Xcursor/Xcursor.h>
-#include <cairo.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libinput.h>
@@ -184,45 +183,6 @@ client_cursor(const char *name)
 	swc_set_cursor(load(name));
 }
 
-/* $CARBINE_BACKGROUND, a PNG, to cover the screen; or a soft grey. */
-static void
-background(void)
-{
-	static struct swc_picture p;
-	const char *file = getenv("CARBINE_BACKGROUND");
-	int w = screen->geometry.width, h = screen->geometry.height;
-	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h), *im;
-	cairo_t *cr = cairo_create(s);
-	cairo_pattern_t *g;
-	double iw, ih, k;
-
-	g = cairo_pattern_create_linear(0, 0, 0, h);
-	cairo_pattern_add_color_stop_rgb(g, 0, .45, .49, .55);
-	cairo_pattern_add_color_stop_rgb(g, 1, .72, .75, .79);
-	cairo_set_source(cr, g);
-	cairo_paint(cr);
-	cairo_pattern_destroy(g);
-	if (file) {
-		im = cairo_image_surface_create_from_png(file);
-		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) {
-			iw = cairo_image_surface_get_width(im);
-			ih = cairo_image_surface_get_height(im);
-			k = MAX(w / iw, h / ih);
-			cairo_translate(cr, (w - iw * k) / 2, (h - ih * k) / 2);
-			cairo_scale(cr, k, k);
-			cairo_set_source_surface(cr, im, 0, 0);
-			cairo_paint(cr);
-		} else
-			fprintf(stderr, "carbine: %s: not a PNG\n", file);
-		cairo_surface_destroy(im);
-	}
-	cairo_destroy(cr);
-	cairo_surface_flush(s);
-	p = (struct swc_picture){ w, h, cairo_image_surface_get_stride(s),
-	    (uint32_t *)cairo_image_surface_get_data(s) };
-	swc_set_background(&p);
-}
-
 static void
 new_screen(struct swc_screen *s)
 {
@@ -299,7 +259,7 @@ main(int argc, char *argv[])
 	fprintf(stderr, "carbine: WAYLAND_DISPLAY=%s DISPLAY=%s\n", sock,
 	    getenv("DISPLAY") ? getenv("DISPLAY") : "");
 	swc_set_default_cursor(load("default"));
-	background();
+	look_init();
 	for (i = 0; i < nitems(parts); i++) {
 		parts[i].timer = wl_event_loop_add_timer(loop, start, &parts[i]);
 		start(&parts[i]);

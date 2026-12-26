@@ -305,6 +305,11 @@ swc_window_get_geometry(const struct swc_window *window,
 pid_t
 swc_window_get_pid(struct swc_window *window);
 
+/* How far shadows reach beyond a window, and how far down they are moved. To be
+ * called once; there are none before. */
+void
+swc_set_shadow(int reach, int down);
+
 /* Draw frame above the contents, and a shadow (0-255) around both. NULL and 0
  * for windows that draw their own. */
 void
