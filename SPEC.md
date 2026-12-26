@@ -14,7 +14,8 @@ It behaves like OS X and looks like Chamesle. Wayland, C, BSD 2-Clause, on Noel 
 ## Parts
 | directory | what | runs as |
 |---|---|---|
-| wm/ | compositor on wlroots: windows, title bars, focus, shortcuts, spread, Xwayland, the protocol's server | one process, starts the others |
+| swc/ wld/ | neuswc and neuwld, MIT, ours to patch | libraries, static |
+| wm/ | compositor on neuswc: windows, title bars, focus, shortcuts, spread, Xwayland, the protocol's server | one process, starts the others |
 | kit/ | the toolkit: window, menu, button, text field, list, dialog, icons, drawn with cairo and pango on shm | a C library |
 | bar/ dock/ | layer-shell clients on kit | a process each |
 | files/ edit/ | the first apps, on kit | apps |
@@ -27,6 +28,6 @@ It behaves like OS X and looks like Chamesle. Wayland, C, BSD 2-Clause, on Noel 
 
 ## Rules
 - C, terse and classic Unix style, no narrating comments. One bmake Makefile at the top. clang.
-- Nothing from GNU, no GTK, no Qt. wlroots 0.20, wayland, xkbcommon, cairo, pango, libinput.
+- Nothing from GNU, no GTK, no Qt, no wlroots. neuswc, wayland, xkbcommon, cairo, pango, libinput.
 - Nothing of Apple's: no logo, icons, fonts, wallpapers or names. Colours: #ff3333 #00bf63 #3b5bff, on calm greys.
-- Must run without a graphics card (pixman or llvmpipe) as well as with one.
+- Must run without a graphics card (pixman) as well as with one.
