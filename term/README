@@ -1,0 +1,29 @@
+Barrel, the terminal of Carbine
+
+st.c and st.h are st's, by the people named in LICENSE (MIT): the screen and the
+escape sequences.  What st had in globals is in one struct Term, so that one
+process has many; what was given up: printing, serial lines, OSC 52.  What was
+added: a scrollback of HISTSIZE lines, that is wrapped again with the window;
+finding; colours of its own for each terminal.  The rest is ours, BSD-2-Clause:
+
+	view.c		the widget: draws a Term, gives it keys, mouse, paste
+	box.c		lines and blocks, U+2500 to U+259F, drawn
+	proc.c		what runs in a terminal, and where
+	barrel.c	windows, tabs, menus, asking before closing
+
+	barrel				a window here
+	barrel DIRECTORY		a window there
+	barrel -e PROGRAM ARGUMENT ...	runs a program
+
+There is one process; a second barrel tells the first and exits.
+
+TERM is st-256color, which is in the termcap of the base system.  Looks are in
+colors[] in view.c, and st's config.h is the third of them.  The look and the
+text size are kept in ~/.config/carbine/barrel.
+
+Titles, pasted text and addresses are data: cut, without control characters,
+never given to a shell.  A program cannot read or write the clipboard.
+
+CHECK
+
+	bmake test

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Barrel
+GenericName=Terminal
+Comment=Type commands
+Exec=barrel %F
+Icon=terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;command;prompt;
+StartupWMClass=org.chamesle.barrel
