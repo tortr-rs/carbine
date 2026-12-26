@@ -3,6 +3,7 @@
  */
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +15,7 @@
 #define PAD	5
 #define ROW	24
 #define LINE	11
+#define SLIDER	34
 #define RAD	9
 
 struct menu {
@@ -29,11 +31,14 @@ static void (*closed)(void *);
 static void *closedarg;
 static int entered;		/* the button that opened it went over it */
 static struct ktimer *subtimer;
+static double mx;		/* pointer in the menu menu_at() found */
+static struct menu *slide;	/* whose slider is held */
 
 int menu_open(void) { return root != NULL; }
 
 static int isline(struct kitem *i) { return strcmp(i->title, "-") == 0; }
-static int usable(struct kitem *i) { return !isline(i) && !(i->flags & KOFF); }
+static int usable(struct kitem *i) { return !isline(i) && !(i->flags & (KOFF | KSLIDER)); }
+static int high(struct kitem *i) { return isline(i) ? LINE : i->flags & KSLIDER ? SLIDER : ROW; }
 
 static int
 keytext(cairo_t *cr, const char *k, int x, int y)
@@ -78,8 +83,27 @@ rowy(struct menu *m, int n)
 	int i, y = PAD;
 
 	for (i = 0; i < n; i++)
-		y += isline(&m->items[i]) ? LINE : ROW;
+		y += high(&m->items[i]);
 	return y;
+}
+
+static void
+draw_slider(cairo_t *cr, struct kitem *it, int y, int w)
+{
+	double x = 34, len = w - 34 - 20, at = x + len * CLAMP(*(int *)it->u, 0, 100) / 100;
+
+	k_color(cr, KC_DIM);
+	k_symbol(cr, it->title, 11, y + 9, 16);
+	cairo_set_source_rgba(cr, 0, 0, 0.05, 0.14);
+	k_rrect(cr, x, y + 15, len, 4, 2);
+	cairo_fill(cr);
+	k_color(cr, KC_ACCENT);
+	k_rrect(cr, x, y + 15, at - x, 4, 2);
+	cairo_fill(cr);
+	k_shadow(cr, at - 8, y + 9, 16, 16, 8, 4, 0.3);
+	k_color(cr, KC_BASE);
+	cairo_arc(cr, at, y + 17, 8, 0, 7);
+	cairo_fill(cr);
 }
 
 static void
@@ -98,12 +122,16 @@ menu_draw(struct ksurf *s, cairo_t *cr)
 	cairo_set_line_width(cr, 1);
 	k_rrect(cr, 0.5, 0.5, m->w - 1, m->h - 1, RAD - 0.5);
 	cairo_stroke(cr);
-	for (i = 0, y = PAD; i < m->n; y += isline(&m->items[i]) ? LINE : ROW, i++) {
+	for (i = 0, y = PAD; i < m->n; y += high(&m->items[i]), i++) {
 		it = &m->items[i];
 		if (isline(it)) {
 			cairo_set_source_rgba(cr, 0, 0, 0.05, 0.11);
 			cairo_rectangle(cr, 13, y + LINE / 2, m->w - 26, 1);
 			cairo_fill(cr);
+			continue;
+		}
+		if (it->flags & KSLIDER) {
+			draw_slider(cr, it, y, m->w);
 			continue;
 		}
 		on = i == m->sel && usable(it);
@@ -132,7 +160,7 @@ static void
 item_dirty(struct menu *m, int i)
 {
 	if (i >= 0)
-		surf_dirty(m->s, MARGIN, MARGIN + rowy(m, i), m->w, ROW);
+		surf_dirty(m->s, MARGIN, MARGIN + rowy(m, i), m->w, high(&m->items[i]));
 }
 
 static void
@@ -158,6 +186,7 @@ k_unpopup(void)
 	k_untimer(subtimer);
 	subtimer = NULL;
 	root = NULL;
+	slide = NULL;
 	closed = NULL;
 	drop(m);
 	if (f)
@@ -287,14 +316,31 @@ menu_at(struct ksurf *s, double x, double y, int *row)
 		if (x < gx || y < gy || x >= gx + m->w || y >= gy + m->h)
 			continue;
 		*row = -1;
+		mx = x - gx;
 		for (i = 0; i < m->n; i++) {
 			ry = gy + rowy(m, i);
-			if (y >= ry && y < ry + (isline(&m->items[i]) ? LINE : ROW) && usable(&m->items[i]))
+			if (y >= ry && y < ry + high(&m->items[i]) &&
+			    (usable(&m->items[i]) || m->items[i].flags & KSLIDER))
 				*row = i;
 		}
 		return m;
 	}
 	return NULL;
+}
+
+static void
+set_slider(struct menu *m, int row)
+{
+	struct kitem *it = &m->items[row];
+	int v = lround((mx - 34) * 100 / (m->w - 54));
+
+	v = CLAMP(v, 0, 100);
+	if (v == *(int *)it->u)
+		return;
+	*(int *)it->u = v;
+	item_dirty(m, row);
+	if (it->f)
+		it->f(it);
 }
 
 void
@@ -310,6 +356,13 @@ menu_pointer(struct ksurf *s, struct kev *e)
 		return;
 	}
 	m = menu_at(s, e->x, e->y, &row);
+	if (slide && e->type != KDOWN) {
+		if (e->type == KUP)
+			slide = NULL;
+		else if (m == slide && row >= 0 && m->items[row].flags & KSLIDER)
+			set_slider(m, row);
+		return;
+	}
 	switch (e->type) {
 	case KMOVE:
 		if (m) {
@@ -332,6 +385,10 @@ menu_pointer(struct ksurf *s, struct kev *e)
 			win_pointer(s->win, e);
 		return;
 	case KDOWN:
+		if (m && row >= 0 && m->items[row].flags & KSLIDER) {
+			slide = m;
+			set_slider(m, row);
+		}
 		if (m)
 			return;
 		was = root;
@@ -345,7 +402,7 @@ menu_pointer(struct ksurf *s, struct kev *e)
 		if (m && row >= 0) {
 			if (m->items[row].sub)
 				open_sub(m);
-			else
+			else if (usable(&m->items[row]))
 				choose(&m->items[row]);
 		} else if (m == NULL && entered)
 			k_unpopup();

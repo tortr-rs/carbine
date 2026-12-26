@@ -20,7 +20,7 @@ struct ktimer;
  * k_menus() for the bar's.  A key has Cmd implied: "s", "Shift+s", "comma";
  * after any of "Shift+", "Alt+", "Ctrl+" in that order, an xkb keysym name.
  */
-enum { KOFF = 1, KTICK = 2 };
+enum { KOFF = 1, KTICK = 2, KSLIDER = 4 };	/* slider: u is an int *, 0 to 100; f on each change */
 enum {			/* kitem.id of what the compositor does itself */
 	KI_ABOUT = 0xff000001, KI_HIDE, KI_HIDEOTHERS, KI_SHOWALL, KI_QUIT,
 	KI_CLOSE = 0xff000007, KI_MINIMISE, KI_ZOOM
