@@ -1,4 +1,4 @@
-# The Chamesle desktop (no name yet)
+# Carbine, the Chamesle desktop
 
 It behaves like OS X and looks like Chamesle. Wayland, C, BSD 2-Clause, on Noel (FreeBSD base underneath).
 
