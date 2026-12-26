@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs>
+<linearGradient id="d0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b6d61"/><stop offset="1" stop-color="#4a3731"/></linearGradient>
+<linearGradient id="d1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f5f8"/><stop offset="1" stop-color="#9aa2ae"/></linearGradient>
+</defs>
+<path d="M4.5 9V4.5Q4.5 .5 8 .5T11.5 4.5V9Z" fill="url(#d0)" stroke="#1d1412" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="6" y="3" width="1.5" height="1.5" rx="0" fill="#fff" />
+<rect x="9" y="3" width="1.5" height="1.5" rx="0" fill="#fff" />
+<rect x="6.5" y="3.5" width="1" height="1" rx="0" fill="#000" />
+<rect x="9.5" y="3.5" width="1" height="1" rx="0" fill="#000" />
+<ellipse cx="11.3" cy="5" rx="1.6" ry="1.2" fill="#ff9db4" stroke="#1d1412" stroke-width="0.5" />
+<rect x="2.5" y="6.5" width="11" height="3" rx="0.5" fill="#5f7fe0" stroke="#2f4aa6" stroke-width="1" />
+<rect x="1.5" y="8.5" width="13" height="6" rx="1" fill="url(#d1)" stroke="#4d545f" stroke-width="1" />
+<rect x="5" y="11" width="6" height="2" rx="0" fill="#3f454e" />
+<rect x="5" y="11" width="6" height="1" rx="0" fill="#fff" />
+</svg>

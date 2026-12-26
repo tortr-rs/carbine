@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs>
+<linearGradient id="d0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#8d95a1"/></linearGradient>
+<radialGradient id="d1" cx="0.4" cy="0.3" r="0.8"><stop offset="0" stop-color="#8ea2ff"/><stop offset=".6" stop-color="#3b5bff"/><stop offset="1" stop-color="#1c319f"/></radialGradient>
+</defs>
+<path d="M13.08 6.91L15.32 6.90L15.32 9.10L13.08 9.09L12.37 10.82L13.95 12.40L12.40 13.95L10.82 12.37L9.09 13.08L9.10 15.32L6.90 15.32L6.91 13.08L5.18 12.37L3.60 13.95L2.05 12.40L3.63 10.82L2.92 9.09L0.68 9.10L0.68 6.90L2.92 6.91L3.63 5.18L2.05 3.60L3.60 2.05L5.18 3.63L6.91 2.92L6.90 0.68L9.10 0.68L9.09 2.92L10.82 3.63L12.40 2.05L13.95 3.60L12.37 5.18Z" fill="url(#d0)" stroke="#3f454e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<ellipse cx="8" cy="8" rx="2.7" ry="2.7" fill="url(#d1)" stroke="#14227a" stroke-width="1" />
+</svg>

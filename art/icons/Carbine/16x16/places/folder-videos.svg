@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs>
+<linearGradient id="d0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b3c7f3"/><stop offset="1" stop-color="#7d9de2"/></linearGradient>
+<linearGradient id="d1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d3e1fd"/><stop offset=".4" stop-color="#a5bff3"/><stop offset="1" stop-color="#6e94e2"/></linearGradient>
+</defs>
+<path d="M1.5 6V3.5Q1.5 2.5 2.5 2.5H5.5L7 4.5H13.5Q14.5 4.5 14.5 5.5V6Z" fill="url(#d0)" stroke="#4a66b0" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="0.5" y="5.5" width="15" height="8" rx="1" fill="url(#d1)" stroke="#45629f" stroke-width="1" />
+<rect x="1.5" y="6" width="13" height="1" rx="0" fill="#fff" opacity="0.6"/>
+<rect x="1" y="14" width="14" height="1" rx="0" fill="#000" opacity="0.25"/>
+<path d="M4 6H12V12H4ZM7 7V11L10 9Z" fill="#fff" opacity=".5" fill-rule="evenodd" transform="translate(0 1.5)"/>
+<path d="M4 6H12V12H4ZM7 7V11L10 9Z" fill="#28438f" opacity=".85" fill-rule="evenodd" transform="translate(0 1)"/>
+</svg>

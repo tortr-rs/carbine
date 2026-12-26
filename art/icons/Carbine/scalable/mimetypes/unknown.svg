@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs>
+<radialGradient id="d0" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#000" stop-opacity="0.5"/><stop offset=".55" stop-color="#000" stop-opacity="0.3"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+<filter id="d1" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.5"/></filter>
+<linearGradient id="d2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#fbfbfc"/><stop offset="1" stop-color="#e4e6ea"/></linearGradient>
+<filter id="d3" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2"/></filter>
+<linearGradient id="d4" x1="0.9" y1="0.1" x2="0.2" y2="1"><stop offset="0" stop-color="#b9bec7"/><stop offset=".45" stop-color="#ffffff"/><stop offset=".6" stop-color="#e8eaee"/><stop offset="1" stop-color="#c3c8d0"/></linearGradient>
+</defs>
+<ellipse cx="64" cy="120" rx="50" ry="6" fill="url(#d0)" />
+<path d="M22 6H80L106 32V117Q106 120 103 120H25Q22 120 22 117V9Q22 6 25 6Z" fill="#000" opacity="0.35" filter="url(#d1)" transform="translate(0 1.5)"/>
+<path d="M22 6H80L106 32V117Q106 120 103 120H25Q22 120 22 117V9Q22 6 25 6Z" fill="url(#d2)" stroke="#8f959f" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M80 6L106 32L98 40Q84 38 80 30Z" fill="#000" opacity=".22" filter="url(#d3)"/>
+<path d="M80 6Q83 24 79 32Q92 28 106 32Z" fill="url(#d4)" stroke="#8f959f" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+</svg>
