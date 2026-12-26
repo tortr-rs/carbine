@@ -26,8 +26,7 @@ enum { APP, LINE, MIN_, TRASH };
 
 struct item {
 	int	kind, kept, gone;
-	char	*id, *name;
-	const char *icon;
+	char	*id, *name, *icon;
 	struct entry *e;
 	uint32_t app, win;		/* running, minimised window */
 	uint32_t start;			/* started then, not here yet */
@@ -48,6 +47,15 @@ static struct kitem menu[8];
 
 static void wake(void) { k_animate(dock); }
 
+static void
+set(char **p, const char *s)
+{
+	char *new = strdup(s);
+
+	free(*p);
+	*p = new;
+}
+
 /* items */
 
 static struct item *
@@ -57,12 +65,11 @@ item_new(int kind, const char *id, struct item *before)
 
 	i->kind = kind;
 	i->id = strdup(id);
-	i->name = strdup(id);
-	i->icon = "application-x-executable";
+	set(&i->name, id);
+	set(&i->icon, "application-x-executable");
 	if (kind == APP && (i->e = entry_find(id))) {
-		free(i->name);
-		i->name = strdup(i->e->name);
-		i->icon = i->e->icon;
+		set(&i->name, i->e->name);
+		set(&i->icon, i->e->icon);
 	}
 	for (p = &items; *p && *p != before; p = &(*p)->next)
 		;
@@ -140,8 +147,7 @@ start(void)
 
 	item_new(LINE, "", NULL)->grow = 1;
 	i = item_new(TRASH, "", NULL);
-	free(i->name);
-	i->name = strdup("Trash");
+	set(&i->name, "Trash");
 	i->grow = 1;
 	snprintf(path, sizeof path, "%s/dock", conf());
 	if ((f = fopen(path, "r"))) {
@@ -195,17 +201,16 @@ changed(void)
 		i->start = 0;
 		i->gone = 0;
 		if (i->e == NULL) {
-			free(i->name);
-			i->name = strdup(a->name[0] ? a->name : a->app_id);
+			set(&i->name, a->name[0] ? a->name : a->app_id);
 			if (a->icon[0])
-				i->icon = a->icon;
+				set(&i->icon, a->icon);
 		}
 	}
 	for (i = items; i; i = i->next)
 		if (i->kind == APP && i->app && sh_app(i->app) == NULL) {
 			i->app = 0;
 			if (i->e == NULL)
-				i->icon = "application-x-executable";
+				set(&i->icon, "application-x-executable");
 			i->gone = !i->kept;
 		}
 	for (m = sh_mins; m; m = m->next) {
@@ -215,8 +220,7 @@ changed(void)
 			i = item_new(MIN_, "", trash());
 			i->win = m->id;
 		}
-		free(i->name);
-		i->name = strdup(m->title);
+		set(&i->name, m->title);
 	}
 	for (i = items; i; i = i->next)
 		if (i->kind == MIN_) {
@@ -224,10 +228,10 @@ changed(void)
 				;
 			i->gone = m == NULL;
 			i->app = m ? m->app : 0;
-			i->icon = "application-x-executable";
+			set(&i->icon, "application-x-executable");
 			for (struct item *j = items; m && j; j = j->next)
 				if (j->kind == APP && j->app == m->app)
-					i->icon = j->icon;
+					set(&i->icon, j->icon);
 		}
 	wake();
 }
@@ -369,6 +373,7 @@ frame(uint32_t now)
 			if (menuof == i)
 				k_unpopup();
 			free(i->id);
+			free(i->icon);
 			free(i->name);
 			free(i);
 		} else
