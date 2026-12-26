@@ -391,6 +391,7 @@ surf_free(struct ksurf *s)
 		seat.s = NULL;
 		seat.hover = seat.down = NULL;
 	}
+	drag_gone(s);
 	if (seat.ks == s)
 		seat.ks = NULL;
 	if (s->frame)
@@ -611,6 +612,7 @@ k_layer(const char *name, int layer, int edges, int w, int h, int zone, int keyb
 	zwlr_layer_surface_v1_add_listener(s->layer, &layer_listener, s);
 	zwlr_layer_surface_v1_set_anchor(s->layer, edges);
 	zwlr_layer_surface_v1_set_keyboard_interactivity(s->layer, keyboard);
+	s->bottom = (edges & 3) == 2;
 	k_layer_size(win, w, h, zone);
 	return win;
 }
@@ -655,8 +657,10 @@ k_close(struct kwin *win)
 	if (win->s->dead)
 		return;
 	k_unpopup();
-	if (win->s->top)
+	if (win->s->top) {
 		nwins--;
+		app_front(win, 1);
+	}
 	surf_free(win->s);
 }
 

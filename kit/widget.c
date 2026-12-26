@@ -1037,6 +1037,8 @@ win_active(struct kwin *win, int on)
 
 	win->active = on;
 	surf_dirty(win->s, 0, 0, win->w, win->h);
+	if (on && win->s->top)
+		app_front(win, 0);
 	if (w && w->focus != !!on) {
 		w->focus = !!on;
 		send_ev(w, &(struct kev){ .type = on ? KFOCUS : KBLUR });
@@ -1079,4 +1081,14 @@ win_drag(struct kwin *win, struct kev *e)
 		send_ev(seat.over, &(struct kev){ .type = KDRAGLEAVE });
 	seat.over = e->type == KDRAGOVER ? w : NULL;
 	return w != NULL;
+}
+
+/* the close button of an alert with a window of its own */
+void
+win_cancel(struct kwin *win)
+{
+	struct kw *w = keybutton(modal(win), 2);
+
+	if (w || (w = keybutton(modal(win), 1)))
+		((struct buttonw *)w)->f(w);
 }

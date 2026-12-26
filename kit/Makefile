@@ -9,7 +9,7 @@ XML=	../proto/desk.xml:desk \
 	${WP}/staging/cursor-shape/cursor-shape-v1.xml:cursor-shape \
 	${WP}/stable/tablet/tablet-v2.xml:tablet
 
-all: ${O}/libkit.a ${O}/hello
+all: ${O}/libkit.a ${O}/hello ${O}/demo
 .MAIN: all
 
 .for x in ${XML}
@@ -30,8 +30,10 @@ OBJS+=	${O}/${s:R}.o
 
 ${O}/libkit.a: ${OBJS}
 	rm -f ${.TARGET}; ar rcs ${.TARGET} ${OBJS}
-${O}/hello: hello.c ${O}/libkit.a
-	${CC} ${CFLAGS} ${LDFLAGS} -o ${.TARGET} hello.c ${LIBS}
+.for p in hello demo
+${O}/$p: $p.c ${O}/libkit.a
+	${CC} ${CFLAGS} ${LDFLAGS} -o ${.TARGET} $p.c ${LIBS}
+.endfor
 
 clean:
 	rm -rf ${O}

@@ -14,9 +14,6 @@
 #include "xdg-shell-client.h"
 
 #define nitems(a)	(sizeof(a) / sizeof((a)[0]))
-#define MAX(a, b)	((a) > (b) ? (a) : (b))
-#define MIN(a, b)	((a) < (b) ? (a) : (b))
-#define CLAMP(x, a, b)	((x) < (a) ? (a) : (x) > (b) ? (b) : (x))
 
 struct box { int x0, y0, x1, y1; };
 
@@ -42,7 +39,7 @@ struct ksurf {
 	int	w, h, scale;
 	int	x, y;			/* a popup: from its parent's corner */
 	int	margin;			/* a popup: room for the shadow */
-	int	opaque, ready, need, anim, dead;
+	int	opaque, ready, need, anim, dead, bottom;
 	struct kwin *win;
 	void	(*draw)(struct ksurf *, cairo_t *);
 	void	(*gone)(struct ksurf *);
@@ -78,8 +75,8 @@ struct ksurf *surf_popup(struct ksurf *up, int x, int y, int w, int h, int margi
 void	set_cursor(int);
 
 void	place(struct kw *, int x, int y, int w, int h);
-struct kw *field_new(const char *hint, void (*change)(struct kw *), void (*enter)(struct kw *),
-	    void (*blur)(struct kw *), void *u);
+struct kw *field_new(void (*enter)(struct kw *), void (*blur)(struct kw *), void *u);
+void	win_cancel(struct kwin *);
 void	win_draw(struct ksurf *, cairo_t *);
 void	win_layout(struct kwin *);
 void	win_pointer(struct kwin *, struct kev *);
@@ -95,6 +92,8 @@ int	menu_open(void);
 void	menu_pointer(struct ksurf *, struct kev *);
 void	menu_key(struct kev *);
 int	app_key(struct kev *);
+void	app_front(struct kwin *, int gone);
+void	drag_gone(struct ksurf *);
 
 void	clip_init(struct wl_data_device_manager *, struct wl_seat *);
 char	**uri_parse(const char *);
