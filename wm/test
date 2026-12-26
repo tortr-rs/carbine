@@ -1,0 +1,59 @@
+#!/bin/sh
+# test OUT : drives carbine in memory and checks where its windows go
+out=$(cd "$1" && pwd) || exit 1
+dir=$(mktemp -d /tmp/carbine.XXXXXX) || exit 1
+export XDG_RUNTIME_DIR=$dir SWC_HEADLESS=1440x900 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
+unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
+"$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $dir' EXIT
+bad=0
+
+say() {
+	for l; do echo "$l" | nc -NU $dir/swc-test; sleep .1; done
+}
+# the first window: x y width height, or nothing
+top() {
+	echo windows | nc -NU $dir/swc-test | sed -n 's/^ok "[^"]*" \([^;]*\);.*/\1/p'
+}
+is() {
+	sleep .5
+	if [ "$(top)" = "$2" ]; then echo "ok	$1"; else
+		echo "NOT	$1: \"$(top)\", not \"$2\""; bad=1; fi
+}
+
+i=0
+until [ -n "$(top 2>/dev/null)" ]; do
+	i=$((i + 1)); [ $i -gt 50 ] && { cat $dir/log; exit 1; }; sleep .1
+done
+sleep 1
+set -- $(top); x=$1 y=$2 w=$3 h=$4 t=$(($2 - 14)) mid=$(($1 + $3 / 2))
+
+say "move $mid $t" 'button down' "move $((mid + 50)) $((t + 60))" "move $((mid + 100)) $((t + 80))" 'button up' >/dev/null
+is 'move by the title bar' "$((x + 100)) $((y + 80)) $w $h"
+x=$((x + 100)) y=$((y + 80)) t=$((t + 80)) mid=$((mid + 100))
+say "move $((x + w + 2)) $((y + 100))" 'button down' "move $((x + w + 62)) $((y + 100))" 'button up' >/dev/null
+is 'resize by the right edge' "$x $y $((w + 60)) $h"
+w=$((w + 60))
+say "move $((x - 3)) $((y + 100))" 'button down' "move $((x - 43)) $((y + 100))" 'button up' >/dev/null
+is 'resize by the left edge' "$((x - 40)) $y $((w + 40)) $h"
+x=$((x - 40)) w=$((w + 40))
+say "move $((x + 56)) $t" 'button click' >/dev/null
+sleep .5; set -- $(top)
+if [ "$1 $3" = '0 1440' ]; then echo 'ok	zoom'; else echo "NOT	zoom: $*"; bad=1; fi
+say "move 56 $(($2 - 14))" 'button click' >/dev/null
+is 'zoom back' "$x $y $w $h"
+say "move $((x + 36)) $t" 'button click' >/dev/null
+is 'minimise' ''
+say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
+is 'Cmd+Tab restores it' "$x $y $w $h"
+say 'key down Super_L' 'key tap w' 'key up Super_L' >/dev/null
+is 'Cmd+W closes the window' ''
+say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
+sleep .5
+if [ -n "$(top)" ]; then echo 'ok	the app lives on and opens one again'; else
+	echo 'NOT	the app has no window'; bad=1; fi
+say 'key down Super_L' 'key tap q' 'key up Super_L' >/dev/null
+is 'Cmd+Q quits' ''
+kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }
+exit $bad

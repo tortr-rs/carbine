@@ -165,6 +165,8 @@ win_focus(struct win *w)
 	struct win *old = focused, *top, *p;
 
 	focused = w;
+	/* first: it brings a fullscreen window down to the others */
+	swc_window_focus(w ? w->swc : NULL);
 	if (w) {
 		wl_list_remove(&w->link);
 		wl_list_insert(&wins, &w->link);
@@ -176,7 +178,6 @@ win_focus(struct win *w)
 		if (front != w->app)
 			set_front(w->app);
 	}
-	swc_window_focus(w ? w->swc : NULL);
 	if (old && old != w)
 		frame_draw(old);
 	if (w)
@@ -366,8 +367,13 @@ fill(struct win *w)
 static void
 set_size(struct win *w, int zoomed, int full)
 {
-	if (!w->zoomed && !w->full)
+	struct swc_rectangle *u = &screen->usable_geometry;
+
+	if (!w->zoomed && !w->full) {
 		swc_window_get_geometry(w->swc, &w->back);
+		w->back.width = MIN(w->back.width, u->width);
+		w->back.height = MIN(w->back.height, u->height - TITLE);
+	}
 	w->zoomed = zoomed;
 	w->full = full;
 	frame_draw(w);

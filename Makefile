@@ -107,10 +107,23 @@ ${O}/carbine: ${WMOBJ} ${O}/libswc.a ${O}/libwld.a ${O}/kit/libkit.a
 	${CC} -o ${.TARGET} ${WMOBJ} ${O}/libswc.a ${O}/libwld.a \
 	    ${O}/kit/libkit.a ${WLIB} -lwayland-client -lwayland-cursor -lm
 
+# in memory, with a few windows of kit's demo
+test: all
+	sh wm/test ${O}
+
+BIN=	${DESTDIR}${PREFIX}/bin
+LIBEXEC=	${DESTDIR}${PREFIX}/libexec
+DATA=	${DESTDIR}${PREFIX}/share/carbine
+install: all
+	mkdir -p ${BIN} ${LIBEXEC} ${DATA}
+	install -s ${O}/carbine ${O}/swc-launch ${BIN}
+	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${LIBEXEC}
+	cp -R kit/share/ ${DATA}/
+
 clean:
 	rm -rf ${O}
 
 .for d in ${SOBJ} ${WMOBJ} ${WOBJ}
 .sinclude "${d:R}.d"
 .endfor
-.PHONY: all clean
+.PHONY: all test install clean
