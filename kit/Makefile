@@ -35,9 +35,18 @@ ${O}/$p: $p.c ${O}/libkit.a
 	${CC} ${CFLAGS} ${LDFLAGS} -o ${.TARGET} $p.c ${LIBS}
 .endfor
 
+${O}/test: test.c ${O}/libkit.a
+	${CC} ${CFLAGS} ${LDFLAGS} -o ${.TARGET} test.c ${LIBS}
+test: all ${O}/test
+	${O}/test
+	sh test.sh
+install:
+	mkdir -p ${DESTDIR}${DATADIR}
+	cp -R share/icons share/symbols ${DESTDIR}${DATADIR}/
+
 clean:
 	rm -rf ${O}
-.PHONY: all clean
+.PHONY: all clean install test
 .for s in ${SRCS}
 .dinclude "${O}/${s:R}.d"
 .endfor

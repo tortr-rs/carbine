@@ -17,6 +17,13 @@ A program in files/ needs only this Makefile, and lands in ../out/files:
 Install share/ as ${PREFIX}/share/carbine, or point CARBINE_DATA at it to run
 from the tree.  CARBINE_ICONS names an icon theme to look in before the others.
 
+CHECK
+
+	bmake test
+
+runs test.c, and then demo with the bar and the dock in the compositor's memory
+backend, where the bar never restarts or shuts down anything.
+
 HOW IT GOES
 
 - k_run() with a struct kapp is the whole main().  open() gets absolute paths,
@@ -45,8 +52,9 @@ HOW IT GOES
   hicolor, elementary, Papirus, Adwaita.  Symbols for buttons, sidebars and
   menus are in share/symbols, drawn in the current colour.
 - In KSIDEBAR a cell's icon is a symbol.
-- Drag and drop needs a compositor that has it; until then k_drag() does
-  nothing and the rest works.
+- Drags carry whole paths.  drop() is asked first with paths NULL: may I?  The
+  one who takes the drop moves or copies the files.  Alt makes it a copy.
+- k_trash(), k_trashcount() and k_trashempty() are what the dock uses too.
 
 THE COMPOSITOR MUST HAVE
 

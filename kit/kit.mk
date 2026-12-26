@@ -22,9 +22,12 @@ ${O}/${s:R}.o: ${s}
 .endfor
 ${O}/${PROG}: ${SRCS:C/^/${O}\//:.c=.o} ${K}/libkit.a
 	${CC} ${CFLAGS} ${LDFLAGS} -o ${.TARGET} ${SRCS:C/^/${O}\//:.c=.o} ${LIBS} ${LDADD}
+install: all
+	mkdir -p ${DESTDIR}${PREFIX}/bin
+	install -m 755 ${O}/${PROG} ${DESTDIR}${PREFIX}/bin/
 clean:
 	rm -rf ${O}
-.PHONY: all clean
+.PHONY: all clean install
 .for s in ${SRCS}
 .dinclude "${O}/${s:R}.d"
 .endfor
