@@ -170,6 +170,7 @@ activate(void)
 	start_devices();
 	send(sock[0], &event, sizeof(event), 0);
 	active = true;
+	alarm(5);
 }
 
 static void
@@ -457,6 +458,12 @@ run(int fd)
 				wait(&status);
 				cleanup();
 				exit(WEXITSTATUS(status));
+			case SIGALRM:
+				/* the console is ours: without a keyboard nobody gets out */
+				if (active && num_input_fds == 0) {
+					die("no keyboard or mouse could be opened");
+				}
+				break;
 			case SIGUSR1:
 				deactivate();
 				ioctl(tty_fd, VT_RELDISP, 1);
@@ -524,10 +531,15 @@ main(int argc, char *argv[])
 		die("sigaction SIGUSR2:");
 	}
 
+	if (sigaction(SIGALRM, &action, NULL) == -1) {
+		die("sigaction SIGALRM:");
+	}
+
 	sigfillset(&set);
 	sigdelset(&set, SIGCHLD);
 	sigdelset(&set, SIGUSR1);
 	sigdelset(&set, SIGUSR2);
+	sigdelset(&set, SIGALRM);
 	sigprocmask(SIG_SETMASK, &set, NULL);
 
 	if (!vt) {
