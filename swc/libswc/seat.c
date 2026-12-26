@@ -111,6 +111,25 @@ handle_data_device_event(struct wl_listener *listener, void *data)
 	}
 }
 
+static int
+handle_libinput_data(int fd, uint32_t mask, void *data);
+
+static void
+dispatch_libinput(void *data)
+{
+	handle_libinput_data(-1, 0, data);
+}
+
+/* Devices found on opening are only in libinput's queue. Without a look there,
+ * clients would learn of the keyboard with the first key, and miss that. */
+static void
+look_for_devices(struct seat *seat)
+{
+	if (seat->libinput) {
+		wl_event_loop_add_idle(swc.event_loop, &dispatch_libinput, seat);
+	}
+}
+
 static void
 handle_swc_event(struct wl_listener *listener, void *data)
 {
@@ -128,6 +147,7 @@ handle_swc_event(struct wl_listener *listener, void *data)
 		if (seat->libinput && libinput_resume(seat->libinput) != 0) {
 			WARNING("Failed to resume libinput context\n");
 		}
+		look_for_devices(seat);
 		break;
 	}
 }
@@ -425,6 +445,7 @@ initialize_libinput(struct seat *seat)
 	if (!swc.active) {
 		libinput_suspend(seat->libinput);
 	}
+	look_for_devices(seat);
 
 	return true;
 
