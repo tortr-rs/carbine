@@ -15,35 +15,54 @@
 #include "carbine.h"
 #include "kit.h"
 
-const int TITLE = 28;			/* height of a title bar */
-#define RADIUS 9			/* of its corners, 12 at most */
-#define FONT "Sans Medium 10"
-
-#define BALL 6				/* radius of a button */
-#define FIRST 16			/* centre of the first */
-#define STEP 20				/* from one to the next */
-static const uint32_t balls[] = { 0xff3333, 0x3b5bff, 0x00bf63 };
-				/* close, minimise, zoom */
-#define BALL_OFF 0xd0d2d8
-#define SYMBOL 0xffffff
+const int TITLE = 22;			/* height of a title bar */
+#define RADIUS 4.5			/* of its corners */
+#define FONT "Go,Geist,sans-serif 13px"
+#define BASE 15				/* where its text stands */
 
 /* the other windows, and the one in front */
-static const uint32_t face[] = { 0xf7f7f8, 0xf2f2f4 };
-static const uint32_t ink[] = { 0x7b7e88, 0x22242a };
-static const int dark[] = { 60, 120 };	/* the shadow, 0 to 255 */
+static const uint32_t edge[] = { 0xf4f4f4, 0xe2e2e2 };	/* top row */
+static const uint32_t metal[][2] = { { 0xededed, 0xd8d8d8 }, { 0xcfcfcf, 0xa7a7a7 } };
+static const uint32_t line[] = { 0x999999, 0x515151 };	/* bottom row */
+static const uint32_t ink[] = { 0x808080, 0x000000 };
+static const int shadows[][4] = {	/* reach, down, alpha, line around: see swc.h */
+	{ 16, 9, 90, 37 }, { 36, 15, 118, 46 }
+};
 
-#define SHADOW 28			/* how far it reaches, 64 at most */
-#define SHADOW_DOWN 9
+#define BALL 7				/* radius of a button */
+#define FIRST 15			/* centre of the first */
+#define STEP 21				/* from one to the next */
+#define BALL_Y 11
+#define SYMBOL .7			/* alpha */
+static const struct ball {
+	uint32_t rim[3], body[3];	/* top, middle, foot */
+	double	 cap, glow;		/* light at the top and at the foot */
+	uint32_t symbol;
+} balls[] = {				/* close, minimise, zoom */
+	{ { 0x6e3036, 0xa83d40, 0xc99494 }, { 0x8c2c2e, 0xf83c3b, 0xff9896 }, .85, .4, 0x4d0000 },
+	{ { 0x98382f, 0xc2703a, 0xcca468 }, { 0xb0482a, 0xf8c064, 0xffe886 }, .85, .15, 0x7a3a00 },
+	{ { 0x426a30, 0x648a50, 0x90ae6a }, { 0x42732c, 0x92d068, 0xc0e68a }, .8, .25, 0x1f4d00 },
+}, off =
+	{ { 0x929292, 0xb1b1b1, 0xc8c8c8 }, { 0xb4b4b4, 0xd4d4d4, 0xe4e4e4 }, .7, .3, 0 };
 
-#define BACK_TOP 0x737d8c
-#define BACK_BOTTOM 0xb8bfc9
+#define BACK_TOP 0x3c5a8c		/* with no picture */
+#define BACK_BOTTOM 0x8fa9cc
 
-#define PANEL 0x22242a			/* labels and the switcher */
-#define PANEL_FONT "Sans Medium 11"
-#define PANEL_INK 0xffffff
+const int DIM = 120;			/* of what is behind the spread, 0 to 255 */
+#define PILL 0x191724			/* names in the spread */
+#define PILL_EDGE 0x2f2840
+#define PILL_FONT "Go,Geist,sans-serif Bold 13px"
+#define PILL_H 22
+#define GLOW 0x5fa8ff			/* around the window under the pointer */
+
+#define CELL 133			/* the switcher: from one icon to the next */
+#define PAD 20
+#define PANEL .37			/* alpha of its black */
+#define PANEL_FONT "Go,Geist,sans-serif Bold 14px"
 
 static cairo_surface_t *over;
 static struct swc_picture overpic;
+static struct swc_shadow *shadow[2];
 
 static void
 colour(cairo_t *cr, uint32_t c, double a)
@@ -70,6 +89,7 @@ look_init(void)
 	cairo_t *cr = cairo_create(s);
 	cairo_pattern_t *g;
 	double iw, ih, k;
+	int i;
 
 	g = cairo_pattern_create_linear(0, 0, 0, h);
 	stop(g, 0, BACK_TOP);
@@ -96,7 +116,9 @@ look_init(void)
 	p = (struct swc_picture){ w, h, cairo_image_surface_get_stride(s),
 	    (uint32_t *)cairo_image_surface_get_data(s) };
 	swc_set_background(&p);
-	swc_set_shadow(SHADOW, SHADOW_DOWN);
+	for (i = 0; i < 2; i++)
+		shadow[i] = swc_shadow_new(shadows[i][0], shadows[i][1], shadows[i][2],
+		    shadows[i][3]);
 }
 
 static PangoLayout *
@@ -127,9 +149,9 @@ picture(cairo_surface_t *s, struct swc_picture *p)
 static void
 symbol(cairo_t *cr, int b, double x, double y)
 {
-	double r = 2.6;
+	double r = 3;
 
-	cairo_set_line_width(cr, 1.3);
+	cairo_set_line_width(cr, 1.6);
 	cairo_move_to(cr, x - r, y);
 	switch (b) {
 	case B_CLOSE:
@@ -149,14 +171,75 @@ symbol(cairo_t *cr, int b, double x, double y)
 	cairo_stroke(cr);
 }
 
+static void
+shade(cairo_t *cr, double y, double h, const uint32_t c[3])
+{
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+	int i;
+
+	for (i = 0; i < 3; i++)
+		stop(g, i * (i + 3) / 10., c[i]);
+	cairo_set_source(cr, g);
+	cairo_fill(cr);
+	cairo_pattern_destroy(g);
+}
+
+/* A glass button: rim, body, a spark at the top, a glow at the foot. */
+static void
+ball(cairo_t *cr, const struct ball *b, double x, double y)
+{
+	cairo_pattern_t *g;
+
+	cairo_arc(cr, x, y + 1, BALL, 0, 2 * M_PI);
+	colour(cr, 0xffffff, .5);
+	cairo_fill(cr);
+	cairo_arc(cr, x, y, BALL, 0, 2 * M_PI);
+	shade(cr, y - BALL, 2 * BALL, b->rim);
+	cairo_arc(cr, x, y, BALL - 1, 0, 2 * M_PI);
+	shade(cr, y - BALL + 1, 2 * BALL - 2, b->body);
+
+	cairo_save(cr);
+	cairo_arc(cr, x, y, BALL - 1, 0, 2 * M_PI);
+	cairo_clip(cr);
+	g = cairo_pattern_create_radial(x, y + BALL - 2, 0, x, y + BALL - 2, BALL);
+	cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, b->glow);
+	cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0);
+	cairo_set_source(cr, g);
+	cairo_paint(cr);
+	cairo_pattern_destroy(g);
+	cairo_translate(cr, x, y - 4.2);
+	cairo_scale(cr, 1.3, 1);
+	g = cairo_pattern_create_radial(0, 0, 0, 0, 0, 2.4);
+	cairo_pattern_add_color_stop_rgba(g, .15, 1, 1, 1, b->cap);
+	cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0);
+	cairo_set_source(cr, g);
+	cairo_paint(cr);
+	cairo_restore(cr);
+	cairo_pattern_destroy(g);
+}
+
 void
 frame_free(struct win *w)
 {
 	if (w->bar) {
-		swc_window_set_frame(w->swc, NULL, 0);
+		swc_window_set_frame(w->swc, NULL, NULL);
 		cairo_surface_destroy(w->bar);
 		w->bar = NULL;
 	}
+}
+
+/* With round corners; out is how much bigger. */
+static void
+bar_path(cairo_t *cr, double w, double out)
+{
+	double r = RADIUS + out;
+
+	cairo_new_path(cr);
+	cairo_arc(cr, RADIUS, RADIUS, r, M_PI, 1.5 * M_PI);
+	cairo_arc(cr, w - RADIUS, RADIUS, r, 1.5 * M_PI, 2 * M_PI);
+	cairo_line_to(cr, w + out, TITLE);
+	cairo_line_to(cr, -out, TITLE);
+	cairo_close_path(cr);
 }
 
 /* Also decides whether the window has a title bar. */
@@ -166,9 +249,10 @@ frame_draw(struct win *w)
 	struct swc_rectangle g;
 	struct swc_picture p;
 	PangoLayout *l;
+	cairo_pattern_t *m;
 	cairo_t *cr;
-	int b, th, active = w == focused;
-	double x, y = TITLE / 2.;
+	int b, active = w == focused;
+	double x;
 
 	if (w->swc->client_decorated || w->full) {
 		frame_free(w);
@@ -186,42 +270,56 @@ frame_draw(struct win *w)
 	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
 	cairo_paint(cr);
 	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-	cairo_arc(cr, RADIUS, RADIUS, RADIUS, M_PI, 1.5 * M_PI);
-	cairo_arc(cr, g.width - RADIUS, RADIUS, RADIUS, 1.5 * M_PI, 2 * M_PI);
-	cairo_line_to(cr, g.width, TITLE);
-	cairo_line_to(cr, 0, TITLE);
-	cairo_close_path(cr);
-	colour(cr, face[active], 1);
+	bar_path(cr, g.width, 1);
+	colour(cr, 0, shadows[active][3] / 255.);
 	cairo_fill(cr);
+	bar_path(cr, g.width, 0);
+	cairo_clip(cr);
+	m = cairo_pattern_create_linear(0, 1, 0, TITLE - 1 + w->toolbar);
+	stop(m, 0, metal[active][0]);
+	stop(m, 1, metal[active][1]);
+	cairo_set_source(cr, m);
+	cairo_paint(cr);
+	cairo_pattern_destroy(m);
+	colour(cr, edge[active], 1);
+	cairo_rectangle(cr, 0, 0, g.width, 1);
+	cairo_fill(cr);
+	if (!w->toolbar) {
+		colour(cr, line[active], 1);
+		cairo_rectangle(cr, 0, TITLE - 1, g.width, 1);
+		cairo_fill(cr);
+	}
 
 	for (b = 0; b < B_LAST; b++) {
 		x = FIRST + b * STEP;
-		cairo_arc(cr, x, y, BALL, 0, 2 * M_PI);
-		colour(cr, active || hot == w ? balls[b] : BALL_OFF, 1);
-		cairo_fill(cr);
+		ball(cr, active || hot == w ? &balls[b] : &off, x, BALL_Y);
 		if (hot != w)
 			continue;
 		if (pressed == b) {
-			cairo_arc(cr, x, y, BALL, 0, 2 * M_PI);
-			colour(cr, 0, .25);
+			cairo_arc(cr, x, BALL_Y, BALL, 0, 2 * M_PI);
+			colour(cr, 0, .3);
 			cairo_fill(cr);
 		}
-		colour(cr, SYMBOL, 1);
-		symbol(cr, b, x, y);
+		colour(cr, balls[b].symbol, SYMBOL);
+		symbol(cr, b, x, BALL_Y);
 	}
 
 	b = FIRST + B_LAST * STEP;
 	if ((int)g.width > 2 * b + 20) {
 		l = text(cr, FONT, win_title(w), g.width - 2 * b);
-		pango_layout_get_pixel_size(l, NULL, &th);
+		x = b;
+		b = BASE - pango_layout_get_baseline(l) / PANGO_SCALE;
+		colour(cr, 0xffffff, .5);
+		cairo_move_to(cr, x, b + 1);
+		pango_cairo_show_layout(cr, l);
 		colour(cr, ink[active], 1);
-		cairo_move_to(cr, b, (TITLE - th) / 2);
+		cairo_move_to(cr, x, b);
 		pango_cairo_show_layout(cr, l);
 		g_object_unref(l);
 	}
 	cairo_destroy(cr);
 	picture(w->bar, &p);
-	swc_window_set_frame(w->swc, &p, dark[active]);
+	swc_window_set_frame(w->swc, &p, shadow[active]);
 }
 
 /* The button at x, y on the screen. */
@@ -233,10 +331,10 @@ frame_hit(struct win *w, int x, int y)
 
 	x -= o.x;
 	y -= o.y;
-	if (!w->bar || y < TITLE / 2 - 9 || y > TITLE / 2 + 9)
+	if (!w->bar || abs(y - BALL_Y) > BALL + 1)
 		return B_NONE;
 	for (b = 0; b < B_LAST; b++)
-		if (abs(x - (FIRST + b * STEP)) <= STEP / 2 - 1)
+		if (abs(x - (FIRST + b * STEP)) <= BALL + 1)
 			return b;
 	return B_NONE;
 }
@@ -273,68 +371,101 @@ overlay_clear(void)
 	}
 }
 
-/* A name in the middle of a box. */
-void
-label(const char *s, const struct swc_rectangle *r)
+/* A name in white, in the middle of x. */
+static void
+pill(cairo_t *cr, PangoLayout *l, double x, double y, double h, double in, uint32_t c,
+    double a, uint32_t rim)
 {
-	cairo_t *cr = overlay(320, 32);
-	PangoLayout *l = text(cr, PANEL_FONT, s, 296);
 	int tw, th;
 
 	pango_layout_get_pixel_size(l, &tw, &th);
-	rounded(cr, (296 - tw) / 2, 0, tw + 24, 32, 10);
-	colour(cr, PANEL, .85);
-	cairo_fill(cr);
-	colour(cr, PANEL_INK, 1);
-	cairo_move_to(cr, 12, (32 - th) / 2);
+	x = floor(x - tw / 2. - in);
+	rounded(cr, x + .5, y + .5, tw + 2 * in - 1, h - 1, h / 2 - .5);
+	colour(cr, c, a);
+	cairo_fill_preserve(cr);
+	if (rim) {
+		colour(cr, rim, 1);
+		cairo_set_line_width(cr, 1);
+		cairo_stroke(cr);
+	}
+	cairo_new_path(cr);
+	x += in;
+	y += floor((h - th) / 2);
+	pango_layout_set_width(l, tw * PANGO_SCALE);
+	colour(cr, 0, .6);
+	cairo_move_to(cr, x + .5, y + 1);
 	pango_cairo_show_layout(cr, l);
-	g_object_unref(l);
+	colour(cr, 0xffffff, 1);
+	cairo_move_to(cr, x, y);
+	pango_cairo_show_layout(cr, l);
+}
+
+/* All windows' names below them in the spread, and light around one. */
+void
+names(struct win *lit)
+{
+	struct swc_rectangle *g = &screen->geometry, r;
+	cairo_t *cr = overlay(g->width, g->height);
+	PangoLayout *l;
+	struct win *w;
+	int i;
+
+	cairo_translate(cr, -g->x, -g->y);
+	wl_list_for_each(w, &wins, link) {
+		if (!win_shown(w))
+			continue;
+		r = w->slot;
+		if (w == lit) {
+			for (i = 0; i < 4; i++) {
+				rounded(cr, r.x - 2, r.y - 2, r.width + 4, r.height + 4, 5);
+				colour(cr, GLOW, i ? .15 : .85);
+				cairo_set_line_width(cr, 4 + 4 * i);
+				cairo_stroke(cr);
+			}
+			cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+			rounded(cr, r.x, r.y, r.width, r.height, 3);
+			cairo_fill(cr);
+			cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+		}
+		l = text(cr, PILL_FONT, win_title(w), MAX((int)r.width - 18, 60));
+		pill(cr, l, r.x + r.width / 2., r.y + r.height + 5, PILL_H, 9, PILL, .85,
+		    PILL_EDGE);
+		g_object_unref(l);
+	}
 	cairo_destroy(cr);
 	picture(over, &overpic);
-	swc_set_overlay(&overpic, r->x + (int)r->width / 2 - 160,
-	    r->y + (int)r->height / 2 - 16);
+	swc_set_overlay(&overpic, g->x, g->y);
 }
 
 /* The running apps, last used first, one of them chosen. */
 void
 switcher(struct app *chosen)
 {
-	enum { CELL = 104, ICON = 72, PAD = 16 };
 	struct swc_rectangle *g = &screen->geometry;
-	int n = wl_list_length(&apps), i = 0, skip = 0, max, w, h = CELL + 24 + 2 * PAD;
+	int n = MAX(wl_list_length(&apps), 1), i = 0;
+	int cell = MIN(CELL, ((int)g->width - 4 * PAD) / n);
+	int w = n * cell + 2 * PAD, h = cell + 53, x, y = 25;
 	struct app *a;
 	PangoLayout *l;
-	cairo_t *cr;
+	cairo_t *cr = overlay(w, h);
 
-	max = MAX(((int)g->width - 2 * PAD) / CELL, 1);
-	wl_list_for_each(a, &apps, link) {
-		if (a == chosen && i >= max)
-			skip = i - max + 1;
-		i++;
-	}
-	n = MIN(n, max);
-	w = n * CELL + 2 * PAD;
-	cr = overlay(w, h);
-	rounded(cr, 0, 0, w, h, 18);
-	colour(cr, PANEL, .8);
+	rounded(cr, 0, 0, w, h, 22);
+	colour(cr, 0, PANEL);
 	cairo_fill(cr);
-	i = -skip;
 	wl_list_for_each(a, &apps, link) {
-		int x = PAD + i * CELL;
-
-		if (i++ < 0 || i > n)
-			continue;
+		x = PAD + i++ * cell;
 		if (a == chosen) {
-			rounded(cr, x, PAD, CELL, CELL, 14);
-			colour(cr, PANEL_INK, .22);
-			cairo_fill(cr);
-			l = text(cr, PANEL_FONT, a->name, CELL);
-			colour(cr, PANEL_INK, 1);
-			cairo_move_to(cr, x, PAD + CELL + 6);
-			pango_cairo_show_layout(cr, l);
+			rounded(cr, x, y, cell, cell, 7);
+			colour(cr, 0, .45);
+			cairo_fill_preserve(cr);
+			colour(cr, 0xfbfbfb, 1);
+			cairo_set_line_width(cr, 3);
+			cairo_stroke(cr);
+			l = text(cr, PANEL_FONT, a->name, MAX(cell, 120));
+			pill(cr, l, x + cell / 2., y + cell + 5, 18, 12, 0, .45, 0);
 			g_object_unref(l);
 		}
-		k_icon(cr, a->icon, x + (CELL - ICON) / 2, PAD + (CELL - ICON) / 2, ICON);
+		k_icon(cr, a->icon, x + 3, y + 3, cell - 6);
 	}
 	cairo_destroy(cr);
 	picture(over, &overpic);

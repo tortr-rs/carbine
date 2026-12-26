@@ -519,9 +519,9 @@ w_destroy(void *data)
 	}
 	if (w->minimised)
 		shell_restored(w);
-	spread_gone(w);
 	wl_list_remove(&w->link);
 	wl_list_remove(&w->alink);
+	spread_gone(w);
 	if (was) {
 		focused = NULL;
 		if (first(a) && !a->hidden)

@@ -439,12 +439,27 @@ a_menu_end(struct wl_client *c, struct wl_resource *r)
 		shell_changed();
 }
 
+static void
+a_toolbar(struct wl_client *c, struct wl_resource *r, struct wl_resource *surface,
+    uint32_t height)
+{
+	struct swc_window *s = swc_window_of(surface);
+	struct win *w;
+
+	wl_list_for_each(w, &wins, link)
+		if (w->swc == s) {
+			w->toolbar = MIN(height, 200);
+			frame_draw(w);
+		}
+}
+
 static const struct desk_app_v1_interface app_impl = {
 	.destroy = destroy,
 	.describe = a_describe,
 	.menu_begin = a_menu_begin,
 	.menu_item = a_menu_item,
 	.menu_end = a_menu_end,
+	.toolbar = a_toolbar,
 };
 
 static void
@@ -494,6 +509,6 @@ shell_init(void)
 {
 	wl_list_init(&shells);
 	wl_display_set_global_filter(server, allowed, NULL);
-	wl_global_create(server, &desk_app_v1_interface, 1, NULL, bind_app);
+	wl_global_create(server, &desk_app_v1_interface, 2, NULL, bind_app);
 	wl_global_create(server, &desk_shell_v1_interface, 1, NULL, bind_shell);
 }

@@ -119,6 +119,15 @@ swc_set_cursor(const struct swc_cursor *cursor);
 void
 swc_set_background(const struct swc_picture *picture);
 
+/* Darken all but the windows, 0-255. Windows are above everything meanwhile. */
+void
+swc_set_dim(int alpha);
+
+/* The toplevel of a wl_surface; NULL for others. */
+struct wl_resource;
+struct swc_window *
+swc_window_of(struct wl_resource *surface);
+
 /* Time spent painting since the last call. */
 struct swc_frame_stats {
 	uint32_t frames, total_us, max_us;
@@ -305,26 +314,24 @@ swc_window_get_geometry(const struct swc_window *window,
 pid_t
 swc_window_get_pid(struct swc_window *window);
 
-/* How far shadows reach beyond a window, and how far down they are moved. To be
- * called once; there are none before. */
-void
-swc_set_shadow(int reach, int down);
+/* A black shadow that reaches so far beyond a window (64 at most), is moved down
+ * and has this alpha (0-255), and the alpha of a line right around the window.
+ * They are never freed. */
+struct swc_shadow;
+struct swc_shadow *
+swc_shadow_new(int reach, int down, int alpha, int line);
 
-/* Draw frame above the contents, and a shadow (0-255) around both. NULL and 0
- * for windows that draw their own. */
+/* Draw frame above the contents, and a shadow around both. NULL for windows that
+ * draw their own. */
 void
 swc_window_set_frame(struct swc_window *window, const struct swc_picture *frame,
-                     int shadow);
+                     const struct swc_shadow *shadow);
 
 /* Draw frame and contents scaled into box, NULL for in place. Meanwhile the
  * window gets no pointer events. alpha is 0-255. */
 void
 swc_window_set_box(struct swc_window *window, const struct swc_rectangle *box,
                    int alpha);
-
-/* A line around the window, 0 for none. */
-void
-swc_window_set_ring(struct swc_window *window, uint32_t color);
 
 /**
  * Begin an interactive move of the specified window.

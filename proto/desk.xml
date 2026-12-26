@@ -5,7 +5,7 @@
     SPDX-License-Identifier: BSD-2-Clause
   </copyright>
 
-  <interface name="desk_app_v1" version="1">
+  <interface name="desk_app_v1" version="2">
     <description summary="one running app">
       A global. A program binds it once and is then an app: it stays in the
       dock with no windows open until it exits. All toplevels of the same
@@ -94,6 +94,18 @@
         Open the usual first window.
       </description>
     </event>
+
+    <request name="toolbar" since="2">
+      <description summary="title bar and toolbar in one piece">
+        The top height pixels of this window are a toolbar. The title bar is
+        then drawn as the upper part of one surface with it: no line between
+        them, and a gradient that ends at the foot of the toolbar. 0 for none.
+        To be sent after the window's first commit with contents; ignored for
+        others.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="height" type="uint"/>
+    </request>
   </interface>
 
   <interface name="desk_shell_v1" version="1">

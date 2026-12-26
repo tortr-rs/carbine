@@ -50,7 +50,7 @@
 #include <wld/wld.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-#define RING 4
+#define CORNER 2 /* of a frame, where no line is drawn */
 #define EDGE 6 /* where a window can be resized from outside */
 
 struct target {
@@ -93,9 +93,8 @@ static struct {
 	bool wm_pointer; /* the window manager took the last motion */
 
 	pixman_image_t *background, *overlay;
-	pixman_image_t *shadow, *shadow_row, *shadow_column;
-	int shadow_reach, shadow_down;
 	int32_t overlay_x, overlay_y;
+	int dim;
 	struct swc_rectangle cursor;
 	struct swc_frame_stats stats;
 } compositor;
@@ -229,53 +228,73 @@ damage_all(void)
 
 /* The shadow of any rectangle is made of the corners and edges of this one. The
  * edges are single lines of it, repeated. */
-EXPORT void
-swc_set_shadow(int reach, int down)
+struct swc_shadow {
+	int reach, down;
+	uint16_t alpha, line;
+	pixman_image_t *all, *row, *column;
+};
+
+EXPORT struct swc_shadow *
+swc_shadow_new(int reach, int down, int alpha, int line)
 {
+	struct swc_shadow *shadow = malloc(sizeof(*shadow));
 	int c, n, x, y, stride;
 	double f[4 * 64 + 1], s;
 	uint8_t *p;
 
+	if (!shadow) {
+		return NULL;
+	}
 	reach = MAX(MIN(reach, 64), 2) & ~1; /* a8 images start at whole words */
 	c = 2 * reach;
 	n = 2 * c + 1;
-	s = reach / 2.6 * M_SQRT2;
-	if (!(compositor.shadow =
-	          pixman_image_create_bits(PIXMAN_a8, n, n, NULL, 0))) {
-		return;
+	s = reach / 2.5 * M_SQRT2;
+	*shadow = (struct swc_shadow){reach, down, alpha * 257, line * 257};
+	if (!(shadow->all = pixman_image_create_bits(PIXMAN_a8, n, n, NULL, 0))) {
+		free(shadow);
+		return NULL;
 	}
-	compositor.shadow_reach = reach;
-	compositor.shadow_down = down;
 	for (x = 0; x < n; ++x) {
 		f[x] = (erf((x - reach + .5) / s) - erf((x - 3 * reach - .5) / s)) / 2;
 	}
-	p = (uint8_t *)pixman_image_get_data(compositor.shadow);
-	stride = pixman_image_get_stride(compositor.shadow);
+	p = (uint8_t *)pixman_image_get_data(shadow->all);
+	stride = pixman_image_get_stride(shadow->all);
 	for (y = 0; y < n; ++y) {
 		for (x = 0; x < n; ++x) {
 			p[y * stride + x] = 255 * f[x] * f[y] + .5;
 		}
 	}
-	compositor.shadow_row = pixman_image_create_bits(
-	    PIXMAN_a8, n, 1, (uint32_t *)(p + c * stride), stride);
-	compositor.shadow_column = pixman_image_create_bits(
-	    PIXMAN_a8, 1, n, (uint32_t *)(p + c), stride);
-	pixman_image_set_repeat(compositor.shadow_row, PIXMAN_REPEAT_NORMAL);
-	pixman_image_set_repeat(compositor.shadow_column, PIXMAN_REPEAT_NORMAL);
+	shadow->row = pixman_image_create_bits(PIXMAN_a8, n, 1,
+	                                       (uint32_t *)(p + c * stride), stride);
+	shadow->column = pixman_image_create_bits(PIXMAN_a8, 1, n,
+	                                          (uint32_t *)(p + c), stride);
+	pixman_image_set_repeat(shadow->row, PIXMAN_REPEAT_NORMAL);
+	pixman_image_set_repeat(shadow->column, PIXMAN_REPEAT_NORMAL);
+	return shadow;
 }
 
 static void
-paint_shadow(pixman_image_t *dst, const struct swc_rectangle *r, int strength)
+paint_shadow(pixman_image_t *dst, const struct swc_shadow *shadow,
+             const struct swc_rectangle *r, uint32_t alpha)
 {
-	int reach = compositor.shadow_reach, c = 2 * reach, i, j;
+	int reach = shadow->reach, c = 2 * reach, i, j;
 	int w = (int)r->width - c, h = (int)r->height - c;
 	int x[] = {r->x - reach, r->x + reach, r->x + reach + w};
 	int y[] = {r->y - reach, r->y + reach, r->y + reach + h};
 	int src[] = {0, c, c + 1}, sw[] = {c, w, c}, sh[] = {c, h, c};
-	pixman_color_t color = {.alpha = strength * 257};
+	int x2 = r->x + (int)r->width, y2 = r->y + (int)r->height;
+	pixman_color_t color = {.alpha = shadow->alpha * alpha / 255};
+	pixman_color_t line = {.alpha = shadow->line * alpha / 255};
+	/* the frame's picture has the round corners */
+	pixman_box32_t lines[] = {
+	    {r->x + CORNER, r->y - 1, x2 - CORNER, r->y},
+	    {r->x - 1, r->y + CORNER, r->x, y2 + 1},
+	    {x2, r->y + CORNER, x2 + 1, y2 + 1},
+	    {r->x, y2, x2, y2 + 1},
+	};
 	pixman_image_t *black, *mask;
 
-	if (!compositor.shadow || w < 1 || h < 1 || !(black = pixman_image_create_solid_fill(&color))) {
+	if (w < 1 || h < 1 || !(black = pixman_image_create_solid_fill(&color))) {
 		return;
 	}
 	for (j = 0; j < 3; ++j) {
@@ -283,15 +302,16 @@ paint_shadow(pixman_image_t *dst, const struct swc_rectangle *r, int strength)
 			if (i == 1 && j == 1) {
 				continue;
 			}
-			mask = i == 1   ? compositor.shadow_column
-			       : j == 1 ? compositor.shadow_row
-			                : compositor.shadow;
+			mask = i == 1   ? shadow->column
+			       : j == 1 ? shadow->row
+			                : shadow->all;
 			pixman_image_composite32(PIXMAN_OP_OVER, black, mask, dst, 0, 0,
 			                         i == 1 ? 0 : src[i], j == 1 ? 0 : src[j],
-			                         x[i], y[j] + compositor.shadow_down, sw[i], sh[j]);
+			                         x[i], y[j] + shadow->down, sw[i], sh[j]);
 		}
 	}
 	pixman_image_unref(black);
+	pixman_image_fill_boxes(PIXMAN_OP_OVER, dst, &line, 4, lines);
 }
 
 static void
@@ -447,7 +467,7 @@ content_image(struct compositor_view *view, struct swc_rectangle *r)
 	    (uint32_t *)((uint8_t *)b->map + y * b->pitch) + x, b->pitch);
 }
 
-/* Shadow, ring and title bar; clip is in the target's coordinates. */
+/* Shadow and title bar; clip is in the target's coordinates. */
 static void
 paint_look(pixman_image_t *dst, struct compositor_view *view,
            pixman_region32_t *clip, const struct swc_rectangle *screen)
@@ -458,19 +478,13 @@ paint_look(pixman_image_t *dst, struct compositor_view *view,
 
 	o.x -= screen->x;
 	o.y -= screen->y;
-	if (look->shadow || look->ring) {
+	if (look->shadow) {
 		/* not under the window, but for its round corners */
 		pixman_region32_init_rect(&around, o.x, o.y + 12, o.width,
 		                          MAX((int)o.height - 12, 0));
 		pixman_region32_subtract(&around, clip, &around);
 		pixman_image_set_clip_region32(dst, &around);
-		if (look->shadow) {
-			paint_shadow(dst, &o, look->shadow * look->alpha / 255);
-		}
-		if (look->ring) {
-			fill_box(dst, look->ring, o.x - RING, o.y - RING,
-			         o.x + o.width + RING, o.y + o.height + RING);
-		}
+		paint_shadow(dst, look->shadow, &o, look->alpha);
 		pixman_region32_fini(&around);
 	}
 	if (look->frame) {
@@ -523,6 +537,21 @@ done:
 }
 
 static void
+paint_views(struct target *target, pixman_region32_t *damage, bool layers,
+            bool windows)
+{
+	struct compositor_view *view;
+
+	wl_list_for_each_reverse(view, &compositor.views, link)
+	{
+		if (view->base.screens & screen_mask(target->screen) &&
+		    (compositor_view_root(view)->window ? windows : layers)) {
+			paint_view(target, view, damage);
+		}
+	}
+}
+
+static void
 paint_background(struct target *target, pixman_region32_t *region)
 {
 	const struct swc_rectangle *g = &target->screen->base.geometry;
@@ -567,7 +596,6 @@ static void
 update_screen(struct target *target)
 {
 	const struct swc_rectangle *g = &target->screen->base.geometry;
-	struct compositor_view *view;
 	pixman_region32_t damage, background;
 	struct timespec t0, t1;
 	uint32_t us;
@@ -583,12 +611,18 @@ update_screen(struct target *target)
 	paint_background(target, &background);
 	pixman_region32_fini(&background);
 
-	wl_list_for_each_reverse(view, &compositor.views, link)
-	{
-		if (view->base.screens & screen_mask(target->screen)) {
-			paint_view(target, view, &damage);
-		}
+	/* what is dimmed goes below the windows */
+	if (compositor.dim) {
+		paint_views(target, &damage, true, false);
+		pixman_region32_translate(&damage, -g->x, -g->y);
+		pixman_image_set_clip_region32(target->image, &damage);
+		pixman_region32_translate(&damage, g->x, g->y);
+		pixman_image_fill_boxes(
+		    PIXMAN_OP_OVER, target->image,
+		    &(pixman_color_t){.alpha = compositor.dim * 257}, 1,
+		    &(pixman_box32_t){0, 0, g->width, g->height});
 	}
+	paint_views(target, &damage, !compositor.dim, true);
 	pixman_region32_translate(&damage, -g->x, -g->y);
 	pixman_image_set_clip_region32(target->image, &damage);
 	paint_top(target);
@@ -683,8 +717,7 @@ update_extents(struct compositor_view *view)
 		return;
 	}
 	o = placed(root, outer_rectangle(root));
-	m = view->look.shadow ? compositor.shadow_reach + compositor.shadow_down
-	    : view->look.ring ? RING
+	m = view->look.shadow ? view->look.shadow->reach + view->look.shadow->down
 	                      : 0;
 	view->extents.x1 = MIN(view->extents.x1, o.x - m);
 	view->extents.y1 = MIN(view->extents.y1, o.y - m);
@@ -1196,11 +1229,20 @@ swc_set_background(const struct swc_picture *picture)
 	damage_all();
 }
 
+EXPORT void
+swc_set_dim(int alpha)
+{
+	if (compositor.dim != alpha) {
+		compositor.dim = alpha;
+		damage_all();
+	}
+}
+
 #define VIEW(w) (((struct window *)(w))->view)
 
 EXPORT void
 swc_window_set_frame(struct swc_window *window, const struct swc_picture *frame,
-                     int shadow)
+                     const struct swc_shadow *shadow)
 {
 	struct compositor_look *look = &VIEW(window)->look;
 
@@ -1225,15 +1267,6 @@ swc_window_set_box(struct swc_window *window, const struct swc_rectangle *box,
 }
 
 EXPORT void
-swc_window_set_ring(struct swc_window *window, uint32_t color)
-{
-	if (VIEW(window)->look.ring != color) {
-		VIEW(window)->look.ring = color;
-		changed(VIEW(window));
-	}
-}
-
-EXPORT void
 swc_window_raise(struct swc_window *window)
 {
 	compositor_view_raise(VIEW(window));
@@ -1253,6 +1286,15 @@ swc_window_at(int32_t x, int32_t y, enum swc_part *part)
 	if (view) {
 		view = compositor_view_root(view);
 	}
+	return view && view->window ? &view->window->base : NULL;
+}
+
+EXPORT struct swc_window *
+swc_window_of(struct wl_resource *resource)
+{
+	struct surface *surface = wl_resource_get_user_data(resource);
+	struct compositor_view *view = compositor_view(surface->view);
+
 	return view && view->window ? &view->window->base : NULL;
 }
 

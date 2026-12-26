@@ -58,6 +58,7 @@ struct win {
 	int	 minimised, zoomed, full;
 	struct swc_rectangle back;	/* geometry before zoom or fullscreen */
 	struct _cairo_surface *bar;
+	int	 toolbar;		/* height of the one that goes on from the title bar */
 	struct anim anim;
 	struct swc_rectangle slot;	/* its place in the spread */
 };
@@ -100,12 +101,12 @@ bool	motion(uint32_t, int32_t, int32_t);
 bool	button(uint32_t, uint32_t, uint32_t);
 
 /* frame.c */
-extern const int TITLE;
+extern const int TITLE, DIM;
 void	look_init(void);
 void	frame_draw(struct win *);
 void	frame_free(struct win *);
 int	frame_hit(struct win *, int, int);
-void	label(const char *, const struct swc_rectangle *);
+void	names(struct win *);
 void	switcher(struct app *);
 void	overlay_clear(void);
 
