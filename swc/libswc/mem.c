@@ -2,6 +2,7 @@
 #include "backend.h"
 #include "compositor.h"
 #include "drm.h"
+#include "gpu.h"
 #include "internal.h"
 #include "keyboard.h"
 #include "pointer.h"
@@ -25,6 +26,7 @@ static struct {
 	int fd;
 	struct wl_event_source *source;
 	char path[104];
+	int refuse; /* so many frames */
 } mem;
 
 struct conversation {
@@ -67,6 +69,26 @@ shot(const char *file)
 	status = cairo_surface_write_to_png(s, file);
 	cairo_surface_destroy(s);
 	return status ? cairo_status_to_string(status) : NULL;
+}
+
+static const char *
+compare(char *reply, size_t size)
+{
+	/* pixman stretches with weights of 7 bits, which is 2 across and 2 down */
+	enum { MOST = 5 };
+	pixman_region32_t where;
+	pixman_box32_t *box;
+	int worst;
+
+	pixman_region32_init(&where);
+	worst = compositor_compare(
+	    wl_container_of(swc.screens.next, (struct screen *)NULL, link), &where,
+	    MOST);
+	box = pixman_region32_extents(&where);
+	snprintf(reply, size, worst > MOST ? "%d, from %d %d to %d %d" : "%d", worst,
+	         box->x1, box->y1, box->x2, box->y2);
+	pixman_region32_fini(&where);
+	return worst < 0 ? "the GPU does not paint" : NULL;
 }
 
 /* An error message, or NULL. */
@@ -135,6 +157,14 @@ command(char *line, char *reply, size_t size)
 		return NULL;
 	} else if (strcmp(a, "shot") == 0) {
 		return shot(b);
+	} else if (strcmp(a, "compare") == 0) {
+		return compare(reply, size);
+	} else if (strcmp(a, "break") == 0) {
+		gpu_break();
+		return NULL;
+	} else if (strcmp(a, "refuse") == 0) {
+		mem.refuse = atoi(b);
+		return NULL;
 	} else if (strcmp(a, "stats") == 0) {
 		swc_get_frame_stats(&stats);
 		snprintf(reply, size, "%u frames, %u us each, %u us at most",
@@ -211,6 +241,14 @@ static int
 present(struct primary_plane *plane, struct wld_buffer *buffer,
         pixman_region32_t *damage)
 {
+	if (mem.refuse) {
+		--mem.refuse;
+		return -EINVAL;
+	}
+	if (plane->waits) { /* as KMS has it */
+		ERROR("Could not show frame: one is under way\n");
+		return -EBUSY;
+	}
 	backend_frame_later(plane);
 	return 0;
 }

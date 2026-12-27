@@ -44,7 +44,8 @@ XML=	proto/desk.xml \
 	${WP}/unstable/primary-selection/primary-selection-unstable-v1.xml \
 	${WP}/staging/cursor-shape/cursor-shape-v1.xml \
 	${WP}/stable/viewporter/viewporter.xml \
-	${WP}/stable/tablet/tablet-v2.xml
+	${WP}/stable/tablet/tablet-v2.xml \
+	${WP}/stable/linux-dmabuf/linux-dmabuf-v1.xml
 WCFLAGS!=	${P} --cflags wayland-server
 HDRS=
 POBJ=
@@ -84,7 +85,7 @@ ${O}/convert_font: swc/cursor/convert_font.c
 ${O}/cursor/cursor_data.h: ${O}/convert_font swc/cursor/cursor.pcf
 	mkdir -p ${O}/cursor && ${O}/convert_font swc/cursor/cursor.pcf ${.TARGET}
 
-SPKG=	wayland-server cairo libinput libudev xkbcommon pixman-1 libdrm xcb xcb-composite xcb-xfixes xcb-ewmh xcb-icccm
+SPKG=	wayland-server cairo libinput libudev xkbcommon pixman-1 libdrm gbm egl glesv2 xcb xcb-composite xcb-xfixes xcb-ewmh xcb-icccm
 SCF!=	${P} --cflags ${SPKG}
 SSRC!=	echo swc/libswc/*.c
 .for s in ${SSRC}
@@ -129,8 +130,19 @@ ${O}/clip: wm/aid/clip.c ${HDRS} ${POBJ}
 	    ${O}/proto/xdg-decoration-unstable-v1.o \
 	    ${O}/proto/primary-selection-unstable-v1.o ${WLIB} -lwayland-client
 
+${O}/planetest: swc/planetest.c ${O}/libswc.a ${O}/libwld.a
+	${CC} ${CFLAGS} -Iswc/libswc -I${O}/include ${WCF} -o ${.TARGET} swc/planetest.c \
+	    ${O}/libswc.a ${O}/libwld.a ${WLIB} -lm
+
+GPUTEST = linux-dmabuf-v1 viewporter xdg-shell
+${O}/gputest: swc/gputest.c ${HDRS} ${GPUTEST:S,^,${O}/proto/,:S,$,.o,}
+	${CC} ${CFLAGS} `${P} --cflags wayland-client libdrm gbm cairo` -o ${.TARGET} swc/gputest.c \
+	    ${GPUTEST:S,^,${O}/proto/,:S,$,.o,} `${P} --libs wayland-client libdrm gbm cairo`
+
 # in memory, with a few windows of kit's demo
-test: all ${O}/locktest/carbine ${O}/clip
+test: all ${O}/locktest/carbine ${O}/planetest ${O}/gputest ${O}/clip
+	${O}/planetest
+	sh swc/test ${O}
 	cd kit && ${MAKE} ../${O}/kit/conftest && ../${O}/kit/conftest
 	sh wm/test ${O}
 	sh wm/test-session

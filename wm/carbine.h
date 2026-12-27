@@ -74,6 +74,7 @@ extern char here[];			/* directory of this program */
 extern int alone;			/* the installer has the screen: no way to anything else */
 int	is_shell(const struct wl_client *);
 void	start_part(const char *);	/* carbine-NAME */
+void	start_media(const char *);	/* PlayPause, Next, ... */
 void	start_command(const char *);	/* for sh */
 int	start_reading(const char *);	/* and its output */
 void	launcher(void);			/* the launcher, open or shut */

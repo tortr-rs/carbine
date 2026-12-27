@@ -47,6 +47,8 @@ struct dumb_buffer {
 	bool shadowed;
 };
 
+#define KEPT 0x4b455054 /* in the row below the picture */
+
 #define BUFFER_IMPLEMENTS_FLUSH
 #include "interface/buffer.h"
 #include "interface/context.h"
@@ -136,7 +138,7 @@ context_create_buffer(struct wld_context *base,
 	struct dumb_context *context = dumb_context(base);
 	struct buffer *buffer;
 	struct drm_mode_create_dumb create_dumb = {
-		.height = height,
+		.height = height + 1,
 		.width = width,
 		.bpp = format_bytes_per_pixel(format) * 8,
 	};
@@ -196,6 +198,29 @@ context_destroy(struct wld_context *base)
 
 /**** Buffer ****/
 
+static size_t
+map_size(struct dumb_buffer *buffer)
+{
+	return (size_t)buffer->base.base.pitch * (buffer->base.base.height + 1);
+}
+
+/* linuxkpi moves the pages of a mapped i915 buffer out of the object that backs
+ * it, so when the kernel is short of memory and i915 lets go of a buffer that is
+ * not on the screen, its contents are gone: the next access finds zeros. */
+EXPORT
+bool
+wld_dumb_lost(struct wld_buffer *base)
+{
+	struct dumb_buffer *buffer = dumb_buffer(base);
+	volatile uint32_t *kept = (void *)((uint8_t *)buffer->scanout +
+	                                   (size_t)base->pitch * base->height);
+
+	if (*kept == KEPT)
+		return false;
+	*kept = KEPT;
+	return true;
+}
+
 bool
 buffer_map(struct buffer *base)
 {
@@ -209,7 +234,7 @@ buffer_map(struct buffer *base)
 		return false;
 	}
 
-	data = mmap(NULL, buffer->base.base.pitch * buffer->base.base.height,
+	data = mmap(NULL, map_size(buffer),
 	            PROT_READ | PROT_WRITE, MAP_SHARED,
 	            buffer->context->fd, map_dumb.offset);
 
@@ -221,7 +246,7 @@ buffer_map(struct buffer *base)
 		buffer->base.base.map = calloc(buffer->base.base.height,
 		                               buffer->base.base.pitch);
 		if (!buffer->base.base.map) {
-			munmap(data, buffer->base.base.pitch * buffer->base.base.height);
+			munmap(data, map_size(buffer));
 			buffer->scanout = NULL;
 			return false;
 		}
@@ -263,9 +288,7 @@ buffer_unmap(struct buffer *buffer)
 {
 	struct dumb_buffer *dumb = dumb_buffer(&buffer->base);
 
-	if (munmap(dumb->scanout,
-	           buffer->base.pitch * buffer->base.height)
-	    == -1) {
+	if (munmap(dumb->scanout, map_size(dumb)) == -1) {
 		return false;
 	}
 

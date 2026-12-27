@@ -68,6 +68,11 @@ void	k_untimer(struct ktimer *);
 void	k_watch(int fd, void (*f)(int fd, void *u), void *u);	/* readable or closed */
 void	k_unwatch(int fd);
 uint32_t k_now(void);						/* ms */
+/* sound and the screen's light, 0 to 100, -1: there is none; -lmixer */
+int	k_volume(int *mute);
+void	k_volume_set(int volume, int mute);
+int	k_brightness(void);
+void	k_brightness_set(int);
 int	k_spawn(char *const argv[]);				/* detached; 0 or -1 */
 
 /* events */
@@ -248,6 +253,8 @@ int	k_resolution(struct kwin *, int *w, int *h);	/* of its screen; 0: unknown */
 /* menu at x y of w; the array must live until it closes */
 void	k_popup(struct kw *, int x, int y, struct kitem *, void (*closed)(void *), void *u);
 void	k_unpopup(void);
+int	k_popup_sliding(void);		/* somebody holds its slider */
+void	k_popup_dirty(void);		/* what its items show changed; not their size */
 
 /* over the window, one at a time; done gets the number of the button, from 0 */
 void	k_alert(struct kwin *, const char *title, const char *text,
@@ -303,6 +310,7 @@ void	k_textsize(const char *, int style, int wrap, int *w, int *h);
 PangoLayout *k_layout(int style);			/* unref it */
 void	k_icon(cairo_t *, const char *name, double x, double y, double size);
 void	k_symbol(cairo_t *, const char *name, double x, double y, double size);	/* in the current colour */
+int	k_iconpath(const char *name, int size, char *path, size_t n);	/* 0: none */
 cairo_surface_t *k_iconimg(const char *name, int size, int scale);	/* cached; NULL: none */
 
 #endif

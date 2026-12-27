@@ -16,6 +16,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "bar.h"
+#include "media.h"
 #include "netrun.h"
 #include "wpa.h"
 
@@ -126,6 +128,35 @@ net_run(void)
 	    !strcmp(w[1].ssid, "$(x)\"") && w[1].kind == W_OPEN && w[1].id == -1 && w[2].kind == W_OTHER);
 }
 
+static void
+told(void)
+{
+	char was[32];
+
+	is("10 and 5 percent, each once", !battery_warn(60, 0) && battery_warn(10, 0) == 10 && !battery_warn(11, 0) &&
+	    !battery_warn(9, 0) && battery_warn(5, 0) == 5 && !battery_warn(3, 0));
+	is("again after it was plugged in", !battery_warn(4, 1) && battery_warn(4, 0) == 5 && !battery_warn(-1, 0));
+	is("no news at the start", net_news("Home", was, sizeof was, 2) == 0);
+	is("a short gap is no news", !net_news("", was, sizeof was, 2) && !net_news("Home", was, sizeof was, 2));
+	is("gone", !net_news("", was, sizeof was, 2) && net_news("", was, sizeof was, 2) == -1 && !strcmp(was, "Home"));
+	was[0] = 0;
+	is("and joined", net_news("Cafe", was, sizeof was, 2) == 1 && !strcmp(was, "Cafe"));
+}
+
+/* a title comes from anybody's web page */
+static void
+texts(void)
+{
+	char b[8];
+
+	media_text(b, sizeof b, "a\nb\tc");
+	is("a title is one line", strcmp(b, "a b c") == 0);
+	media_text(b, sizeof b, "abcde\xc3\xa9\xc3\xa9");
+	is("a title is cut between letters", strcmp(b, "abcde\xc3\xa9") == 0);
+	media_text(b, sizeof b, "abcdef\xc3\xa9");
+	is("and not inside one", strcmp(b, "abcdef") == 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -172,6 +203,8 @@ main(int argc, char **argv)
 	is("a known one needs nothing", wpa_join(&v[0], NULL) == 0 && wpa_joined(0));
 
 	net_run();
+	texts();
+	told();
 
 	kill(pid, SIGTERM);
 	waitpid(pid, NULL, 0);

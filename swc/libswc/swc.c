@@ -27,9 +27,11 @@
 #include "cursor_shape.h"
 #include "viewporter.h"
 #include "data_device_manager.h"
+#include "dmabuf.h"
 #include "drm.h"
 #include "backend.h"
 #include "event.h"
+#include "gpu.h"
 #include "internal.h"
 #include "kde_decoration.h"
 #include "keyboard.h"
@@ -171,6 +173,8 @@ swc_initialize(struct wl_display *display, struct wl_event_loop *event_loop,
 		return false;
 	}
 
+	gpu_initialize();
+
 	/* The process ends when any of these fails, so nothing is unwound but
 	 * the backend, which gives the console back. */
 	if (!(swc.shm = shm_create(display)) || !bindings_initialize() ||
@@ -190,6 +194,7 @@ swc_initialize(struct wl_display *display, struct wl_event_loop *event_loop,
 		launch_finalize();
 		return false;
 	}
+	dmabuf_create(display);
 	if (!xserver_initialize()) {
 		WARNING("No Xwayland\n");
 	}
@@ -214,6 +219,7 @@ swc_finalize(void)
 	screens_finalize();
 	bindings_finalize();
 	shm_destroy(swc.shm);
+	gpu_finalize();
 	swc.backend->finalize();
 	launch_finalize();
 }

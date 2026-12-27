@@ -131,9 +131,18 @@ media(uint32_t sym)
 		    "b=$(backlight -q) && backlight $((b > 15 ? b - 10 : 5)) && backlight -q" },
 		{ XKB_KEY_XF86MonBrightnessUp, OSD_BRIGHT, "backlight incr 10 && backlight -q" },
 	};
+	static const struct { uint32_t sym; const char *what; } play[] = {
+		{ XKB_KEY_XF86AudioPlay, "PlayPause" }, { XKB_KEY_XF86AudioPause, "PlayPause" },
+		{ XKB_KEY_XF86AudioNext, "Next" }, { XKB_KEY_XF86AudioPrev, "Previous" }, { XKB_KEY_XF86AudioStop, "Stop" }
+	};
 	struct app *a;
 	size_t i;
 
+	for (i = 0; i < nitems(play); i++)
+		if (play[i].sym == sym) {
+			start_media(play[i].what);
+			return 1;
+		}
 	if (sym == XKB_KEY_XF86Tools) {
 		wl_list_for_each(a, &apps, link)
 			if (strcmp(a->app_id, "carbine-settings") == 0) {

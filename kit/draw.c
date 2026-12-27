@@ -489,6 +489,14 @@ icon(const char *name, int px, int sym)
 	return (cache = i)->img;
 }
 
+int
+k_iconpath(const char *name, int size, char *path, size_t n)
+{
+	path[0] = 0;
+	find(name, size, path, n);
+	return path[0] != 0;
+}
+
 cairo_surface_t *
 k_iconimg(const char *name, int size, int scale)
 {
