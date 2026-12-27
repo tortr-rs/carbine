@@ -3,13 +3,15 @@
  *
  * Copyright (c) 2026 The Chamesle Project
  *
- * Screenshots, from the picture the compositor has: the whole screen, or a
- * region or window chosen with the pointer.
+ * Screenshots, from the picture the compositor has: each screen, or a region
+ * or window chosen with the pointer.
  */
 
 #include <sys/stat.h>
 #include <cairo.h>
 #include <dev/evdev/input-event-codes.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,7 +38,7 @@ save(struct swc_rectangle r)
 	char dir[PATH_MAX], path[PATH_MAX + 64], name[64];
 	const char *home = getenv("HOME");
 	time_t t = time(NULL);
-	int x0, y0, x1, y1, i;
+	int x0, y0, x1, y1, i, fd;
 
 	x0 = MAX(r.x - g->x, 0);
 	y0 = MAX(r.y - g->y, 0);
@@ -61,9 +63,11 @@ save(struct swc_rectangle r)
 		strftime(name, sizeof(name), "Screenshot %Y-%m-%d at %H.%M.%S",
 		    localtime(&t));
 		snprintf(path, sizeof(path), "%s/%s.png", dir, name);
-		for (i = 2; access(path, F_OK) == 0 && i < 100; i++)
+		/* the other screens' are written at the same time */
+		for (i = 2; (fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644)) < 0 &&
+		    errno == EEXIST && i < 100; i++)
 			snprintf(path, sizeof(path), "%s/%s (%d).png", dir, name, i);
-		if (cairo_surface_write_to_png(s, path) != CAIRO_STATUS_SUCCESS)
+		if (fd < 0 || cairo_surface_write_to_png(s, path) != CAIRO_STATUS_SUCCESS)
 			fprintf(stderr, "carbine: %s: not written\n", path);
 		_exit(0);
 	}
@@ -122,7 +126,11 @@ shot_cancel(void)
 void
 shot_screen(void)
 {
-	save(pointer_screen()->geometry);
+	struct scr *s;
+
+	wl_list_for_each(s, &screens, link)
+		if (!s->mirror)
+			save(s->swc->geometry);
 }
 
 void

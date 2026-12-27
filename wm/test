@@ -290,18 +290,16 @@ shots() {
 	sleep 2
 	for f in $dir/home/Pictures/*.png; do
 		od -An -j16 -N8 -tu1 "$f" | awk '{ print $3 * 256 + $4 "x" $7 * 256 + $8 }'
-	done | xargs
+	done | sort | xargs
 	rm -f $dir/home/Pictures/*.png
 }
 shoot() { say 'key down Super_L' 'key down Shift_L' "key tap $1" 'key up Shift_L' 'key up Super_L' >/dev/null; }
 rm -rf $dir/home/Pictures
 say 'move 2000 700' >/dev/null; shoot 3
-isnow 'a screenshot is of the screen with the pointer' "$(shots)" 1280x1024
+isnow 'a screenshot of each screen' "$(shots)" '1280x1024 1366x768'
 shoot 4
 say 'move 1500 700' 'button down' 'move 1700 800' 'button up' >/dev/null
-isnow 'or of a region on it' "$(shots)" 200x100
-say 'move 300 300' >/dev/null; shoot 3
-isnow 'or of the main one' "$(shots)" 1366x768
+isnow 'or of a region on the second one' "$(shots)" 200x100
 set -- $(top); y=$2 w=$3 h=$4
 say "move $(($1 + 200)) $(($2 - 11))" 'button down' 'move 900 100' 'move 1700 300' 'button up' >/dev/null
 is 'a window goes to the other screen' "1500 311 $w $h"
@@ -386,6 +384,8 @@ sharp() {
 sharp
 isnow 'a sharp panel is at scale 2' "$(ask screens)" \
     'eDP-1 2304x1440@60 0 0 1152 720 2; HDMI-A-1 1280x1024@60 1152 0 1280 1024 1'
+rm -f $dir/home/Pictures/*.png; shoot 3
+isnow 'its screenshot has all its pixels' "$(shots)" '1280x1024 2304x1440'
 set -- $(top); x=$1 y=$2 w=$3 h=$4
 isnow 'a window is as big as ever, and drawn twice as dense' "$w $h $(drawn)" '760 460 2'
 say "move $((x + 300)) $((y - 11))" 'button down' "move $((x + 700)) $((y + 9))" "move $((x + 800)) $((y + 9))" >/dev/null
