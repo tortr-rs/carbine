@@ -35,9 +35,14 @@ END
 grep -qx 'doas -n .*/stand-mag -y install firefox' $STAND/log &&
 grep -qx 'doas -n .*/stand-mag -y install broken' $STAND/log || { echo 'store: install was not asked right'; cat $STAND/log; exit 1; }
 : >$STAND/log
+# Open runs what the package's .desktop file says
+mkdir -p $STAND/share/applications
+printf '[Desktop Entry]\nName=mpv\nExec=touch %s/opened\n' $STAND >$STAND/share/applications/mpv.desktop
 # remove mpv: something needs it.  Remove firefox.  Installed and Updates.
 run <<END || exit
 wait 3
+click 805 303
+wait 2
 click 892 303
 wait 1
 shot $pics/store-needed.png
@@ -55,6 +60,7 @@ click 100 175
 wait 2
 shot $pics/store-page-updates.png
 END
+[ -e $STAND/opened ] || { echo 'store: Open ran nothing'; cat $STAND/log; exit 1; }
 grep -q ' remove ' $STAND/log && { echo 'store: removed without a yes'; cat $STAND/log; exit 1; }
 : >$STAND/askpass; : >$STAND/log
 export CARBINE_TERMINAL=$PWD/store/stand-terminal
