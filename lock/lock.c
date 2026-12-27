@@ -83,11 +83,8 @@ background(int w, int h)
 		if (files[i] == NULL)
 			continue;
 		snprintf(path, sizeof path, "%s%s", i ? k_datadir() : "", files[i]);
-		im = cairo_image_surface_create_from_png(path);
-		if (cairo_surface_status(im) != CAIRO_STATUS_SUCCESS) {
-			cairo_surface_destroy(im);
+		if ((im = k_picture(path)) == NULL)
 			continue;
-		}
 		iw = cairo_image_surface_get_width(im);
 		ih = cairo_image_surface_get_height(im);
 		k = MAX(w / iw, h / ih);
@@ -300,11 +297,7 @@ who(void)
 			home = pw->pw_dir;
 	}
 	snprintf(path, sizeof path, "%s/.face", home ? home : "");
-	face = cairo_image_surface_create_from_png(path);
-	if (cairo_surface_status(face) != CAIRO_STATUS_SUCCESS) {
-		cairo_surface_destroy(face);
-		face = NULL;
-	}
+	face = k_picture(path);
 }
 
 static int

@@ -6,12 +6,14 @@
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <librsvg/rsvg.h>
+#include <setjmp.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <jpeglib.h>
 
 #include "impl.h"
 #include "look.h"
@@ -257,6 +259,81 @@ k_datadir(void)
 			return dir;
 	}
 	return strcpy(dir, DATADIR);
+}
+
+struct jerr {
+	struct jpeg_error_mgr m;
+	jmp_buf	env;
+};
+
+static void
+jpeg_failed(j_common_ptr c)
+{
+	longjmp(((struct jerr *)c->err)->env, 1);
+}
+
+static void
+jpeg_quiet(j_common_ptr c)
+{
+}
+
+static cairo_surface_t *
+jpeg(FILE *f)
+{
+	struct jpeg_decompress_struct c;
+	struct jerr e;
+	cairo_surface_t *volatile s = NULL;
+	JSAMPROW row;
+
+	c.err = jpeg_std_error(&e.m);
+	e.m.error_exit = jpeg_failed;
+	e.m.output_message = jpeg_quiet;
+	if (setjmp(e.env)) {
+		jpeg_destroy_decompress(&c);
+		cairo_surface_destroy(s);
+		return NULL;
+	}
+	jpeg_create_decompress(&c);
+	jpeg_stdio_src(&c, f);
+	jpeg_read_header(&c, TRUE);
+	c.out_color_space = JCS_EXT_BGRX;	/* cairo's RGB24 */
+	jpeg_start_decompress(&c);
+	s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, c.output_width, c.output_height);
+	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS)
+		longjmp(e.env, 1);
+	while (c.output_scanline < c.output_height) {
+		row = cairo_image_surface_get_data(s) +
+		    (size_t)c.output_scanline * cairo_image_surface_get_stride(s);
+		jpeg_read_scanlines(&c, &row, 1);
+	}
+	jpeg_finish_decompress(&c);
+	jpeg_destroy_decompress(&c);
+	cairo_surface_mark_dirty(s);
+	return s;
+}
+
+/* A PNG or a JPEG, by what is in it; NULL if it is neither. */
+cairo_surface_t *
+k_picture(const char *file)
+{
+	cairo_surface_t *s = NULL;
+	FILE *f = fopen(file, "rb");
+	int c;
+
+	if (f == NULL)
+		return NULL;
+	c = getc(f);
+	rewind(f);
+	if (c == 0xff)
+		s = jpeg(f);
+	fclose(f);
+	if (c == 0xff)
+		return s;
+	s = cairo_image_surface_create_from_png(file);
+	if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS)
+		return s;
+	cairo_surface_destroy(s);
+	return NULL;
 }
 
 static void

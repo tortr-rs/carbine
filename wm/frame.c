@@ -83,7 +83,7 @@ stop(cairo_pattern_t *g, double at, uint32_t c)
 	    (c >> 8 & 255) / 255., (c & 255) / 255.);
 }
 
-/* Shadows and background: $CARBINE_BACKGROUND, a PNG, or ours, to cover the screen. */
+/* Shadows and background: $CARBINE_BACKGROUND, a PNG or JPEG, or ours, to cover the screen. */
 void
 look_init(void)
 {
@@ -109,8 +109,7 @@ look_init(void)
 			file = path;
 	}
 	if (file) {
-		im = cairo_image_surface_create_from_png(file);
-		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) {
+		if ((im = k_picture(file))) {
 			iw = cairo_image_surface_get_width(im);
 			ih = cairo_image_surface_get_height(im);
 			k = MAX(w / iw, h / ih);
@@ -119,7 +118,7 @@ look_init(void)
 			cairo_set_source_surface(cr, im, 0, 0);
 			cairo_paint(cr);
 		} else
-			fprintf(stderr, "carbine: %s: not a PNG\n", file);
+			fprintf(stderr, "carbine: %s: not a PNG or JPEG\n", file);
 		cairo_surface_destroy(im);
 	}
 	cairo_destroy(cr);

@@ -256,6 +256,7 @@ int	k_trashempty(void);			/* for good: ask first */
 
 /* drawing */
 const char *k_datadir(void);		/* where our own files are */
+cairo_surface_t *k_picture(const char *file);	/* PNG or JPEG, or NULL */
 enum { KBOLD = 1, KSMALL = 2, KLARGE = 4, KMONO = 8, KCENTER = 16, KRIGHT = 32,
 	KWRAP = 64, KDIM = 128, KMEDIUM = 256 };
 enum kcolor { KC_BG, KC_BASE, KC_SIDE, KC_LINE, KC_TEXT, KC_DIM, KC_ACCENT,

@@ -96,7 +96,7 @@ ${O}/swc-launch: ${LSRC}
 	${CC} ${CFLAGS} `${P} --cflags --libs libdrm` -Iswc -o ${.TARGET} ${LSRC}
 
 # the window manager
-WPKG=	${SPKG} fontconfig freetype2 cairo pangocairo librsvg-2.0 xcursor
+WPKG=	${SPKG} fontconfig freetype2 cairo pangocairo librsvg-2.0 libjpeg xcursor
 WCF!=	${P} --cflags ${WPKG}
 WLIB!=	${P} --libs ${WPKG}
 WSRC!=	echo wm/*.c
@@ -137,8 +137,10 @@ install: all
 	install -m 644 term/org.chamesle.barrel.desktop ${APPS}
 	cp -R kit/share/. ${DATA}
 	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
+	mkdir -p ${DATA}/wallpapers
+	cp art/wallpaper/arches-2560x1600.png art/wallpaper/*.jpg art/wallpaper/CREDITS.md ${DATA}/wallpapers/
 	mkdir -p ${ICONS}
-	cp -R art/icons/Carbine art/icons/Taupi ${ICONS}	# the others are the package oxygen-icons
+	cp -R art/icons/Carbine art/icons/Taupi ${ICONS}	# the others are the packages crystal-remix and oxygen-icons
 
 clean:
 	rm -rf ${O}
