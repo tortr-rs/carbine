@@ -29,6 +29,11 @@ ${d}: .PHONY kit
 
 find store: dock	# have its desktop.o
 
+# not "install", which is the target below
+installer: .PHONY kit bar	# has its netrun.o and wpa.o
+	cd install && ${MAKE}
+all: installer
+
 # protocols: X-protocol.c, X-client-protocol.h, X-server-protocol.h
 XML=	proto/desk.xml \
 	swc/protocol/server-decoration.xml \
@@ -134,6 +139,7 @@ test: all ${O}/locktest/carbine ${O}/clip
 	cd term && ${MAKE} test
 	cd files && ${MAKE} test
 	cd store && ${MAKE} test
+	cd install && ${MAKE} test
 
 BIN=	${DESTDIR}${PREFIX}/bin
 LIBEXEC=	${DESTDIR}${PREFIX}/libexec
@@ -147,6 +153,8 @@ install: all
 	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${O}/find/carbine-find ${LIBEXEC}
 	install -s ${O}/lock/carbine-lock ${LIBEXEC}
 	install -s -m 4555 ${O}/lock/carbine-check ${LIBEXEC}	# root's, or no locking
+	install -s ${O}/install/carbine-install ${LIBEXEC}
+	install -m 644 install/breeze.svg ${DATA}
 	install -s ${O}/term/barrel ${O}/files/carbine-files ${O}/settings/carbine-settings ${BIN}
 	install -s ${O}/store/magazine ${BIN}
 	mkdir -p ${APPS}
