@@ -101,7 +101,7 @@ say 'key down Super_L' 'key tap Tab' >/dev/null; alike 'the switcher' 1; say 'ke
 super m; alike 'a window runs into the dock' 10; sleep .3
 super Tab; alike 'and out of it' 10; sleep .3
 ok 'pictures of the screen do not cost a frame' '! grep "Could not show" $dir/log'
-say "shot $dir/gpu.png" break "shot $dir/broken.png" >/dev/null
+say 'move 790 300' "shot $dir/gpu.png" break 'move 780 300' 'move 790 300' "shot $dir/broken.png" >/dev/null
 ok 'after an error pixman goes on' 'grep -q "does not paint any more" $dir/log && say compare | grep -q "does not paint$" &&
     "$out/gputest" same $dir/gpu.png $dir/broken.png 3 0 0 800 600 >/dev/null'
 start 1
