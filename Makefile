@@ -139,6 +139,9 @@ install: all
 	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
 	mkdir -p ${DATA}/wallpapers
 	cp art/wallpaper/arches-2560x1600.png art/wallpaper/*.jpg art/wallpaper/CREDITS.md ${DATA}/wallpapers/
+	mkdir -p ${DESTDIR}${PREFIX}/share/themes ${DESTDIR}${PREFIX}/etc/gtk-3.0
+	cp -R art/gtk/Carbine ${DESTDIR}${PREFIX}/share/themes/
+	cp art/gtk/settings.ini ${DESTDIR}${PREFIX}/etc/gtk-3.0/
 	mkdir -p ${ICONS}
 	cp -R art/icons/Carbine art/icons/Taupi ${ICONS}	# the others are the packages crystal-remix and oxygen-icons
 

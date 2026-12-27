@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Carbine
+Comment=GTK programs in the look of Carbine
+
+[X-GNOME-Metatheme]
+GtkTheme=Carbine
+IconTheme=crystal-remix

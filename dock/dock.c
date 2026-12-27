@@ -136,7 +136,10 @@ save(void)
 static void
 start(void)
 {
-	static const char *const first[] = { "carbine-files", "firefox", "carbine-edit", "org.chamesle.barrel" };
+	static const char *const first[] = {
+		"carbine-files", "firefox", "claws-mail", "org.xfce.orage", "org.xfce.ristretto", "audacious",
+		"mpv", "org.xfce.mousepad", "galculator", "org.chamesle.barrel", "carbine-settings"
+	};
 	char path[1100], id[256];
 	struct item *i;
 	size_t n;
