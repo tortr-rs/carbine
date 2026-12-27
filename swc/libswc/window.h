@@ -109,6 +109,8 @@ window_begin_resize(struct window *window, uint32_t edges,
  * focused window until it is NULL again. */
 enum { WINDOW_FOCUS_LAYER, WINDOW_FOCUS_POPUP, WINDOW_FOCUS_LAST };
 void
+window_update_focus(void);
+void
 window_override_focus(unsigned kind, struct compositor_view *view);
 
 #endif

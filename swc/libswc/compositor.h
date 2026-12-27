@@ -117,6 +117,12 @@ compositor_view_destroy(struct compositor_view *view);
 /* NULL if view is not a compositor_view */
 struct compositor_view *
 compositor_view(struct view *view);
+bool
+compositor_locked(void);
+/* the locker's topmost surface, or NULL */
+struct compositor_view *
+compositor_lock_view(void);
+
 struct compositor_view *
 compositor_view_root(struct compositor_view *view);
 

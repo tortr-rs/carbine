@@ -108,8 +108,8 @@
     </request>
   </interface>
 
-  <interface name="desk_shell_v1" version="2">
-    <description summary="for the bar and the dock">
+  <interface name="desk_shell_v1" version="3">
+    <description summary="for the bar, the dock and the lock">
       Only programs started by the compositor see this global. On bind it
       sends the whole state, then changes. Events up to done belong together.
       Ids of apps and windows are never 0 and not reused.
@@ -212,5 +212,20 @@
       <arg name="up" type="int"/>
       <arg name="size" type="int"/>
     </request>
+
+    <request name="lock" since="3">
+      <description summary="lock the screen"/>
+    </request>
+
+    <request name="unlock" since="3">
+      <description summary="the password was right">
+        Ignored from all but the lock program that the compositor started,
+        on the connection it was given.
+      </description>
+    </request>
+
+    <event name="lockable" since="3">
+      <description summary="sent on bind if the screen can be locked"/>
+    </event>
   </interface>
 </protocol>

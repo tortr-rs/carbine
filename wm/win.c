@@ -26,6 +26,7 @@ static struct {
 	struct win *clicked;		/* on the title, last */
 	uint32_t when;
 } grab;
+static struct win *kept;		/* had the keyboard before the lock */
 
 struct app *
 app_new(const char *app_id, struct wl_client *client, pid_t pid)
@@ -338,6 +339,23 @@ win_restore(struct win *w)
 	win_focus(w);
 }
 
+/* The releases of what is held will not come to us. */
+void
+win_lock(void)
+{
+	kept = focused;
+	memset(&grab, 0, sizeof(grab));
+	pressed = B_NONE;
+}
+
+void
+win_unlock(void)
+{
+	if (kept && kept != focused && win_shown(kept))
+		win_focus(kept);
+	kept = NULL;
+}
+
 static void
 fill(struct win *w)
 {
@@ -509,6 +527,8 @@ w_destroy(void *data)
 
 	if (hot == w)
 		hot = NULL;
+	if (kept == w)
+		kept = NULL;
 	if (grab.w == w || grab.clicked == w) {
 		memset(&grab, 0, sizeof(grab));
 		pressed = B_NONE;

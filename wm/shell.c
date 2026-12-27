@@ -367,6 +367,18 @@ s_place(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t x, int3
 			w->docked = (struct swc_rectangle){ x, up, size, size };
 }
 
+static void
+s_lock(struct wl_client *c, struct wl_resource *r)
+{
+	lock();
+}
+
+static void
+s_unlock(struct wl_client *c, struct wl_resource *r)
+{
+	unlock(c);
+}
+
 static const struct desk_shell_v1_interface shell_impl = {
 	.destroy = destroy,
 	.activate = s_activate,
@@ -376,6 +388,8 @@ static const struct desk_shell_v1_interface shell_impl = {
 	.restore = s_restore,
 	.spread = s_spread,
 	.place = s_place,
+	.lock = s_lock,
+	.unlock = s_unlock,
 };
 
 static void
@@ -406,6 +420,8 @@ bind_shell(struct wl_client *c, void *data, uint32_t version, uint32_t id)
 			desk_shell_v1_send_minimised(r, w->id, w->app->id,
 			    win_title(w));
 	send_menu(r);
+	if (version >= 3 && can_lock())
+		desk_shell_v1_send_lockable(r);
 	desk_shell_v1_send_done(r);
 }
 
@@ -528,5 +544,5 @@ shell_init(void)
 	wl_list_init(&shells);
 	wl_display_set_global_filter(server, allowed, NULL);
 	wl_global_create(server, &desk_app_v1_interface, 2, NULL, bind_app);
-	wl_global_create(server, &desk_shell_v1_interface, 2, NULL, bind_shell);
+	wl_global_create(server, &desk_shell_v1_interface, 3, NULL, bind_shell);
 }

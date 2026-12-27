@@ -96,6 +96,12 @@ switched(int go)
 		}
 }
 
+void
+keys_reset(void)
+{
+	switched(0);
+}
+
 /* Our own apps know what Cmd is. */
 bool
 sees_cmd(struct wl_client *c)
@@ -140,6 +146,11 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 	}
 	if (!(mods & SWC_MOD_LOGO))
 		return spreading;
+
+	if (mods == (SWC_MOD_CTRL | SWC_MOD_LOGO) && sym == XKB_KEY_q) {
+		lock();
+		return true;
+	}
 
 	if (sym == XKB_KEY_space) {
 		switched(0);

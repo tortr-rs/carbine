@@ -29,6 +29,7 @@
 
 #include "compositor.h"
 #include "backend.h"
+#include "data_device.h"
 #include "event.h"
 #include "internal.h"
 #include "launch.h"
@@ -43,6 +44,7 @@
 #include "util.h"
 #include "view.h"
 #include "window.h"
+#include "cursor/cursor_data.h"
 
 #include <errno.h>
 #include <math.h>
@@ -103,6 +105,8 @@ static struct {
 	pixman_image_t *background, *overlay;
 	int32_t overlay_x, overlay_y;
 	int dim;
+	bool locked;		  /* only the locker is seen and gets input */
+	struct wl_client *locker; /* NULL: nobody is */
 	struct swc_rectangle cursor;
 	struct swc_frame_stats stats;
 } compositor;
@@ -229,6 +233,39 @@ damage_all(void)
 		damage_box(&(pixman_box32_t){g->x, g->y, g->x + g->width,
 		                             g->y + g->height});
 	}
+}
+
+/* }}} */
+
+/* Lock {{{ */
+
+static bool
+shut_out(struct compositor_view *view)
+{
+	return compositor.locked &&
+	       (!compositor.locker || !view->surface ||
+	        wl_resource_get_client(view->surface->resource) !=
+	            compositor.locker);
+}
+
+bool
+compositor_locked(void)
+{
+	return compositor.locked;
+}
+
+struct compositor_view *
+compositor_lock_view(void)
+{
+	struct compositor_view *view;
+
+	wl_list_for_each(view, &compositor.roots, sibling)
+	{
+		if (view->visible && !shut_out(view)) {
+			return view;
+		}
+	}
+	return NULL;
 }
 
 /* }}} */
@@ -554,6 +591,7 @@ paint_views(struct target *target, pixman_region32_t *damage, bool layers,
 	wl_list_for_each_reverse(view, &compositor.views, link)
 	{
 		if (view->base.screens & screen_mask(target->screen) &&
+		    !shut_out(view) &&
 		    (compositor_view_root(view)->window ? windows : layers)) {
 			paint_view(target, view, damage);
 		}
@@ -566,7 +604,9 @@ paint_background(struct target *target, pixman_region32_t *region)
 	const struct swc_rectangle *g = &target->screen->base.geometry;
 
 	pixman_image_set_clip_region32(target->image, region);
-	if (compositor.background) {
+	if (compositor.locked) {
+		fill_box(target->image, 0xff000000, 0, 0, g->width, g->height);
+	} else if (compositor.background) {
 		pixman_image_composite32(PIXMAN_OP_SRC, compositor.background, NULL,
 		                         target->image, 0, 0, 0, 0, 0, 0, g->width,
 		                         g->height);
@@ -582,8 +622,10 @@ paint_top(struct target *target)
 	struct view *cursor = swc.seat ? &swc.seat->pointer->cursor.view : NULL;
 	pixman_image_t *src;
 
-	paint_ghosts(target->image, g);
-	if (compositor.overlay) {
+	if (!compositor.locked) {
+		paint_ghosts(target->image, g);
+	}
+	if (compositor.overlay && !compositor.locked) {
 		pixman_image_composite32(
 		    PIXMAN_OP_OVER, compositor.overlay, NULL, target->image, 0, 0, 0, 0,
 		    compositor.overlay_x - g->x, compositor.overlay_y - g->y,
@@ -609,6 +651,7 @@ update_screen(struct target *target)
 	pixman_region32_t damage, background;
 	struct timespec t0, t1;
 	uint32_t us;
+	int dim = compositor.locked ? 0 : compositor.dim;
 
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	pixman_region32_init(&damage);
@@ -622,17 +665,17 @@ update_screen(struct target *target)
 	pixman_region32_fini(&background);
 
 	/* what is dimmed goes below the windows */
-	if (compositor.dim) {
+	if (dim) {
 		paint_views(target, &damage, true, false);
 		pixman_region32_translate(&damage, -g->x, -g->y);
 		pixman_image_set_clip_region32(target->image, &damage);
 		pixman_region32_translate(&damage, g->x, g->y);
 		pixman_image_fill_boxes(
 		    PIXMAN_OP_OVER, target->image,
-		    &(pixman_color_t){.alpha = compositor.dim * 257}, 1,
+		    &(pixman_color_t){.alpha = dim * 257}, 1,
 		    &(pixman_box32_t){0, 0, g->width, g->height});
 	}
-	paint_views(target, &damage, !compositor.dim, true);
+	paint_views(target, &damage, !dim, true);
 	pixman_region32_translate(&damage, -g->x, -g->y);
 	pixman_image_set_clip_region32(target->image, &damage);
 	paint_top(target);
@@ -795,6 +838,9 @@ update_visible(struct compositor_view *view)
 		view->visible = visible;
 		compositor.restacked = true;
 		changed(view);
+		if (compositor.locked) {
+			window_update_focus();
+		}
 	}
 	wl_list_for_each(child, &view->children, sibling) update_visible(child);
 }
@@ -1039,7 +1085,8 @@ part_at(int32_t x, int32_t y, enum swc_part *part)
 	restack();
 	wl_list_for_each(view, &compositor.views, link)
 	{
-		if (view->ghost || compositor_view_root(view)->look.scaled) {
+		if (view->ghost || shut_out(view) ||
+		    compositor_view_root(view)->look.scaled) {
 			continue;
 		}
 		r = content_rectangle(view);
@@ -1329,7 +1376,8 @@ clip_views(void)
 	wl_list_for_each(view, &compositor.views, link)
 	{
 		pixman_region32_copy(&view->clip, &compositor.opaque);
-		if (view->base.buffer && plain(compositor_view_root(view))) {
+		if (view->base.buffer && !shut_out(view) &&
+		    plain(compositor_view_root(view))) {
 			opaque_region(view, &opaque);
 			pixman_region32_union(&compositor.opaque, &compositor.opaque,
 			                      &opaque);
@@ -1483,6 +1531,23 @@ swc_set_background(const struct swc_picture *picture)
 }
 
 EXPORT void
+swc_set_lock(bool locked, struct wl_client *client)
+{
+	compositor.locked = locked;
+	compositor.locker = locked ? client : NULL;
+	compositor.wm_pointer = false;
+	if (locked) {
+		data_device_cancel_drag();
+	}
+	pointer_set_focus(swc.seat->pointer, NULL);
+	if (locked) { /* a client's cursor surface can show anything */
+		pointer_set_cursor(swc.seat->pointer, cursor_left_ptr);
+	}
+	window_update_focus();
+	damage_all();
+}
+
+EXPORT void
 swc_set_dim(int alpha)
 {
 	if (compositor.dim != alpha) {
@@ -1602,8 +1667,8 @@ handle_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
 	if (swc.seat->pointer->buttons.size > 0 && !compositor.wm_pointer) {
 		return false;
 	}
-	compositor.wm_pointer =
-	    swc.manager->motion && swc.manager->motion(time, x, y);
+	compositor.wm_pointer = !compositor.locked && swc.manager->motion &&
+	                        swc.manager->motion(time, x, y);
 	pointer_set_focus(swc.seat->pointer, compositor.wm_pointer
 	                                         ? NULL
 	                                         : compositor_view_at(x, y));
@@ -1615,7 +1680,7 @@ static bool
 handle_button(struct pointer_handler *handler, uint32_t time,
               struct button *button, uint32_t state)
 {
-	return swc.manager->button &&
+	return !compositor.locked && swc.manager->button &&
 	       swc.manager->button(time, button->press.value, state);
 }
 

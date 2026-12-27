@@ -119,6 +119,12 @@ swc_set_cursor(const struct swc_cursor *cursor);
 void
 swc_set_background(const struct swc_picture *picture);
 
+/**
+ * While locked only the surfaces of client are painted, over black, and get
+ * input; with no client there is just black.  The manager hears of no input.
+ */
+void swc_set_lock(bool locked, struct wl_client *client);
+
 /* Darken all but the windows, 0-255. Windows are above everything meanwhile. */
 void
 swc_set_dim(int alpha);

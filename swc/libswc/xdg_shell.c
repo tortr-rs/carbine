@@ -662,6 +662,9 @@ grab_button(struct pointer_handler *handler, uint32_t time,
 	struct xdg_popup *popup, *tmp;
 	struct compositor_view *view;
 
+	if (compositor_locked()) {
+		return false;
+	}
 	if (state != WL_POINTER_BUTTON_STATE_PRESSED) {
 		return true; /* of a press that dismissed the popups */
 	}

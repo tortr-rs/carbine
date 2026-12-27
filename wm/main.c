@@ -5,6 +5,7 @@
  */
 
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <X11/Xcursor/Xcursor.h>
@@ -23,7 +24,7 @@
 struct wl_display *server;
 struct swc_screen *screen;
 
-/* The bar and the dock: started again whenever they end. */
+/* The bar, the dock and, while locked, the lock: started again if they end. */
 static struct part {
 	const char *name;
 	pid_t pid;
@@ -31,7 +32,9 @@ static struct part {
 	struct wl_listener gone;
 	struct wl_event_source *timer;
 	int fails;
-} parts[] = { { "bar" }, { "dock" } };
+} parts[] = { { "bar" }, { "dock" }, { "lock" } };
+enum { LOCK = 2 };
+static int locked;
 
 char here[PATH_MAX];		/* where our own program is */
 
@@ -52,6 +55,8 @@ part_gone(struct wl_listener *l, void *data)
 	struct part *p = wl_container_of(l, p, gone);
 
 	p->client = NULL;
+	if (p == &parts[LOCK] && locked)
+		swc_set_lock(true, NULL);
 }
 
 static void
@@ -65,20 +70,49 @@ child(void)
 	signal(SIGPIPE, SIG_DFL);
 }
 
-/* in the child: installed, all in one directory, or as built */
-static void
-run(const char *name)
+/* installed, all in one directory, or as built in dir */
+static int
+find_part(const char *dir, const char *name, char *path, size_t size)
 {
 	static const char *const where[] = { "../libexec", ".", "" };
-	char path[PATH_MAX + 64];
 	size_t i;
 
 	for (i = 0; i < nitems(where); i++) {
-		snprintf(path, sizeof(path), "%s/%s%s/carbine-%s", here, where[i],
-		    i == 2 ? name : "", name);
-		execl(path, name, NULL);
+		snprintf(path, size, "%s/%s%s/carbine-%s", here, where[i],
+		    i == 2 ? dir : "", name);
+		if (access(path, X_OK) == 0)
+			return 1;
 	}
+	return 0;
+}
+
+/* in the child */
+static void
+run(const char *name)
+{
+	char path[PATH_MAX + 64];
+
+	if (find_part(name, name, path, sizeof(path)))
+		execl(path, name, NULL);
 	_exit(127);
+}
+
+/* Without a checker that can read the password nobody would get in again. */
+int
+can_lock(void)
+{
+	char path[PATH_MAX + 64];
+
+	if (!find_part("lock", "lock", path, sizeof(path)) ||
+	    !find_part("lock", "check", path, sizeof(path)))
+		return 0;
+#ifdef LOCK_TEST		/* a build of its own, for wm/test */
+	return 1;
+#else
+	struct stat st;
+
+	return stat(path, &st) == 0 && st.st_uid == 0 && (st.st_mode & S_ISUID);
+#endif
 }
 
 static pid_t finder;
@@ -101,6 +135,10 @@ start(void *data)
 	char num[16];
 	int sv[2];
 
+	if (p == &parts[LOCK] && !locked)
+		return 0;
+	if (p->client)		/* the last one may not have hung up yet */
+		wl_client_destroy(p->client);
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0)
 		return 0;
 	switch (p->pid = fork()) {
@@ -117,11 +155,47 @@ start(void *data)
 		if ((p->client = wl_client_create(server, sv[0]))) {
 			p->gone.notify = part_gone;
 			wl_client_add_destroy_listener(p->client, &p->gone);
+			if (p == &parts[LOCK])
+				swc_set_lock(true, p->client);
 		} else
 			close(sv[0]);
 	}
 	close(sv[1]);
 	return 0;
+}
+
+void
+lock(void)
+{
+	if (locked)
+		return;
+	if (!can_lock()) {
+		fprintf(stderr, "carbine: no setuid carbine-check: not locking\n");
+		return;
+	}
+	locked = 1;
+	keys_reset();
+	spread(0);
+	if (finder > 0)
+		kill(finder, SIGTERM);
+	win_lock();
+	cursor(NULL);
+	swc_set_lock(true, NULL);
+	parts[LOCK].fails = 0;
+	start(&parts[LOCK]);
+}
+
+/* Only the lock that we started may, over the connection we gave it. */
+void
+unlock(const struct wl_client *c)
+{
+	if (!locked || c != parts[LOCK].client)
+		return;
+	locked = 0;
+	parts[LOCK].pid = 0;
+	wl_event_source_timer_update(parts[LOCK].timer, 0);
+	swc_set_lock(false, NULL);
+	win_unlock();
 }
 
 static int
@@ -140,14 +214,17 @@ reap(int sig, void *data)
 			if (p->pid != pid)
 				continue;
 			p->pid = 0;
+			if (i == LOCK && !locked)
+				continue;
 			if (WIFEXITED(st) && WEXITSTATUS(st) == 127) {
 				fprintf(stderr, "carbine: no %s\n", p->name);
-				continue;
+				if (i != LOCK)	/* the screen waits for it */
+					continue;
 			}
 			fprintf(stderr, "carbine: the %s ended, starting it again\n",
 			    p->name);
 			/* 0.2 s, and longer if it keeps failing */
-			wl_event_source_timer_update(p->timer, 200 << MIN(p->fails++, 6));
+			wl_event_source_timer_update(p->timer, 200 << MIN(p->fails++, i == LOCK ? 3 : 6));
 		}
 	}
 	return 0;
@@ -255,10 +332,13 @@ main(int argc, char *argv[])
 	struct wl_event_loop *loop;
 	size_t i, n = sizeof(here);
 	const char *sock;
+	int lockit;
 
 	if (sysctl(mib, 4, here, &n, NULL, 0) == 0 && strrchr(here, '/'))
 		*strrchr(here, '/') = '\0';
 	signal(SIGPIPE, SIG_IGN);
+	if ((lockit = argc > 1 && strcmp(argv[1], "-l") == 0))
+		argc--, argv++;
 	if (!getenv("XDG_RUNTIME_DIR")) {
 		fprintf(stderr, "carbine: XDG_RUNTIME_DIR is not set\n");
 		return 1;
@@ -288,6 +368,8 @@ main(int argc, char *argv[])
 		parts[i].timer = wl_event_loop_add_timer(loop, start, &parts[i]);
 		start(&parts[i]);
 	}
+	if (lockit)
+		lock();
 	if (argc > 1 && fork() == 0) {
 		child();
 		execvp(argv[1], argv + 1);

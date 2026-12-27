@@ -11,7 +11,7 @@ WP=	${PREFIX}/share/wayland-protocols
 .MAIN: all
 
 # on kit, each with a Makefile of its own
-.for d in kit bar dock find term files edit
+.for d in kit bar dock find lock term files edit
 .if exists(${d}/Makefile)
 PARTS+=	${d}
 .endif
@@ -109,8 +109,15 @@ ${O}/carbine: ${WMOBJ} ${O}/libswc.a ${O}/libwld.a ${O}/kit/libkit.a
 	${CC} -o ${.TARGET} ${WMOBJ} ${O}/libswc.a ${O}/libwld.a \
 	    ${O}/kit/libkit.a ${WLIB} -lwayland-client -lwayland-cursor -lm
 
+# for wm/test only: locks with a checker that is not setuid
+${O}/locktest/carbine: ${O}/carbine wm/main.c
+	mkdir -p ${O}/locktest
+	${CC} ${CFLAGS} -DLOCK_TEST -Iswc/libswc -Ikit ${WCF} -c -o ${O}/locktest/main.o wm/main.c
+	${CC} -o ${.TARGET} ${O}/locktest/main.o ${WMOBJ:N*/main.o} ${O}/libswc.a \
+	    ${O}/libwld.a ${O}/kit/libkit.a ${WLIB} -lwayland-client -lwayland-cursor -lm
+
 # in memory, with a few windows of kit's demo
-test: all
+test: all ${O}/locktest/carbine
 	sh wm/test ${O}
 	cd term && ${MAKE} test
 
@@ -123,6 +130,8 @@ install: all
 	mkdir -p ${BIN} ${LIBEXEC} ${DATA}
 	install -s ${O}/carbine ${O}/swc-launch ${BIN}
 	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${O}/find/carbine-find ${LIBEXEC}
+	install -s ${O}/lock/carbine-lock ${LIBEXEC}
+	install -s -m 4555 ${O}/lock/carbine-check ${LIBEXEC}	# root's, or no locking
 	install -s ${O}/term/barrel ${BIN}
 	mkdir -p ${APPS}
 	install -m 644 term/org.chamesle.barrel.desktop ${APPS}

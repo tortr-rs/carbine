@@ -138,21 +138,7 @@ leave(struct kitem *i)
 static void
 lock(struct kitem *i)
 {
-	k_spawn((char *[]){ "carbine-lock", NULL });
-}
-
-static int
-have(const char *prog)
-{
-	char path[1024], *p = getenv("PATH"), *d, *dup;
-	int ok = 0;
-
-	for (dup = p = strdup(p ? p : ""); !ok && (d = strsep(&p, ":")); ) {
-		snprintf(path, sizeof path, "%s/%s", d, prog);
-		ok = access(path, X_OK) == 0;
-	}
-	free(dup);
-	return ok;
+	sh_lock();
 }
 
 /* drawing */
@@ -258,7 +244,7 @@ pull(int i)
 		if (n == 0)
 			netmenu[0] = (struct kitem){ "Not connected", .flags = KOFF };
 	} else if (spots[i].menu == logomenu)
-		logomenu[4].flags = have("carbine-lock") ? 0 : KOFF;
+		logomenu[4].flags = sh_lockable ? 0 : KOFF;
 	k_popup(bar, spots[i].x, look.menubar, spots[i].menu, closed, NULL);
 	open = i;
 	k_dirty(bar);

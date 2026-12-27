@@ -1,6 +1,6 @@
 carbine, the compositor of the desktop
 
-	swc-launch carbine [program [argument ...]]
+	swc-launch carbine [-l] [program [argument ...]]
 
 starts it on a console. Where the picture goes is chosen when it starts: a DRM
 device if one opens, else the console's own framebuffer, vt(4). SWC_VT=1 skips
@@ -13,6 +13,11 @@ and gives the console back.
 	CARBINE_BACKGROUND=FILE.png	another wallpaper
 	XCURSOR_THEME, XCURSOR_SIZE	cursors, else Adwaita at 24
 
+With -l it starts locked; the logo menu's Lock and Ctrl+Cmd+Q lock too. The
+lock is carbine-lock, and locking needs carbine-check, installed setuid root,
+which alone reads the password; without it nothing locks. Other consoles can
+still be switched to.
+
 KEYS
 
 Cmd is the Super key.
@@ -22,6 +27,7 @@ Cmd is the Super key.
 	F3, Ctrl+Up		all windows side by side, and back
 	Cmd+H, Cmd+Alt+H	hide the app, or the others
 	Cmd+M, Cmd+W, Cmd+Q	minimise, close, quit
+	Ctrl+Cmd+Q		lock
 	Ctrl+Alt+F1 to F12	other consoles
 
 Then the shortcuts in the app's menus. What is left goes to our own apps as it

@@ -69,7 +69,16 @@ update_keyboard_focus(void)
 			view = override[i].view;
 		}
 	}
+	if (compositor_locked()) {
+		view = compositor_lock_view();
+	}
 	keyboard_set_focus(swc.seat->keyboard, view);
+}
+
+void
+window_update_focus(void)
+{
+	update_keyboard_focus();
 }
 
 static void

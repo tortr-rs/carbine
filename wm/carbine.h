@@ -74,6 +74,9 @@ extern char here[];			/* directory of this program */
 int	is_shell(const struct wl_client *);
 void	launcher(void);			/* the launcher, open or shut */
 void	cursor(const char *);
+int	can_lock(void);
+void	lock(void);
+void	unlock(const struct wl_client *);
 
 /* win.c */
 extern struct wl_list apps, wins;
@@ -103,6 +106,8 @@ void	win_adopt(struct app *);
 void	usable_changed(void *);
 bool	motion(uint32_t, int32_t, int32_t);
 bool	button(uint32_t, uint32_t, uint32_t);
+void	win_lock(void);
+void	win_unlock(void);
 
 /* frame.c */
 extern const int TITLE, DIM;
@@ -138,3 +143,4 @@ void	choose(struct app *, uint32_t);
 /* keys.c */
 bool	key(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 bool	sees_cmd(struct wl_client *);
+void	keys_reset(void);

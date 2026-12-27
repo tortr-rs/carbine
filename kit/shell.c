@@ -17,6 +17,7 @@ struct kitem *sh_menus;
 uint32_t sh_menuapp;
 
 static struct desk_shell_v1 *shell;
+int sh_lockable;
 static struct flat *flat;
 static int nflat, fresh;
 static uint32_t newapp;
@@ -199,15 +200,22 @@ ev_done(void *u, struct desk_shell_v1 *s)
 	changed();
 }
 
+static void
+ev_lockable(void *u, struct desk_shell_v1 *s)
+{
+	sh_lockable = 1;
+}
+
 static const struct desk_shell_v1_listener listener = {
-	ev_app, ev_state, ev_gone, ev_min, ev_restored, ev_begin, ev_item, ev_done
+	ev_app, ev_state, ev_gone, ev_min, ev_restored, ev_begin, ev_item, ev_done,
+	ev_lockable
 };
 
 static void
 global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uint32_t v)
 {
 	if (strcmp(iface, desk_shell_v1_interface.name) == 0 && shell == NULL)
-		shell = wl_registry_bind(r, name, &desk_shell_v1_interface, MIN(v, 2));
+		shell = wl_registry_bind(r, name, &desk_shell_v1_interface, MIN(v, 3));
 }
 
 static void global_gone(void *u, struct wl_registry *r, uint32_t name) {}
@@ -238,3 +246,19 @@ sh_place(uint32_t w, int x, int up, int size)
 }
 
 void sh_spread(void) { if (shell) desk_shell_v1_spread(shell); }
+
+void
+sh_lock(void)
+{
+	if (shell && sh_lockable)
+		desk_shell_v1_lock(shell);
+}
+
+void
+sh_unlock(void)
+{
+	if (shell && desk_shell_v1_get_version(shell) >= 3) {
+		desk_shell_v1_unlock(shell);
+		wl_display_roundtrip(dpy);	/* before we are gone */
+	}
+}

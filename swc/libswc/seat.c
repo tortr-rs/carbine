@@ -399,7 +399,8 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 				break;
 			}
 			swiped += libinput_event_gesture_get_dy(event.g);
-			if (fabs(swiped) >= SWIPE_LENGTH && swc.manager->swipe) {
+			if (fabs(swiped) >= SWIPE_LENGTH && swc.manager->swipe &&
+			    !compositor_locked()) {
 				swc.manager->swipe(swiped < 0 ? 1 : -1);
 			}
 			break;

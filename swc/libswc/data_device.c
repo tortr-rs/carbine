@@ -172,6 +172,12 @@ drag_button(struct pointer_handler *handler, uint32_t time,
 	return true;
 }
 
+void
+data_device_cancel_drag(void)
+{
+	drag_end(false);
+}
+
 static void
 handle_source_destroy(struct wl_listener *listener, void *data)
 {
@@ -198,7 +204,8 @@ start_drag(struct wl_client *client, struct wl_resource *resource,
 	struct button *button = pointer_get_button(pointer, serial);
 	struct surface *icon;
 
-	if (drag.data_device || !button || pointer->focus.client != client) {
+	if (drag.data_device || !button || pointer->focus.client != client ||
+	    compositor_locked()) {
 		if (source_resource) {
 			wl_data_source_send_cancelled(source_resource);
 		}

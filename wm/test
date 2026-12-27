@@ -9,7 +9,7 @@ mkdir -p $dir/data/applications
 printf '[Desktop Entry]\nName=Two Zebras\nExec=touch %s/ran\n' $dir >$dir/data/applications/zebras.desktop
 "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
 pid=$!
-trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $dir' EXIT
+trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf $dir' EXIT
 bad=0
 
 say() {
@@ -65,4 +65,76 @@ if [ -e $dir/ran ]; then echo 'ok	Cmd+Space finds a program and starts it'; else
 say 'key down Super_L' 'key tap q' 'key up Super_L' >/dev/null
 is 'Cmd+Q quits' ''
 kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }
+
+# The lock, in the build that takes a checker which is not setuid.
+if [ -x "$out/locktest/carbine" ]; then
+	kill $pid; wait $pid 2>/dev/null
+	mkdir $dir/bin
+	cp "$out/locktest/carbine" "$out/bar/carbine-bar" "$out/dock/carbine-dock" \
+	    "$out/find/carbine-find" "$out/lock/carbine-lock" $dir/bin/
+	printf '#!/bin/sh\nread -r p; [ "$p" = sesame ] && exit 0; sleep 1; exit 1\n' >$dir/bin/carbine-check
+	chmod +x $dir/bin/carbine-check
+	rm $dir/ran
+	ok() {
+		if eval "$2"; then echo "ok	$1"; else echo "NOT	$1"; bad=1; fi
+	}
+	up() {
+		i=0
+		until [ -n "$(top 2>/dev/null)" ]; do
+			i=$((i + 1)); [ $i -gt 50 ] && break; sleep .1
+		done
+		sleep 1.5
+	}
+	type() {
+		for c; do say "key tap $c" >/dev/null; done
+	}
+	cmd() {
+		say 'key down Super_L' "key tap $1" 'key up Super_L' >/dev/null
+	}
+	# our own children by name, from ps
+	child() {
+		ps -ax -o pid= -o ppid= -o comm= | awk -v p=$pid -v n=$1 '$2 == p && $3 == n { print $1 }'
+	}
+	locker() { child carbine-lock; }
+
+	$dir/bin/carbine -l "$out/term/barrel" -e sh -c "read x; echo \"\$x\" >$dir/typed" >$dir/log 2>&1 &
+	pid=$!
+	up
+	was=$(top)
+	ok 'starts locked, with a lock program' '[ -n "$(locker)" ]'
+	type n o Return; sleep 2.5
+	cmd w; cmd Tab; cmd q; cmd space; type z e b Return
+	set -- $was
+	say "move $(($1 + $3 / 2)) $(($2 - 11))" 'button down' "move 100 500" 'button up' 'button click' >/dev/null
+	sleep .5
+	ok 'keys and clicks do not reach a window' '[ "$(top)" = "$was" ] && [ ! -e $dir/typed ]'
+	ok 'Cmd+Space starts nothing' '[ ! -e $dir/ran ] && [ -z "$(child carbine-find)" ]'
+	old=$(locker)
+	kill $old; sleep 1.5
+	new=$(locker)
+	ok 'killed, the lock program comes back' '[ -n "$new" ] && [ "$new" != "$old" ]'
+	cmd w; sleep .3
+	ok 'and the screen stayed locked' '[ "$(top)" = "$was" ]'
+	type Escape s e s a m e Return; sleep 1.5	# Cmd+W typed a w
+	ok 'the right password unlocks' '[ -z "$(locker)" ]'
+	say 'key down Super_L' 'key down Control_L' 'key tap q' 'key up Control_L' 'key up Super_L' >/dev/null
+	sleep 1.5
+	ok 'Ctrl+Cmd+Q locks' '[ -n "$(locker)" ]'
+	type s e s a m e Return; sleep 1.5
+	type h i Return; sleep .5
+	ok 'the focus comes back' '[ "$(cat $dir/typed 2>/dev/null)" = hi ]'
+	kill $pid; wait $pid 2>/dev/null
+
+	# with a lock program that shows nothing the screen is black, window or not
+	printf '#!/bin/sh\nexec sleep 20\n' >$dir/bin/carbine-lock
+	for p in "$out/kit/demo" true; do
+		$dir/bin/carbine -l $p >$dir/log 2>&1 &
+		pid=$!
+		sleep 3
+		say "shot $dir/$(basename $p).png" >/dev/null
+		l=$(child sleep)
+		kill $pid $l; wait $pid 2>/dev/null
+	done
+	ok 'no window contents are shown' 'cmp -s $dir/demo.png $dir/true.png'
+fi
 exit $bad

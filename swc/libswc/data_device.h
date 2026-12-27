@@ -38,6 +38,8 @@ struct data_device {
 	struct wl_list resources;
 };
 
+void
+data_device_cancel_drag(void);
 struct data_device *
 data_device_create(void);
 void

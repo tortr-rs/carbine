@@ -22,6 +22,7 @@
  */
 
 #include "bindings.h"
+#include "compositor.h"
 #include "internal.h"
 #include "keyboard.h"
 #include "pointer.h"
@@ -191,8 +192,10 @@ handle_key(struct keyboard *keyboard, uint32_t time, struct key *key,
 	bool ours = state || key->press.data == &taken;
 
 	if (ours && swc.manager->key &&
-	    (swc.manager->key(time, key->press.value, base_keysym(key->press.value),
-	                      keyboard->modifiers, state) ||
+	    ((!compositor_locked() &&
+	      swc.manager->key(time, key->press.value,
+	                       base_keysym(key->press.value), keyboard->modifiers,
+	                       state)) ||
 	     !state)) {
 		key->press.data = &taken;
 		return true;
