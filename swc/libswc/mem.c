@@ -227,6 +227,10 @@ present(struct primary_plane *plane, struct wld_buffer *buffer,
 		--mem.refuse;
 		return -EINVAL;
 	}
+	if (plane->waits) { /* as KMS has it */
+		ERROR("Could not show frame: one is under way\n");
+		return -EBUSY;
+	}
 	backend_frame_later(plane);
 	return 0;
 }

@@ -737,6 +737,12 @@ update_screen(struct target *target)
 		gpu_begin(&target->gpu, target->image, &damage, g);
 		paint(target, &damage);
 	} while (!gpu_end(target->gpu, &target->screen->planes.primary.gpu_frame));
+	if (target->pending) { /* it is for a picture, and is shown after that */
+		target->due = true;
+		pixman_region32_fini(&damage);
+		return;
+	}
+	gpu_shows(target->gpu);
 	pixman_region32_clear(&target->damage);
 
 	target->pending = true;
@@ -1836,6 +1842,7 @@ handle_swc_event(struct wl_listener *listener, void *data)
 		{
 			if ((target = target_get(screen))) {
 				target->pending = false;
+				gpu_shown(target->gpu);
 			}
 		}
 		damage_all();

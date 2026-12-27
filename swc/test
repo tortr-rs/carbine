@@ -3,7 +3,7 @@
 out=$(cd "$1" && pwd) || exit 1
 [ -w /dev/dri/renderD128 ] || { echo '--	no GPU here'; exit 0; }
 dir=$(mktemp -d /tmp/gputest.XXXXXX) || exit 1
-export XDG_RUNTIME_DIR=$dir SWC_HEADLESS=800x600 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
+export HOME=$dir XDG_RUNTIME_DIR=$dir SWC_HEADLESS=800x600 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
 unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf $dir' EXIT
 bad=0 pid=
@@ -75,8 +75,16 @@ show() {
 	i=0
 	until [ -s $dir/said ]; do i=$((i + 1)); [ $i -gt 50 ] && break; sleep .1; done
 }
-start 1 "$out/kit/demo"
 clients=
+start 1
+show any 40
+say 'key down Super_L' 'key down Shift_L' 'key tap 3' 'key up Shift_L' 'key up Super_L' >/dev/null
+sleep 1
+for f in $dir/Pictures/Screenshot*.png; do
+	ok 'a screenshot has what the GPU painted' '"$out/gputest" same $dir/shm.png "$f" 0 $x $y $w $h >/dev/null && say compare | grep -q ^ok'
+done
+kill $clients; wait $clients 2>/dev/null; clients=
+start 1 "$out/kit/demo"
 alike 'the GPU paints a window as pixman does' 1
 show any 5
 alike 'a buffer of the GPU' 2
@@ -92,6 +100,7 @@ say 'key tap F3' >/dev/null; alike 'and back' 5; sleep .3
 say 'key down Super_L' 'key tap Tab' >/dev/null; alike 'the switcher' 1; say 'key up Super_L' >/dev/null
 super m; alike 'a window runs into the dock' 10; sleep .3
 super Tab; alike 'and out of it' 10; sleep .3
+ok 'pictures of the screen do not cost a frame' '! grep "Could not show" $dir/log'
 say "shot $dir/gpu.png" break "shot $dir/broken.png" >/dev/null
 ok 'after an error pixman goes on' 'grep -q "does not paint any more" $dir/log && say compare | grep -q "does not paint$" &&
     "$out/gputest" same $dir/gpu.png $dir/broken.png 3 0 0 800 600 >/dev/null'

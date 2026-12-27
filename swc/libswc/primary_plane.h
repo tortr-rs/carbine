@@ -49,6 +49,7 @@ struct primary_plane {
 	bool gpu;           /* was the last one */
 
 	struct wl_event_source *timer;
+	bool waits; /* for the timer */
 	uint32_t last_frame;
 };
 

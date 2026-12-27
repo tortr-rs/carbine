@@ -71,7 +71,10 @@ gpu_begin(struct gpu_screen **screen, pixman_image_t *image,
  * is 0 if pixman has painted or there is no screen. */
 bool
 gpu_end(struct gpu_screen *screen, uint32_t *framebuffer);
-/* the last frame is on the screen, or will never be */
+/* the last frame goes to the screen */
+void
+gpu_shows(struct gpu_screen *screen);
+/* it is there, or will never be */
 void
 gpu_shown(struct gpu_screen *screen);
 void

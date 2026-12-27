@@ -1101,9 +1101,16 @@ gpu_end(struct gpu_screen *screen, uint32_t *framebuffer)
 		gpu.lost = true;
 		return false;
 	}
-	screen->next = screen->drawn;
-	*framebuffer = screen->next->id;
+	*framebuffer = screen->drawn->id;
 	return true;
+}
+
+void
+gpu_shows(struct gpu_screen *screen)
+{
+	if (screen) {
+		screen->next = screen->drawn;
+	}
 }
 
 void
