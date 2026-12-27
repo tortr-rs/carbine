@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Firefox's own bars in the colours of kit/look.c */
+@-moz-document url("chrome://browser/content/browser.xhtml") {
+	:root {
+		--toolbox-bgcolor: #a8a8a8 !important;
+		--toolbar-bgcolor: transparent !important;
+		--toolbar-color: #000 !important;
+		--toolbar-field-background-color: #fff !important;
+		--toolbar-field-color: #000 !important;
+		--toolbar-field-focus-background-color: #fff !important;
+		--tab-border-radius: 5px !important;
+		--toolbarbutton-border-radius: 4px !important;
+		--tab-min-height: 24px !important;
+		--urlbar-min-height: 26px !important;
+		--arrowpanel-background: #fff !important;
+		--arrowpanel-color: #000 !important;
+	}
+	#navigator-toolbox { background: linear-gradient(#a8a8a8, #bdbdbd 30px, #a7a7a7) !important; border-bottom: 1px solid #515151 !important; }
+	#navigator-toolbox:-moz-window-inactive { background: linear-gradient(#d8d8d8, #e4e4e4 30px, #d8d8d8) !important; border-bottom-color: #878787 !important; }
+	#TabsToolbar, #nav-bar, #PersonalToolbar { background: none !important; border: none !important; box-shadow: none !important; color: #000 !important; }
+	#nav-bar { padding-block: 1px 3px !important; }
+
+	.tab-background { border: 1px solid #7a7a7a !important; border-radius: 5px !important; background: linear-gradient(#c4c4c4, #b0b0b0) !important; box-shadow: none !important; margin-block: 3px 2px !important; outline: none !important; }
+	.tabbrowser-tab:hover .tab-background { background: linear-gradient(#d4d4d4, #c0c0c0) !important; }
+	.tab-background[selected] { background: linear-gradient(#fefefe, #dcdcdc) !important; border-color: #5a5a5a !important; }
+	.tab-label { color: #000 !important; }
+
+	#urlbar-background, .urlbar-background, #searchbar { background: #fff !important; border: 1px solid #8a8a8a !important; border-top-color: #5f5f5f !important; border-radius: 13px !important; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .25) !important; outline: none !important; }
+	#urlbar[focused] #urlbar-background, #urlbar[focused] .urlbar-background { border-color: #6a96d0 !important; box-shadow: 0 0 0 2px rgba(91, 155, 234, .65) !important; }
+	#urlbar[breakout-extend] #urlbar-background, #urlbar[breakout-extend] .urlbar-background { border-radius: 8px !important; }
+
+	#back-button > .toolbarbutton-icon, #forward-button > .toolbarbutton-icon, #stop-reload-button .toolbarbutton-icon,
+	#sidebar-button > .toolbarbutton-badge-stack, #PanelUI-menu-button > .toolbarbutton-badge-stack {
+		background: linear-gradient(#fefefe, #d5d5d5 50%, #b8b8b8) !important; border: 1px solid #6a6a6a !important; border-radius: 4px !important;
+		width: 27px !important; height: 23px !important; padding: 3px 5px !important; box-sizing: border-box !important; box-shadow: 0 1px rgba(255, 255, 255, .45) !important;
+	}
+	#back-button { margin-inline-end: 0 !important; padding-inline-end: 0 !important; }
+	#back-button > .toolbarbutton-icon { border-start-end-radius: 0 !important; border-end-end-radius: 0 !important; }
+	#forward-button { margin-inline-start: -1px !important; padding-inline-start: 0 !important; }
+	#forward-button > .toolbarbutton-icon { border-start-start-radius: 0 !important; border-end-start-radius: 0 !important; }
+}
