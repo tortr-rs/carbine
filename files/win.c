@@ -22,6 +22,7 @@
 
 #include "../dock/dock.h"
 #include "files.h"
+#include "usb.h"
 
 #define ICON	64
 
@@ -31,9 +32,12 @@ struct fwin *wins, *front;
 int showhidden;
 static int lastview = KGRID;
 
+static void sides_fill(void);
+
 static struct place {
 	const char *title, *icon;
 	char	path[PATH_MAX];
+	int	stick;			/* 1 + its number, or 0 */
 } places[64];
 static int nplaces;
 
@@ -379,6 +383,17 @@ place(const char *title, const char *icon, const char *path)
 	strlcpy(places[nplaces++].path, path ? path : "", PATH_MAX);
 }
 
+/* a stick that is there already */
+static int
+shown(const char *dir)
+{
+	int i;
+
+	for (i = 0; i < nsticks && strcmp(sticks[i].dir, dir) != 0; i++)
+		;
+	return i < nsticks;
+}
+
 static void
 places_read(void)
 {
@@ -400,10 +415,16 @@ places_read(void)
 	place("Applications", "folder-applications", APPDIR);
 	place("DEVICES", NULL, NULL);
 	place("Chamesle", "drive-harddisk", "/");
+	sticks_read();
+	for (j = 0; j < nsticks && nplaces < (int)(sizeof places / sizeof *places); j++) {
+		places[nplaces] = (struct place){ intern(sticks[j].name), "drive-removable-media", "", j + 1 };
+		strlcpy(places[nplaces++].path, sticks[j].dir, PATH_MAX);
+	}
 	n = getmntinfo(&m, MNT_NOWAIT);
 	for (j = 0; j < n; j++) {
 		dir = m[j].f_mntonname;
-		if (strncmp(dir, "/media/", 7) == 0 || strncmp(dir, "/mnt/", 5) == 0 || strcmp(dir, "/mnt") == 0)
+		if (!shown(dir) && (strncmp(dir, "/media/", 7) == 0 || strncmp(dir, "/mnt/", 5) == 0 ||
+		    strcmp(dir, "/mnt") == 0))
 			place(intern(strrchr(dir, '/') + 1), "drive-removable-media", dir);
 	}
 }
@@ -414,6 +435,8 @@ side_cell(struct kw *l, int row, int col, struct kcell *c)
 	strlcpy(c->text, places[row].title, sizeof c->text);
 	c->icon = places[row].icon;
 	c->head = c->icon == NULL;
+	if (places[row].stick && places[row].path[0])
+		c->button = "eject";
 }
 
 static void
@@ -429,14 +452,94 @@ side_mark(struct fwin *w)
 }
 
 static void
+sides_fill(void)
+{
+	struct fwin *w;
+
+	places_read();
+	for (w = wins; w; w = w->up) {
+		k_list_rows(w->side, nplaces);
+		side_mark(w);
+	}
+}
+
+/* nothing of ours may sit on a stick that is leaving */
+static void
+leave(const char *disk)
+{
+	struct fwin *w;
+	size_t n;
+	int i;
+
+	for (i = 0; i < nsticks; i++) {
+		if (strcmp(sticks[i].disk, disk) != 0 || (n = strlen(sticks[i].dir)) == 0)
+			continue;
+		for (w = wins; w; w = w->up)
+			if (strncmp(w->dir, sticks[i].dir, n) == 0 && (w->dir[n] == '/' || w->dir[n] == 0))
+				win_go(w, home(), 0);
+	}
+}
+
+static void
+mounted(const char *why, const char *dir, void *u)
+{
+	struct fwin *w;
+
+	sides_fill();
+	for (w = wins; w && w != u; w = w->up)
+		;
+	if (w && why)
+		win_message(w, "It could not be opened", why);
+	else if (w)
+		win_go(w, dir, 1);
+}
+
+static void
+ejected(const char *why, const char *disk, void *u)
+{
+	sides_fill();
+	if (why && front)
+		win_message(front, "It was not ejected", why);
+}
+
+static void
 side_select(struct kw *l)
 {
 	struct fwin *w = l->u;
 	int i = k_list_next(l, -1);
 
+	if (i < 0)
+		return;
+	if (places[i].stick && !places[i].path[0])
+		stick_mount(&sticks[places[i].stick - 1], mounted, w);
 	/* side_mark() selects the folder we are in, which does nothing here */
-	if (i >= 0 && places[i].path[0] && strcmp(places[i].path, w->dir))
+	else if (places[i].path[0] && strcmp(places[i].path, w->dir))
 		win_go(w, places[i].path, 1);
+}
+
+static void
+side_eject(struct kw *l, int row)
+{
+	char disk[24];
+
+	if (!places[row].stick)
+		return;
+	strlcpy(disk, sticks[places[row].stick - 1].disk, sizeof disk);
+	leave(disk);
+	stick_eject(disk, ejected, NULL);
+}
+
+/* plugged in or pulled out: nothing tells of it but the list of disks */
+static int
+plugged(void *u)
+{
+	char disk[24];
+
+	if (stick_gone(disk, sizeof disk))
+		stick_eject(disk, ejected, NULL);
+	if (sticks_read())
+		sides_fill();
+	return 1;
 }
 
 static void
@@ -495,7 +598,8 @@ side_drop(struct kw *l, int row, char **paths, int move)
 	return take(l->u, places[row].path, paths, move);
 }
 
-static const struct klist side_ops = { .cell = side_cell, .select = side_select, .drop = side_drop };
+static const struct klist side_ops = { .cell = side_cell, .select = side_select, .button = side_eject,
+    .drop = side_drop };
 
 /* the list */
 
@@ -797,6 +901,10 @@ win_new(const char *dir)
 	struct kw *col = k_col(0, 0), *bar, *row, *right, *foot;
 	struct kevent ev;
 
+	static struct ktimer *watch;
+
+	if (watch == NULL)
+		watch = k_timer(2000, plugged, NULL);
 	if (fs < 0 && (fs = kqueue()) >= 0) {
 		EV_SET(&ev, 0, EVFILT_FS, EV_ADD | EV_CLEAR, 0, 0, 0);
 		if (kevent(fs, &ev, 1, NULL, 0, NULL) == 0)

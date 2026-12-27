@@ -188,6 +188,7 @@ struct kcell {
 	char	text[256];
 	const char *icon;		/* name or path, in KSIDEBAR also a symbol; kept until the next cell() */
 	cairo_surface_t *image;		/* or this, not freed */
+	const char *button;	/* KSIDEBAR: a symbol at the right that can be clicked */
 	unsigned head:1, dim:1;		/* heading: not selectable */
 };
 struct klist {
@@ -201,6 +202,7 @@ struct klist {
 	char	**(*drag)(struct kw *);			/* malloced paths of the selection */
 	int	(*drop)(struct kw *, int row, char **paths, int move);	/* paths NULL: may I? */
 	int	(*key)(struct kw *, struct kev *);	/* before the list's own keys */
+	void	(*button)(struct kw *, int row);	/* of the cell, clicked */
 };
 
 struct kw *k_list(const struct klist *, int view, void *u);
