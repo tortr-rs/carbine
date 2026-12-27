@@ -31,6 +31,7 @@
 #include "backend.h"
 #include "data_device.h"
 #include "event.h"
+#include "gpu.h"
 #include "internal.h"
 #include "launch.h"
 #include "output.h"
@@ -523,6 +524,7 @@ content_image(struct compositor_view *view, struct swc_rectangle *r,
 	struct viewport v;
 	double sx, sy;
 
+	gpu_sync(b);
 	if (b && view->surface->viewport && surface_viewport(view->surface, view->base.buffer, &v)) {
 		if (!view->look.frame) {
 			x = y = 0;

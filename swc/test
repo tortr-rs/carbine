@@ -1,0 +1,56 @@
+#!/bin/sh
+# test OUT : programs that draw with the GPU, in memory. Without a GPU there is nothing to test.
+out=$(cd "$1" && pwd) || exit 1
+[ -w /dev/dri/renderD128 ] || { echo '--	no GPU here'; exit 0; }
+dir=$(mktemp -d /tmp/gputest.XXXXXX) || exit 1
+export XDG_RUNTIME_DIR=$dir SWC_HEADLESS=800x600 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
+unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
+trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf $dir' EXIT
+bad=0 pid=
+
+say() {
+	for l; do echo "$l" | nc -NU $dir/swc-test; done
+}
+ok() {
+	if eval "$2"; then echo "ok	$1"; else echo "NOT	$1"; bad=1; fi
+}
+# start SWC_GPU
+start() {
+	[ $pid ] && { kill $pid; wait $pid 2>/dev/null; }
+	rm -f $dir/wayland-*
+	SWC_GPU=$1 "$out/carbine" >$dir/log 2>&1 &
+	pid=$!
+	i=0
+	until say windows >/dev/null 2>&1; do
+		i=$((i + 1)); [ $i -gt 50 ] && { cat $dir/log; exit 1; }; sleep .1
+	done
+	export WAYLAND_DISPLAY=$(cd $dir && ls -d wayland-? | head -1)
+	sleep 1	# the bar takes its place
+	say 'move 790 300' >/dev/null
+}
+# picture KIND FILE : what gputest shows, always in the same place
+picture() {
+	rm -f $dir/said
+	"$out/gputest" show $1 40 >$dir/said 2>&1 &
+	client=$!
+	i=0
+	until [ -s $dir/said ]; do i=$((i + 1)); [ $i -gt 50 ] && break; sleep .1; done
+	set -- $2 $(say windows | sed -n 's/^ok "gputest" \([^;]*\);.*/\1/p')
+	say "shot $1" >/dev/null
+	kill $client; wait $client 2>/dev/null; sleep .3
+	x=$2 y=$3 w=$4 h=$5
+}
+
+start programs
+ok 'the GPU starts' 'grep -q ^GPU: $dir/log'
+"$out/gputest" bad 2>/dev/null || bad=1
+picture shm $dir/shm.png
+at="$x $y"
+for m in any $("$out/gputest"); do
+	start programs
+	picture $m $dir/$m.png
+	ok "a buffer with modifier $m looks like one in memory" '[ "$x $y" = "$at" ] &&
+	    "$out/gputest" same $dir/shm.png $dir/$m.png 0 $x $y $w $h >$dir/same'
+	ok 'and buffers come back' 'grep -q "2 buffers, 39 released" $dir/said'
+done
+exit $bad

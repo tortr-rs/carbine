@@ -26,6 +26,7 @@
 #include "compositor.h"
 #include "cursor/cursor_data.h"
 #include "event.h"
+#include "gpu.h"
 #include "internal.h"
 #include "plane.h"
 #include "screen.h"
@@ -180,6 +181,7 @@ attach(struct view *view, struct wld_buffer *buffer)
 	                   pointer->cursor.buffer->height);
 
 	if (buffer) {
+		gpu_sync(buffer);
 		wld_copy_rectangle(swc.shm->renderer, buffer, 0, 0, 0, 0, buffer->width,
 		                   buffer->height);
 	}
