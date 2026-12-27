@@ -611,14 +611,9 @@ static void
 zone_now(void)
 {
 	char s[PATH_MAX] = "", *p = s, line[PATH_MAX + 16];
-	FILE *f;
 	ssize_t n;
 
-	if ((f = fopen("/var/db/zoneinfo", "r"))) {
-		if (fgets(s, sizeof s, f))
-			s[strcspn(s, "\n")] = 0;
-		fclose(f);
-	} else if ((n = readlink("/etc/localtime", s, sizeof s - 1)) > 0) {
+	if ((n = readlink("/etc/localtime", s, sizeof s - 1)) > 0) {
 		s[n] = 0;
 		if ((p = strstr(s, "zoneinfo/")))
 			p += 9;
@@ -633,9 +628,12 @@ static void
 zone_set(struct kw *w)
 {
 	int i = k_list_next(zlist, -1);
+	char file[96];
 
-	if (i >= 0)
-		terminal((char *[]){ "doas", "tzsetup", zones[shown[i]], NULL });
+	if (i < 0)
+		return;
+	snprintf(file, sizeof file, "/usr/share/zoneinfo/%s", zones[shown[i]]);
+	terminal((char *[]){ "doas", "ln", "-sf", file, "/etc/localtime", NULL });
 }
 
 static void hours(struct kw *w) { setnum("clock.24h", w->u != NULL); }
