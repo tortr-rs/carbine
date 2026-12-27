@@ -400,6 +400,12 @@ swc_window_lower(struct swc_window *window);
  */
 extern int32_t swc_repeat_rate, swc_repeat_delay;
 
+/* Changes the layout (an xkb one; NULL: keep it) and the repeat, and tells the
+ * clients. A layout without Latin letters gets "us" beside it, Alt+Shift to
+ * switch. False if xkb cannot make it. */
+bool
+swc_set_keyboard(const char *layout, int32_t rate, int32_t delay);
+
 /* Send the focused client a key with these modifiers added to the ones that are
  * down. Send the release too. */
 void
@@ -475,6 +481,9 @@ struct swc_manager {
 	 * Called when a new input device is detected.
 	 */
 	void (*new_device)(struct libinput_device *device);
+
+	/* The device is gone. */
+	void (*remove_device)(struct libinput_device *device);
 
 	/**
 	 * Called when the session gets activated (for example, startup or VT

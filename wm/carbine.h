@@ -77,6 +77,7 @@ void	cursor(const char *);
 int	can_lock(void);
 void	lock(void);
 void	unlock(const struct wl_client *);
+void	settings_reload(void);
 
 /* win.c */
 extern struct wl_list apps, wins;
@@ -112,6 +113,7 @@ void	win_unlock(void);
 /* frame.c */
 extern const int TITLE, DIM;
 void	look_init(void);
+void	wallpaper(void);
 void	frame_draw(struct win *);
 void	frame_free(struct win *);
 int	frame_hit(struct win *, int, int);
@@ -132,6 +134,7 @@ void	spread_gone(struct win *);
 /* shell.c */
 void	shell_init(void);
 void	shell_changed(void);
+void	shell_reload(void);
 void	shell_app(struct app *);
 void	shell_app_gone(struct app *);
 void	shell_minimised(struct win *);

@@ -54,13 +54,13 @@ layout(struct kw *w)
 	}
 }
 
-/* The desktop's picture, darkened; drawn once for a size. */
+/* The desktop's picture, darkened; drawn once for a size and settings. */
 static void
 background(int w, int h)
 {
 	char path[PATH_MAX + 64];
-	const char *files[] = { getenv("CARBINE_BACKGROUND"), "/wallpaper.png",
-	    "/../../art/wallpaper/arches-2560x1600.png" };
+	const char *files[] = { getenv("CARBINE_BACKGROUND"), k_conf("wallpaper"),
+	    "/wallpaper.png", "/../../art/wallpaper/arches-2560x1600.png" };
 	cairo_surface_t *im;
 	cairo_pattern_t *g;
 	cairo_t *cr;
@@ -79,11 +79,11 @@ background(int w, int h)
 	cairo_set_source(cr, g);
 	cairo_paint(cr);
 	cairo_pattern_destroy(g);
-	for (i = 0; i < 3; i++) {
+	for (i = 0; i < 4; i++) {
 		if (files[i] == NULL)
 			continue;
-		snprintf(path, sizeof path, "%s%s", i ? k_datadir() : "", files[i]);
-		if ((im = k_picture(path)) == NULL)
+		snprintf(path, sizeof path, "%s%s", i > 1 ? k_datadir() : "", files[i]);
+		if ((im = k_picture_at(path, w, h)) == NULL)
 			continue;
 		iw = cairo_image_surface_get_width(im);
 		ih = cairo_image_surface_get_height(im);
@@ -132,7 +132,8 @@ draw(struct kw *w, cairo_t *cr)
 	cairo_set_source_surface(cr, back, 0, 0);
 	cairo_paint(cr);
 
-	strftime(clock, sizeof clock, "%H:%M", localtime(&t));
+	strftime(clock, sizeof clock, k_confnum("clock.24h", 1, 0, 1) ? "%H:%M" : "%l:%M",
+	    localtime(&t));
 	strftime(date, sizeof date, "%A %e %B", localtime(&t));
 	cairo_set_source_rgb(cr, 1, 1, 1);
 	line(cr, clock, w->h / 14, "Go,Geist,sans-serif 56", w->w);
@@ -308,6 +309,14 @@ tick(void *u)
 }
 
 static void changed(void) {}
+
+static void
+reloaded(void)
+{
+	cairo_surface_destroy(back);
+	back = NULL;
+	k_dirty(root);
+}
 static void chosen(struct kitem *i) {}
 
 int
@@ -320,6 +329,7 @@ main(void)
 
 	k_init("carbine-lock");
 	signal(SIGCHLD, SIG_DFL);	/* we want the checker's answer */
+	sh_reloaded = reloaded;
 	if (!sh_init(changed, chosen))
 		return 1;
 	find_checker();

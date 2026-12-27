@@ -108,11 +108,12 @@
     </request>
   </interface>
 
-  <interface name="desk_shell_v1" version="3">
+  <interface name="desk_shell_v1" version="4">
     <description summary="for the bar, the dock and the lock">
-      Only programs started by the compositor see this global. On bind it
-      sends the whole state, then changes. Events up to done belong together.
-      Ids of apps and windows are never 0 and not reused.
+      Programs started by the compositor get the whole state on bind, then
+      changes. Events up to done belong together. Ids of apps and windows are
+      never 0 and not reused. Other programs may bind it too, for reload
+      alone: they get no events and their other requests are ignored.
     </description>
 
     <enum name="state" bitfield="true">
@@ -226,6 +227,16 @@
 
     <event name="lockable" since="3">
       <description summary="sent on bind if the screen can be locked"/>
+    </event>
+
+    <request name="reload" since="4">
+      <description summary="the settings file changed">
+        The compositor reads it again and sends reload to the shell.
+      </description>
+    </request>
+
+    <event name="reload" since="4">
+      <description summary="read the settings file again"/>
     </event>
   </interface>
 </protocol>

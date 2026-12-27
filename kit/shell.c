@@ -18,6 +18,7 @@ uint32_t sh_menuapp;
 
 static struct desk_shell_v1 *shell;
 int sh_lockable;
+void (*sh_reloaded)(void);
 static struct flat *flat;
 static int nflat, fresh;
 static uint32_t newapp;
@@ -206,16 +207,24 @@ ev_lockable(void *u, struct desk_shell_v1 *s)
 	sh_lockable = 1;
 }
 
+static void
+ev_reload(void *u, struct desk_shell_v1 *s)
+{
+	k_confload();
+	if (sh_reloaded)
+		sh_reloaded();
+}
+
 static const struct desk_shell_v1_listener listener = {
 	ev_app, ev_state, ev_gone, ev_min, ev_restored, ev_begin, ev_item, ev_done,
-	ev_lockable
+	ev_lockable, ev_reload
 };
 
 static void
 global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uint32_t v)
 {
 	if (strcmp(iface, desk_shell_v1_interface.name) == 0 && shell == NULL)
-		shell = wl_registry_bind(r, name, &desk_shell_v1_interface, MIN(v, 3));
+		shell = wl_registry_bind(r, name, &desk_shell_v1_interface, MIN(v, 4));
 }
 
 static void global_gone(void *u, struct wl_registry *r, uint32_t name) {}
@@ -252,6 +261,15 @@ sh_lock(void)
 {
 	if (shell && sh_lockable)
 		desk_shell_v1_lock(shell);
+}
+
+void
+sh_reload(void)
+{
+	if (shell && desk_shell_v1_get_version(shell) >= 4) {
+		desk_shell_v1_reload(shell);
+		wl_display_flush(dpy);
+	}
 }
 
 void

@@ -287,6 +287,11 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 
 	while ((generic_event = libinput_get_event(seat->libinput))) {
 		switch (libinput_event_get_type(generic_event)) {
+		case LIBINPUT_EVENT_DEVICE_REMOVED:
+			if (swc.manager->remove_device) {
+				swc.manager->remove_device(libinput_event_get_device(generic_event));
+			}
+			break;
 		case LIBINPUT_EVENT_DEVICE_ADDED:
 			device = libinput_event_get_device(generic_event);
 			update_capabilities(seat, device_capabilities(device));

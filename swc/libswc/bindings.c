@@ -177,11 +177,23 @@ base_keysym(uint32_t key)
 	struct xkb *xkb = &swc.seat->keyboard->xkb;
 	const xkb_keysym_t *syms;
 
-	return xkb_keymap_key_get_syms_by_level(
-	           xkb->keymap.map, XKB_KEY(key),
-	           xkb_state_key_get_layout(xkb->state, XKB_KEY(key)), 0, &syms) > 0
-	           ? syms[0]
-	           : 0;
+	xkb_keysym_t sym = xkb_keymap_key_get_syms_by_level(
+	                       xkb->keymap.map, XKB_KEY(key),
+	                       xkb_state_key_get_layout(xkb->state, XKB_KEY(key)), 0, &syms) > 0
+	                       ? syms[0]
+	                       : 0;
+	xkb_layout_index_t i;
+
+	/* shortcuts are Latin: on another layout, what the key is on a Latin one */
+	if (sym >= 0x80 && sym < 0xfd00) {
+		for (i = 0; i < xkb_keymap_num_layouts_for_key(xkb->keymap.map, XKB_KEY(key)); i++) {
+			if (xkb_keymap_key_get_syms_by_level(xkb->keymap.map, XKB_KEY(key), i, 0, &syms) > 0 &&
+			    syms[0] < 0x80) {
+				return syms[0];
+			}
+		}
+	}
+	return sym;
 }
 
 bool

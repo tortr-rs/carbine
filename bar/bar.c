@@ -28,6 +28,15 @@ static char clocktext[64], datetext[64], battext[16], batline[64];
 static int ending, tries, talks;
 
 static void about(struct kitem *i) { about_computer(); }
+
+static void
+settings(struct kitem *i)
+{
+	char *prog = (char *)k_program("settings", "carbine-settings");
+
+	if (k_spawn((char *[]){ prog, NULL }) < 0)
+		warn("%s", prog);
+}
 static void leave(struct kitem *);
 static void lock(struct kitem *);
 static void volume(struct kitem *i) { status_volume(slider, 0); k_dirty(bar); }
@@ -36,7 +45,7 @@ static void mute(struct kitem *i) { status_volume(st.volume, !st.mute); k_dirty(
 static struct kitem logomenu[] = {
 	{ "About This Computer", NULL, about },
 	{ "-" },
-	{ "Settings…", NULL, about, .flags = KOFF },
+	{ "Settings…", NULL, settings },
 	{ "-" },
 	{ "Lock", NULL, lock },
 	{ "Log Out…", NULL, leave, (void *)LOGOUT },
@@ -323,13 +332,15 @@ tick(void *u)
 	struct tm *tm = localtime(&t);
 	int new = 0;
 
-	strftime(s, sizeof s, "%a %e %b  %H:%M", tm);
+	strftime(s, sizeof s, k_confnum("clock.24h", 1, 0, 1) ?
+	    (k_confnum("clock.seconds", 0, 0, 1) ? "%a %e %b  %H:%M:%S" : "%a %e %b  %H:%M") :
+	    (k_confnum("clock.seconds", 0, 0, 1) ? "%a %e %b  %l:%M:%S %p" : "%a %e %b  %l:%M %p"), tm);
 	if (strcmp(s, clocktext)) {
 		strcpy(clocktext, s);
 		strftime(datetext, sizeof datetext, "%A, %e %B %Y", tm);
 		new = 1;
 	}
-	if (n++ % 2 == 0 && status_read()) {
+	if (n++ % 4 == 0 && status_read()) {
 		snprintf(battext, sizeof battext, "%d%%", st.battery);
 		if (st.plugged)
 			snprintf(batline, sizeof batline, st.battery > 98 ? "Charged" : "%d%%, plugged in", st.battery);
@@ -343,6 +354,8 @@ tick(void *u)
 		changed();
 	return 1;
 }
+
+static void reloaded(void) { tick(NULL); }
 
 int
 main(void)
@@ -358,8 +371,9 @@ main(void)
 	bar->layout = layout;
 	tick(NULL);
 	k_content(win, bar);
+	sh_reloaded = reloaded;
 	if (!(talks = sh_init(changed, chosen)))
 		warnx("no desk_shell_v1: no menus");
-	k_timer(1000, tick, NULL);
+	k_timer(500, tick, NULL);	/* seconds, when shown, must not be skipped */
 	return k_loop();
 }

@@ -84,41 +84,49 @@ stop(cairo_pattern_t *g, double at, uint32_t c)
 }
 
 /* Shadows and background: $CARBINE_BACKGROUND, a PNG or JPEG, or ours, to cover the screen. */
+/* $CARBINE_BACKGROUND, the settings' picture, ours; drawn when it changes */
 void
-look_init(void)
+wallpaper(void)
 {
 	static struct swc_picture p;
-	const char *file = getenv("CARBINE_BACKGROUND");
+	static cairo_surface_t *shown;
+	static char was[PATH_MAX + 64];
+	const char *env = getenv("CARBINE_BACKGROUND"), *file = env;
 	int w = screen->geometry.width, h = screen->geometry.height;
-	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h), *im;
-	cairo_t *cr = cairo_create(s);
+	cairo_surface_t *s, *im = NULL;
+	cairo_t *cr;
 	cairo_pattern_t *g;
 	double iw, ih, k;
 	char path[PATH_MAX + 64];
 	int i;
 
+	if (!file && (file = k_conf("wallpaper")) && access(file, R_OK) != 0)
+		file = NULL;
+	if (shown && strcmp(was, file ? file : "") == 0)
+		return;
+	snprintf(was, sizeof(was), "%s", file ? file : "");
+	if (file && !(im = k_picture_at(file, w, h)))
+		fprintf(stderr, "carbine: %s: not a PNG or JPEG\n", file);
+	for (i = 0; !env && !im && i < (int)nitems(wallpapers); i++) {
+		snprintf(path, sizeof(path), "%s/%s", here, wallpapers[i]);
+		im = k_picture_at(path, w, h);
+	}
+	s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+	cr = cairo_create(s);
 	g = cairo_pattern_create_linear(0, 0, 0, h);
 	stop(g, 0, BACK_TOP);
 	stop(g, 1, BACK_BOTTOM);
 	cairo_set_source(cr, g);
 	cairo_paint(cr);
 	cairo_pattern_destroy(g);
-	for (i = 0; !file && i < (int)nitems(wallpapers); i++) {
-		snprintf(path, sizeof(path), "%s/%s", here, wallpapers[i]);
-		if (access(path, R_OK) == 0)
-			file = path;
-	}
-	if (file) {
-		if ((im = k_picture(file))) {
-			iw = cairo_image_surface_get_width(im);
-			ih = cairo_image_surface_get_height(im);
-			k = MAX(w / iw, h / ih);
-			cairo_translate(cr, (w - iw * k) / 2, (h - ih * k) / 2);
-			cairo_scale(cr, k, k);
-			cairo_set_source_surface(cr, im, 0, 0);
-			cairo_paint(cr);
-		} else
-			fprintf(stderr, "carbine: %s: not a PNG or JPEG\n", file);
+	if (im) {
+		iw = cairo_image_surface_get_width(im);
+		ih = cairo_image_surface_get_height(im);
+		k = MAX(w / iw, h / ih);
+		cairo_translate(cr, (w - iw * k) / 2, (h - ih * k) / 2);
+		cairo_scale(cr, k, k);
+		cairo_set_source_surface(cr, im, 0, 0);
+		cairo_paint(cr);
 		cairo_surface_destroy(im);
 	}
 	cairo_destroy(cr);
@@ -126,6 +134,16 @@ look_init(void)
 	p = (struct swc_picture){ w, h, cairo_image_surface_get_stride(s),
 	    (uint32_t *)cairo_image_surface_get_data(s) };
 	swc_set_background(&p);
+	cairo_surface_destroy(shown);
+	shown = s;
+}
+
+void
+look_init(void)
+{
+	int i;
+
+	wallpaper();
 	for (i = 0; i < 2; i++)
 		shadow[i] = swc_shadow_new(shadows[i][0], shadows[i][1], shadows[i][2],
 		    shadows[i][3]);
