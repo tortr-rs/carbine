@@ -181,7 +181,7 @@ handles(const struct entry *e, const char *mime)
 }
 
 static struct entry *
-chosen_app(const char *mime)
+chosen_app(const char *mime, int sys)
 {
 	const char *conf = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
 	char path[PATH_MAX], line[1024], *s, *id;
@@ -190,7 +190,9 @@ chosen_app(const char *mime)
 	int in = 0;
 	FILE *f;
 
-	if (conf && conf[0] == '/')
+	if (sys)
+		snprintf(path, sizeof path, "%s", APPDIR "/carbine-mimeapps.list");
+	else if (conf && conf[0] == '/')
 		snprintf(path, sizeof path, "%s/mimeapps.list", conf);
 	else
 		snprintf(path, sizeof path, "%s/.config/mimeapps.list", home ? home : "");
@@ -214,7 +216,7 @@ default_app(const char *mime)
 {
 	struct entry *e, *hidden = NULL;
 
-	if ((e = chosen_app(mime)))
+	if ((e = chosen_app(mime, 0)) || (e = chosen_app(mime, 1)))
 		return e;
 	for (e = apps(); e; e = e->next)
 		if (handles(e, mime)) {
@@ -256,7 +258,7 @@ open_as(struct fwin *w, const char *path, const char *mime)
 {
 	const char *name = strrchr(path, '/') + 1, *ext = extension(name);
 	/* an archive is unpacked unless an application was chosen for it: many claim zip for their own ends */
-	struct entry *e = ext ? chosen_app(mime) : default_app(mime);
+	struct entry *e = ext ? chosen_app(mime, 0) : default_app(mime);
 	char msg[NAME_MAX + 64], to[PATH_MAX];
 
 	if (e)

@@ -139,7 +139,7 @@ static void
 start(void)
 {
 	static const char *const first[] = {
-		"carbine-files", "firefox", "thunderbird", "libreoffice-startcenter", "org.xfce.ristretto", "audacious",
+		"carbine-files", "icecat", "thunderbird", "libreoffice-startcenter", "org.xfce.ristretto", "audacious",
 		"mpv", "featherpad", "emacs", "galculator", "org.chamesle.barrel", "magazine", "carbine-settings"
 	};
 	char path[1100], id[256];

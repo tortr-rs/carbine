@@ -1,0 +1,5 @@
+[Default Applications]
+text/html=icecat.desktop;firefox.desktop;
+application/xhtml+xml=icecat.desktop;firefox.desktop;
+x-scheme-handler/http=icecat.desktop;firefox.desktop;
+x-scheme-handler/https=icecat.desktop;firefox.desktop;

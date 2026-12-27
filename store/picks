@@ -1,5 +1,6 @@
 # The apps on the first page of the store.  A line each: name in mag, title, icon, what it is.
 [Internet]
+parabola:icecat-bin	IceCat	icecat	A browser from Firefox by GNU, packaged in the AUR
 firefox	Firefox	firefox	Browse the web
 chromium	Chromium	chromium,internet-web-browser	A fast web browser
 thunderbird	Thunderbird	thunderbird	Mail, news and calendars

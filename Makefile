@@ -184,6 +184,9 @@ install: all
 	cp art/gtk/settings.ini ${DESTDIR}${PREFIX}/etc/gtk-3.0/
 	mkdir -p ${DESTDIR}${PREFIX}/etc/mpv
 	cp art/mpv/mpv.conf ${DESTDIR}${PREFIX}/etc/mpv/
+	mkdir -p ${DESTDIR}${PREFIX}/share/pixmaps
+	install -m 644 art/icecat.png ${DESTDIR}${PREFIX}/share/pixmaps
+	install -m 644 art/carbine-mimeapps.list ${APPS}
 	mkdir -p ${DESTDIR}${PREFIX}/lib/firefox/defaults/pref	# it only acts in Carbine
 	cp art/firefox/carbine.cfg art/firefox/carbine.css ${DESTDIR}${PREFIX}/lib/firefox/
 	cp art/firefox/carbine-autoconfig.js ${DESTDIR}${PREFIX}/lib/firefox/defaults/pref/
