@@ -1,9 +1,10 @@
 /*-
  * SPDX-License-Identifier: BSD-2-Clause
  *
- * clip x|w clipboard|primary own TYPE FILE [BYTES]	copy; die after BYTES, or never answer if -1
- * clip x|w clipboard|primary get TYPE [BYTES]		paste to stdout; die after BYTES
- * For wm/test: an X11 or Wayland program that copies or pastes one thing, in a small window.
+ * clip x|w clipboard|primary|drag own TYPE FILE [BYTES]	copy; die after BYTES, or never answer if -1
+ * clip x|w clipboard|primary|drag get TYPE [BYTES]	paste to stdout; die after BYTES
+ * For wm/test: an X11 or Wayland program that copies or pastes one thing.  With drag it has a window, titled drag
+ * or drop, and anything dragged from the one or dropped on the other is that thing.
  */
 
 #include <sys/mman.h>
@@ -19,6 +20,7 @@
 #include <xcb/xcb.h>
 
 #include "primary-selection-unstable-v1-client-protocol.h"
+#include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
 #define PIECE	100000		/* not what the compositor uses */
@@ -27,7 +29,7 @@ static const char *type;
 static char *data;
 static size_t len;
 static long limit;
-static int primary, own;
+static int primary, drag, own;
 
 /* got some; dies when that was enough */
 static void
@@ -134,6 +136,73 @@ x_get(xcb_atom_t prop, int *incr)
 	return n;
 }
 
+static xcb_window_t from;	/* or to */
+
+static void
+tell(xcb_window_t w, const char *what, const uint32_t *l)
+{
+	xcb_client_message_event_t e = { .response_type = XCB_CLIENT_MESSAGE, .format = 32, .window = w, .type = atom(what) };
+
+	memcpy(e.data.data32, l, 20);
+	xcb_send_event(c, 0, w, 0, (char *)&e);
+	xcb_flush(c);
+}
+
+static int
+aware(xcb_window_t w)
+{
+	xcb_get_property_reply_t *r = xcb_get_property_reply(c, xcb_get_property(c, 0, w, atom("XdndAware"), 0, 0, 1), NULL);
+
+	return r && xcb_get_property_value_length(r) == 4;
+}
+
+static void
+x_drag(xcb_window_t root, xcb_generic_event_t *e)
+{
+	static int accepted;
+	xcb_client_message_event_t *m = (void *)e;
+	xcb_motion_notify_event_t *v = (void *)e;
+	xcb_translate_coordinates_reply_t *r;
+	uint32_t *l = m->data.data32;
+
+	switch (e->response_type & 0x7f) {
+	case XCB_CLIENT_MESSAGE:
+		if (m->type == atom("XdndStatus"))
+			accepted = l[1] & 1;
+		else if (m->type == atom("XdndFinished")) {
+			fprintf(stderr, "finished %d\n", l[1]);
+			_exit(0);
+		} else if (m->type == atom("XdndPosition"))
+			tell(from = l[0], "XdndStatus", (uint32_t[5]){ win, 1, 0, 0, l[4] });
+		else if (m->type == atom("XdndDrop"))
+			xcb_convert_selection(c, win, atom("XdndSelection"), atom(type), atom("CLIP"), l[2]);
+		break;
+	case XCB_BUTTON_PRESS:
+		if (own)
+			xcb_set_selection_owner(c, win, atom("XdndSelection"), v->time);
+		break;
+	case XCB_MOTION_NOTIFY:
+		r = xcb_translate_coordinates_reply(c, xcb_translate_coordinates(c, root, root, v->root_x, v->root_y), NULL);
+		if (r->child != from) {
+			if (from)
+				tell(from, "XdndLeave", (uint32_t[5]){ win });
+			accepted = 0;
+			if ((from = r->child && aware(r->child) ? r->child : 0))
+				tell(from, "XdndEnter", (uint32_t[5]){ win, 5 << 24, atom(type) });
+		}
+		if (from)
+			tell(from, "XdndPosition", (uint32_t[5]){ win, 0, v->root_x << 16 | v->root_y, v->time, atom("XdndActionCopy") });
+		break;
+	case XCB_BUTTON_RELEASE:
+		if (from)
+			tell(from, accepted ? "XdndDrop" : "XdndLeave", (uint32_t[5]){ win, 0, v->time });
+		if (!accepted)
+			errx(3, "nobody wants it");
+		break;
+	}
+	xcb_flush(c);
+}
+
 static void
 x11(void)
 {
@@ -149,16 +218,29 @@ x11(void)
 		errx(1, "no X11 display");
 	s = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
 	win = xcb_generate_id(c);
-	xcb_create_window(c, 0, win, s->root, 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, 0, XCB_CW_EVENT_MASK, &mask);
-	sel = atom(primary ? "PRIMARY" : "CLIPBOARD");
+	sel = atom(drag ? "XdndSelection" : primary ? "PRIMARY" : "CLIPBOARD");
 	prop = atom("CLIP");
-	if (own)
+	if (drag) {
+		mask |= XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_BUTTON_MOTION;
+		xcb_create_window(c, XCB_COPY_FROM_PARENT, win, s->root, 0, 0, 200, 100, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, 0,
+		    XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK, (uint32_t[]){ s->white_pixel, mask });
+		xcb_change_property(c, 0, win, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8, 4, own ? "drag" : "drop");
+		if (!own)
+			xcb_change_property(c, 0, win, atom("XdndAware"), XCB_ATOM_ATOM, 32, 1, &(uint32_t){ 5 });
+		xcb_map_window(c, win);
+	} else
+		xcb_create_window(c, 0, win, s->root, 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, 0, XCB_CW_EVENT_MASK, &mask);
+	if (drag)
+		;
+	else if (own)
 		xcb_set_selection_owner(c, win, sel, 0);
 	else
 		xcb_convert_selection(c, win, sel, atom(type), prop, 0);
 	xcb_flush(c);
 	while ((e = xcb_wait_for_event(c))) {
 		p = (void *)e;
+		if (drag)
+			x_drag(s->root, e);
 		switch (e->response_type & 0x7f) {
 		case XCB_SELECTION_REQUEST:
 			x_serve((void *)e);
@@ -170,15 +252,19 @@ x11(void)
 				errx(2, "refused");
 			x_get(prop, &incr);
 			if (!incr)
-				return;
+				goto out;
 			break;
 		case XCB_PROPERTY_NOTIFY:
 			if (incr && p->atom == prop && p->state == XCB_PROPERTY_NEW_VALUE && x_get(prop, &incr) == 0)
-				return;
+				goto out;
 			break;
 		}
 		free(e);
 	}
+	return;
+out:
+	if (drag)
+		tell(from, "XdndFinished", (uint32_t[5]){ win, 1, atom("XdndActionCopy") });
 }
 
 /* Wayland */
@@ -188,9 +274,11 @@ static struct wl_compositor *comp;
 static struct wl_shm *shm;
 static struct wl_seat *seat;
 static struct xdg_wm_base *base;
+static struct zxdg_decoration_manager_v1 *deco;
 static struct wl_data_device_manager *man;
 static struct zwp_primary_selection_device_manager_v1 *pman;
 static struct wl_surface *surf;
+static struct wl_data_device *device;
 static int done;
 
 static void
@@ -211,7 +299,10 @@ w_send(int fd)
 static void src_target(void *u, struct wl_data_source *s, const char *t) {}
 static void src_send(void *u, struct wl_data_source *s, const char *t, int fd) { w_send(fd); }
 static void src_cancelled(void *u, struct wl_data_source *s) { done = 1; }
-static const struct wl_data_source_listener src = { src_target, src_send, src_cancelled };
+static void src_dropped(void *u, struct wl_data_source *s) {}
+static void src_finished(void *u, struct wl_data_source *s) { fprintf(stderr, "finished 1\n"); done = 1; }
+static void src_action(void *u, struct wl_data_source *s, uint32_t a) {}
+static const struct wl_data_source_listener src = { src_target, src_send, src_cancelled, src_dropped, src_finished, src_action };
 static void psrc_send(void *u, struct zwp_primary_selection_source_v1 *s, const char *t, int fd) { w_send(fd); }
 static void psrc_cancelled(void *u, struct zwp_primary_selection_source_v1 *s) { done = 1; }
 static const struct zwp_primary_selection_source_v1_listener psrc = { psrc_send, psrc_cancelled };
@@ -237,13 +328,47 @@ w_get(void *offer)
 	done = 1;
 }
 
+static struct wl_data_offer *over;
+
 static void offered(void *u, struct wl_data_device *v, struct wl_data_offer *o) {}
-static void enter(void *u, struct wl_data_device *v, uint32_t n, struct wl_surface *s, wl_fixed_t x, wl_fixed_t y,
-    struct wl_data_offer *o) {}
-static void leave(void *u, struct wl_data_device *v) {}
+static void
+enter(void *u, struct wl_data_device *v, uint32_t n, struct wl_surface *s, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o)
+{
+	if ((over = o) == NULL || own)
+		return;
+	wl_data_offer_accept(o, n, type);
+	wl_data_offer_set_actions(o, 1, 1);
+}
+static void leave(void *u, struct wl_data_device *v) { over = NULL; }
 static void motion(void *u, struct wl_data_device *v, uint32_t t, wl_fixed_t x, wl_fixed_t y) {}
-static void drop(void *u, struct wl_data_device *v) {}
-static void selection(void *u, struct wl_data_device *v, struct wl_data_offer *o) { if (!own && !primary) w_get(o); }
+static void
+drop(void *u, struct wl_data_device *v)
+{
+	w_get(over);
+	wl_data_offer_finish(over);
+	wl_display_roundtrip(d);
+}
+
+static void penter(void *u, struct wl_pointer *p, uint32_t n, struct wl_surface *s, wl_fixed_t x, wl_fixed_t y) {}
+static void pleave(void *u, struct wl_pointer *p, uint32_t n, struct wl_surface *s) {}
+static void pmotion(void *u, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {}
+static void
+pbutton(void *u, struct wl_pointer *p, uint32_t n, uint32_t t, uint32_t b, uint32_t down)
+{
+	struct wl_data_source *s;
+
+	if (!down || !own)
+		return;
+	s = wl_data_device_manager_create_data_source(man);
+	wl_data_source_add_listener(s, &src, NULL);
+	wl_data_source_offer(s, type);
+	wl_data_source_set_actions(s, 1);
+	wl_data_device_start_drag(device, s, surf, NULL, n);
+}
+static void paxis(void *u, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {}
+static const struct wl_pointer_listener ptr = { penter, pleave, pmotion, pbutton, paxis };
+
+static void selection(void *u, struct wl_data_device *v, struct wl_data_offer *o) { if (!own && !primary && !drag) w_get(o); }
 static const struct wl_data_device_listener dev = { offered, enter, leave, motion, drop, selection };
 static void poffered(void *u, struct zwp_primary_selection_device_v1 *v, struct zwp_primary_selection_offer_v1 *o) {}
 static void
@@ -273,11 +398,12 @@ static const struct xdg_surface_listener xsurf = { configured };
 static void
 global(void *u, struct wl_registry *r, uint32_t n, const char *i, uint32_t v)
 {
-#define BIND(p, t) if (strcmp(i, t.name) == 0) p = wl_registry_bind(r, n, &t, 1)
+#define BIND(p, t) if (strcmp(i, t.name) == 0) p = wl_registry_bind(r, n, &t, v < 3 ? v : 3)
 	BIND(comp, wl_compositor_interface);
 	BIND(shm, wl_shm_interface);
 	BIND(seat, wl_seat_interface);
 	BIND(base, xdg_wm_base_interface);
+	BIND(deco, zxdg_decoration_manager_v1_interface);
 	BIND(man, wl_data_device_manager_interface);
 	BIND(pman, zwp_primary_selection_device_manager_v1_interface);
 }
@@ -292,6 +418,7 @@ wayland(void)
 	struct wl_data_source *s;
 	struct zwp_primary_selection_source_v1 *ps;
 	struct xdg_surface *x;
+	struct xdg_toplevel *top;
 
 	if ((d = wl_display_connect(NULL)) == NULL)
 		errx(1, "no Wayland display");
@@ -304,7 +431,7 @@ wayland(void)
 		zwp_primary_selection_source_v1_add_listener(ps, &psrc, NULL);
 		zwp_primary_selection_source_v1_offer(ps, type);
 		zwp_primary_selection_device_v1_set_selection(pv, ps, 0);
-	} else if (own) {
+	} else if (own && !drag) {
 		s = wl_data_device_manager_create_data_source(man);
 		wl_data_source_add_listener(s, &src, NULL);
 		wl_data_source_offer(s, type);
@@ -315,7 +442,12 @@ wayland(void)
 		surf = wl_compositor_create_surface(comp);
 		x = xdg_wm_base_get_xdg_surface(base, surf);
 		xdg_surface_add_listener(x, &xsurf, NULL);
-		xdg_toplevel_set_title(xdg_surface_get_toplevel(x), "clip");
+		top = xdg_surface_get_toplevel(x);
+		zxdg_toplevel_decoration_v1_set_mode(zxdg_decoration_manager_v1_get_toplevel_decoration(deco, top), 2);
+		xdg_toplevel_set_title(top, !drag ? "clip" : own ? "drag" : "drop");
+		device = v;
+		if (drag)
+			wl_pointer_add_listener(wl_seat_get_pointer(seat), &ptr, NULL);
 		wl_surface_commit(surf);
 	}
 	while (!done && wl_display_dispatch(d) >= 0)
@@ -331,6 +463,7 @@ main(int argc, char **argv)
 		errx(1, "see the source");
 	signal(SIGPIPE, SIG_IGN);
 	primary = strcmp(argv[2], "primary") == 0;
+	drag = strcmp(argv[2], "drag") == 0;
 	own = strcmp(argv[3], "own") == 0;
 	type = argv[4];
 	if (own) {

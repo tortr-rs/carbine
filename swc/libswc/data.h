@@ -81,6 +81,9 @@ data_enter(struct data *data, struct wl_resource *offer);
 void
 data_set_actions(struct data *data, struct wl_resource *offer, uint32_t wanted,
                  uint32_t preferred);
+/* the source allows others now */
+void
+data_change_actions(struct data *data, uint32_t actions);
 /* false if the target did not want it */
 bool
 data_drop(struct data *data);

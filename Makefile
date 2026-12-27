@@ -121,6 +121,7 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
 # for wm/test: a program that copies and pastes, badly if it must
 ${O}/clip: wm/aid/clip.c ${HDRS} ${POBJ}
 	${CC} ${CFLAGS} ${WCF} -o ${.TARGET} wm/aid/clip.c ${O}/proto/xdg-shell.o \
+	    ${O}/proto/xdg-decoration-unstable-v1.o \
 	    ${O}/proto/primary-selection-unstable-v1.o ${WLIB} -lwayland-client
 
 # in memory, with a few windows of kit's demo

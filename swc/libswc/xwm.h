@@ -25,10 +25,16 @@
 #define SWC_XWM_H
 
 #include <stdbool.h>
+#include <stdint.h>
+
+struct compositor_view;
 
 bool
 xwm_initialize(int fd);
 void
 xwm_finalize(void);
+/* the X11 window that view shows, or 0 */
+uint32_t
+xwm_window_of(struct compositor_view *view);
 
 #endif

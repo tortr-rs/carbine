@@ -45,7 +45,7 @@ data_finalize(struct data *data)
 	struct wl_resource *offer, *tmp;
 	char **mime_type;
 
-	wl_signal_emit(&data->destroy_signal, data);
+	wl_signal_emit_mutable(&data->destroy_signal, data);
 	wl_array_for_each(mime_type, &data->mime_types) free(*mime_type);
 	wl_array_release(&data->mime_types);
 
@@ -94,6 +94,17 @@ data_set_actions(struct data *data, struct wl_resource *offer, uint32_t wanted,
 		wl_data_offer_send_action(offer, action);
 	}
 	data->impl->action(data, action);
+}
+
+void
+data_change_actions(struct data *data, uint32_t actions)
+{
+	data->actions = actions;
+	if (data->offer && wl_resource_get_version(data->offer) >=
+	                       WL_DATA_OFFER_SOURCE_ACTIONS_SINCE_VERSION) {
+		wl_data_offer_send_source_actions(data->offer, actions);
+	}
+	data_set_actions(data, data->offer, data->wanted, data->preferred);
 }
 
 /* Offers outlive their source, and a drag has been over other surfaces. */

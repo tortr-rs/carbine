@@ -47,6 +47,11 @@ struct data_device {
 
 void
 data_device_cancel_drag(void);
+/* The pointer stays the X11 program's. The drag ends with its data, or with a drop. */
+bool
+data_device_start_x11_drag(struct data *data);
+void
+data_device_end_x11_drag(void);
 struct data_device *
 data_device_create(void);
 void

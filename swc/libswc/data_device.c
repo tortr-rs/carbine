@@ -31,6 +31,8 @@
 #include "seat.h"
 #include "surface.h"
 #include "util.h"
+#include "xdnd.h"
+#include "xserver.h"
 
 #include "primary-selection-unstable-v1-server-protocol.h"
 
@@ -47,7 +49,16 @@ static struct {
 	struct compositor_view *over;
 	struct wl_listener over_listener;
 	struct pointer_handler handler;
+	bool x11;	/* the source is an X11 program's */
 } drag;
+
+static bool
+over_x11(void)
+{
+	return drag.over && drag.source && swc.xserver->client &&
+	       wl_resource_get_client(drag.over->surface->resource) ==
+	           swc.xserver->client;
+}
 
 static struct wl_resource *
 over_device(void)
@@ -65,6 +76,8 @@ drag_leave(void)
 
 	if (device) {
 		wl_data_device_send_leave(device);
+	} else if (over_x11()) {
+		xdnd_leave();
 	}
 	if (drag.over) {
 		wl_list_remove(&drag.over_listener.link);
@@ -90,6 +103,12 @@ drag_enter(struct compositor_view *view, wl_fixed_t x, wl_fixed_t y)
 	drag.over = view;
 	drag.over_listener.notify = &handle_over_destroy;
 	wl_signal_add(&view->destroy_signal, &drag.over_listener);
+	if (over_x11()) {
+		xdnd_enter(view, drag.source);
+		xdnd_motion(wl_fixed_to_int(swc.seat->pointer->x),
+		            wl_fixed_to_int(swc.seat->pointer->y));
+		return;
+	}
 	if (!(device = over_device())) {
 		return;
 	}
@@ -109,6 +128,12 @@ drag_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
 	struct wl_resource *device;
 	wl_fixed_t sx, sy;
 
+	/* X11 programs settle that between themselves */
+	if (view && drag.x11 && wl_resource_get_client(view->surface->resource) ==
+	                            swc.xserver->client) {
+		view = NULL;
+	}
+
 	if (drag.icon) {
 		view_move(&drag.icon->base, x + drag.icon->surface->dx,
 		          y + drag.icon->surface->dy);
@@ -126,8 +151,10 @@ drag_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
 		}
 	} else if ((device = over_device())) {
 		wl_data_device_send_motion(device, time, sx, sy);
+	} else if (over_x11()) {
+		xdnd_motion(x, y);
 	}
-	return true;
+	return !drag.x11;
 }
 
 static bool
@@ -139,16 +166,21 @@ drag_end(bool drop)
 {
 	struct wl_resource *device = over_device();
 	struct data *source = drag.source;
+	bool x11 = over_x11();
 
 	if (!drag.data_device) {
 		return;
 	}
 	if (source) {
 		wl_list_remove(&drag.source_listener.link);
-		drop = drop && device && data_drop(source);
+		drop = drop && (device || x11) && data_drop(source);
 	}
-	if (drop && device) {
-		wl_data_device_send_drop(device);
+	if (drop && (device || x11)) {
+		if (x11) {
+			xdnd_drop();
+		} else {
+			wl_data_device_send_drop(device);
+		}
 		/* no leave after a drop */
 		wl_list_remove(&drag.over_listener.link);
 		drag.over = NULL;
@@ -158,6 +190,7 @@ drag_end(bool drop)
 			source->impl->cancelled(source);
 		}
 	}
+	xdnd_cancel();
 	if (drag.icon) {
 		wl_list_remove(&drag.icon_listener.link);
 		compositor_view_destroy(drag.icon);
@@ -244,6 +277,32 @@ start_drag(struct wl_client *client, struct wl_resource *resource,
 	button->handler = &drag.handler;
 	pointer_set_focus(pointer, NULL);
 	drag_motion(&drag.handler, get_time(), pointer->x, pointer->y);
+}
+
+bool
+data_device_start_x11_drag(struct data *data)
+{
+	struct pointer *pointer = swc.seat->pointer;
+
+	if (drag.data_device || compositor_locked()) {
+		return false;
+	}
+	drag.data_device = swc.seat->data_device;
+	drag.x11 = true;
+	drag.source = data;
+	drag.source_listener.notify = &handle_source_destroy;
+	wl_signal_add(&data->destroy_signal, &drag.source_listener);
+	drag.handler.motion = &drag_motion;
+	drag.handler.button = NULL; /* the X11 program says when it drops */
+	wl_list_insert(&pointer->handlers, &drag.handler.link);
+	drag_motion(&drag.handler, get_time(), pointer->x, pointer->y);
+	return true;
+}
+
+void
+data_device_end_x11_drag(void)
+{
+	drag_end(true);
 }
 
 /* }}} */

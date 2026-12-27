@@ -768,3 +768,19 @@ xwm_finalize(void)
 	xcb_ewmh_connection_wipe(&xwm.ewmh);
 	xcb_disconnect(xwm.connection);
 }
+
+uint32_t
+xwm_window_of(struct compositor_view *view)
+{
+	struct xwl_window *window;
+
+	if (xwm.source) {
+		wl_list_for_each(window, &xwm.windows, link)
+		{
+			if (window->window.view == view) {
+				return window->id;
+			}
+		}
+	}
+	return XCB_NONE;
+}

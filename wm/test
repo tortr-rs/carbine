@@ -150,6 +150,31 @@ if [ -x "$out/clip" ]; then	# copy and paste, X11 (x) and Wayland (w)
 	say 'button click middle' 'key tap Return' >/dev/null; sleep .5
 	if cmp -s $dir/typed $dir/word; then echo 'ok	the middle button in Barrel'; else echo "NOT	the middle button in Barrel"; bad=1; fi
 	kill $barrel 2>/dev/null; rm -f $dir/typed
+	at() { say windows | tr ';' '\n' | sed -n "s/.*\"$1\" \([0-9]*\) \([0-9]*\) .*/\1 \2/p"; }
+	# begin FROM TO [BYTES [BYTES]]: drags from one window to the other, and holds it there; fx fy tx ty are the windows
+	begin() {
+		"$clip" $1 drag own $png $dir/big $3 2>$dir/err & owner=$!; sleep .6
+		"$clip" $2 drag get $png $4 >$dir/got & reader=$!; sleep .6
+		set -- $(at drop); say "move $(($1 + 150)) $(($2 - 11))" 'button down' "move $(($1 + 550)) $(($2 + 289))" 'button up' >/dev/null
+		set -- $(at drag) $(at drop); fx=$1 fy=$2 tx=$3 ty=$4
+		say "move $((fx + 100)) $((fy + 50))" 'button down' "move $((fx + 100)) $((fy + 70))" "move $((tx + 40)) $((ty + 40))" \
+		    "move $((tx + 60)) $((ty + 50))" "move $((tx + 62)) $((ty + 50))" >/dev/null; sleep .2
+	}
+	for ft in 'x w' 'w x' 'w w'; do
+		set -- $ft
+		begin $1 $2; say 'button up' >/dev/null; wait $owner; wait $reader
+		if cmp -s $dir/got $dir/big && grep -q 'finished 1' $dir/err; then echo "ok	drag and drop, $1 to $2"; else
+			echo "NOT	drag and drop, $1 to $2"; bad=1; fi
+		begin $1 $2; kill -9 $owner; say "move $((tx + 70)) $((ty + 60))" 'button up' >/dev/null; kill $reader
+		begin $1 $2; kill -9 $reader; say "move $((tx + 70)) $((ty + 60))" 'button up' >/dev/null; sleep .2; kill $owner 2>/dev/null
+		begin $1 $2; kill -9 $owner $reader; say 'button up' >/dev/null
+		begin $1 $2 2000000; say 'button up' >/dev/null; sleep .3; kill $reader 2>/dev/null
+		begin $1 $2 '' 2000000; say 'button up' >/dev/null; sleep .3; kill $owner 2>/dev/null
+		sleep .2; [ -z "$(at drag)$(at drop)" ] || { echo 'NOT	a window stays'; bad=1; }
+		begin $1 $2; say 'button up' >/dev/null; wait $owner; wait $reader
+		if cmp -s $dir/got $dir/big; then echo "ok	and after they died in the middle"; else
+			echo "NOT	drag and drop after they died in the middle, $1 to $2"; bad=1; fi
+	done 2>/dev/null
 	kill $(jobs -p | grep -v "^$pid\$") 2>/dev/null
 	unset WAYLAND_DISPLAY DISPLAY
 fi
