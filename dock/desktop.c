@@ -22,6 +22,7 @@ drop(struct entry *e)
 	free(e->icon);
 	free(e->exec);
 	free(e->class);
+	free(e->mime);
 	free(e);
 }
 
@@ -54,6 +55,8 @@ load(const char *path, const char *file)
 			e->icon = strdup(v);
 		else if (strcmp(line, "Exec") == 0)
 			e->exec = strdup(v);
+		else if (strcmp(line, "MimeType") == 0)
+			e->mime = strdup(v);
 		else if (strcmp(line, "StartupWMClass") == 0)
 			e->class = strdup(v);
 		else if (strcmp(line, "Terminal") == 0)
