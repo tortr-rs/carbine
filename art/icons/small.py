@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # the same things on the 16 px grid, and the few that need fewer parts at 32
 import math
 from pen import *

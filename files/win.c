@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copyright (c) 2026 The Chamesle Project
  */
@@ -175,7 +175,7 @@ describe(struct fwin *w, struct ent *e)
 			if (strcmp(e->name, special[i][0]) == 0)
 				e->icon = special[i][1];
 	} else if (strcmp(e->mime, "application/octet-stream") == 0) {
-		e->kind = e->mode & 0111 ? "Unix Program" : "Document";
+		e->kind = e->mode & 0111 ? "Program" : "Document";
 		e->icon = e->mode & 0111 ? "application-x-executable" : "text-x-generic";
 	} else {
 		e->kind = mime_kind(e->mime);

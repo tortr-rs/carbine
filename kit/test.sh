@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # demo in the compositor's memory backend, with bar and dock; compares what demo says
 o=$(cd "$(dirname "$0")/../out" && pwd)
 d=$(mktemp -d /tmp/kit.XXXXXX) || exit 1

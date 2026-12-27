@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include <sys/types.h>
@@ -14,7 +14,7 @@
 
 #define W 300
 
-struct panel { struct kw w; char title[160], icon[256], name[128], sub[128]; char line[4][2][128]; int n; };
+struct panel { struct kw w; char title[160], icon[256], name[128], sub[128]; char line[5][2][128]; int n; };
 
 static struct kwin *win;
 
@@ -81,8 +81,8 @@ str(const char *name, char *buf, size_t n)
 void
 about_computer(void)
 {
-	static const char *const what[] = { "Processor", "Memory", "Kernel", "Name" };
-	struct panel *p = panel(284);
+	static const char *const what[] = { "Processor", "Memory", "Kernel", "Name", "Licence" };
+	struct panel *p = panel(302);
 	unsigned long mem = 0;
 	size_t n = sizeof mem;
 	struct utsname u;
@@ -91,12 +91,12 @@ about_computer(void)
 	int i;
 
 	strcpy(p->icon, "chamesle");
-	strcpy(p->name, "Chamesle");
+	strcpy(p->name, "Chamesle GNU/Noel");
 	strcpy(p->sub, "with the Carbine desktop");
 	strcpy(p->title, "About This Computer");
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < (int)(sizeof what / sizeof *what); i++)
 		strcpy(p->line[i][0], what[i]);
-	p->n = 4;
+	p->n = (int)(sizeof what / sizeof *what);
 	str("hw.model", p->line[0][1], sizeof p->line[0][1]);
 	while ((s = strstr(p->line[0][1], "(R)")) || (s = strstr(p->line[0][1], "(TM)")))
 		memmove(s, strchr(s, ')') + 1, strlen(strchr(s, ')')));
@@ -110,4 +110,5 @@ about_computer(void)
 	uname(&u);
 	snprintf(p->line[2][1], sizeof p->line[2][1], "%.60s %.60s", u.sysname, u.release);
 	strlcpy(p->line[3][1], u.nodename, sizeof p->line[3][1]);
+	strcpy(p->line[4][1], "GNU GPL 3 or later, and others");
 }

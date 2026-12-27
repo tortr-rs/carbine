@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * org.mpris.MediaPlayer2, what Firefox, VLC, Audacious, mpv and the rest speak.
  * Nothing here waits for a player, which may hang.

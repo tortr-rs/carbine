@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 /* Bluetooth keyboards and mice, through the tools of the base system. */

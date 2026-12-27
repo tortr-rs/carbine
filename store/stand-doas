@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 echo "doas $*" >>$STAND/log
 [ "$1" = -n ] && { [ -e $STAND/askpass ] && { echo "doas: Authentication required" >&2; exit 1; }; shift; }
 exec "$@"

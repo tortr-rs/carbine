@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * How loud and how bright.  In memory (SWC_HEADLESS) nothing real is changed:
  * CARBINE_LEVELS then names a file with "volume mute brightness".

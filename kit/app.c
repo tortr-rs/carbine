@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include <sys/socket.h>
@@ -178,6 +178,7 @@ about_draw(struct kw *w, cairo_t *cr)
 	k_text(cr, app->name, 10, 108, w->w - 20, KBOLD | KLARGE | KCENTER);
 	if (app->about)
 		k_text(cr, app->about, 24, 138, w->w - 48, KSMALL | KCENTER | KWRAP | KDIM);
+	k_text(cr, "Free software, GNU GPL 3 or later", 24, 188, w->w - 48, KSMALL | KCENTER | KDIM);
 }
 
 static void

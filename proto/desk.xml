@@ -2,7 +2,7 @@
 <protocol name="desk">
   <copyright>
     Copyright (c) 2026 The Chamesle Project
-    SPDX-License-Identifier: BSD-2-Clause
+    SPDX-License-Identifier: GPL-3.0-or-later
   </copyright>
 
   <interface name="desk_app_v1" version="2">

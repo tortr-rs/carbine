@@ -1,7 +1,7 @@
 Carbine
 =======
 
-The desktop of [Chamesle](https://chamesle.org): the future we were promised.
+The desktop of [Chamesle GNU/Noel](https://chamesle.org): the future we were promised.
 
 ![Carbine with Firefox, Files and Barrel](art/shots/desktop.png)
 
@@ -49,14 +49,15 @@ does nothing else.
 
 ![The installer, asking what you want on the computer](art/shots/installer.png)
 
-License
+Licence
 -------
 
-BSD 2-Clause. Barrel's engine is st and the compositor's libraries are neuswc and neuwld, all MIT; the icons are Crystal
+GPL 3 or later, in [LICENSE](LICENSE), Copyright (c) 2026 The Chamesle Project. Barrel's engine is st and the compositor's libraries are
+neuswc and neuwld, all MIT, with their own notices in term/, swc/ and wld/; the icons are Crystal
 Remix, LGPL. The wallpapers are public domain or CC0, [with their photographers](art/wallpaper/CREDITS.md).
 
 Name and logo
 -------------
 
-The code is free to use, change and share under its license. The Chamesle name, the layered C logo and Taupi
+The code is free to use, change and share under its licence. The Chamesle name, the layered C logo and Taupi
 stand for the Chamesle Project: please give your own version its own name and logo.

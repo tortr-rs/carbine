@@ -1,6 +1,8 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # stand-in : chamesle-install for the tests; it touches nothing. $STAND is a directory:
-# disks, network: what `list` prints; how: what `run` does; it leaves answers, ran and restarted there.
+# disks, network, closed: what `list` prints; how: what `run` does; it leaves answers, ran and restarted there.
 S=${STAND:-/nonexistent}
 t=$(printf '\t')
 say() { while IFS='|' read -r a b c d e; do printf '%s\n' "$a$t$b$t$c$t$d$t$e"; done; }
@@ -35,6 +37,8 @@ carbine|Carbine only|The desktop; you add the programs you want.|450000000|28000
 none|No desktop, just the console|Text only, nothing to download.|0|0
 L
 ;;
+'list closed') cat "$S/closed" 2>/dev/null;;
+'use wifi') echo wlan0 wifi looking >"$S/status"; echo wifi >>"$S/used";;
 'list disks') cat "$S/disks";;
 'list network') cat "$S/network";;
 'restart ') echo yes >>"$S/restarted";;

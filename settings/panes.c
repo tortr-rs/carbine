@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copyright (c) 2026 The Chamesle Project
  *
@@ -835,7 +835,7 @@ about_pane(void)
 			version[strcspn(version, "\n")] = 0;
 		fclose(f);
 	}
-	snprintf(s, sizeof s, "Chamesle %s", version);
+	snprintf(s, sizeof s, "Chamesle GNU/Noel %s", version);
 	k_add(col, k_label(s, KLARGE | KBOLD | KCENTER), 0);
 	k_add(col, k_label("with the Carbine desktop", KSMALL | KDIM | KCENTER), 0);
 	k_add(col, k_space(8), 0);
@@ -856,5 +856,6 @@ about_pane(void)
 		    MAX(fs.f_bavail, 0) * (double)fs.f_bsize / 1e9);
 		fact(col, "Disk:", s);
 	}
+	fact(col, "Licence:", "GNU GPL 3 or later, and others: /usr/share/licenses");
 	return col;
 }

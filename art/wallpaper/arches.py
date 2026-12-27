@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # python3 arches.py outdir: the wallpaper, three arches of light in deep space
 import sys
 import numpy as np

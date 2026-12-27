@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Bluetooth: on and off, keyboards and mice.  CARBINE_BT names a directory with
  * stand-ins for hccontrol and doas, CARBINE_BTCONF one for /etc/bluetooth.

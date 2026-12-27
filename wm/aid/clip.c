@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * clip x|w clipboard|primary|drag own TYPE FILE [BYTES]	copy; die after BYTES, or never answer if -1
  * clip x|w clipboard|primary|drag get TYPE [BYTES]	paste to stdout; die after BYTES

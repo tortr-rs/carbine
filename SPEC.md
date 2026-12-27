@@ -1,6 +1,6 @@
 # Carbine, the Chamesle desktop
 
-It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, BSD 2-Clause, on Noel (FreeBSD base underneath).
+It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, GPL-3.0-or-later, on Chamesle GNU/Noel.
 
 ## Behaviour
 - Windows float. Title bar with three round buttons on the left: close, minimise, zoom.
@@ -30,8 +30,8 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 - An app that does not speak it is grouped by app_id (X11: class) and gets a plain menu: About, Hide, Quit, and Close, Minimise, Zoom under Window.
 
 ## Rules
-- C, terse and classic Unix style, no narrating comments. One bmake Makefile at the top. clang.
-- Nothing from GNU, no GTK, no Qt, no wlroots. neuswc, wayland, xkbcommon, cairo, pango, libinput.
+- C, terse and classic, no narrating comments. One bmake Makefile at the top. clang.
+- No GTK, no Qt, no wlroots. neuswc, wayland, xkbcommon, cairo, pango, libinput.
 - The look is in LOOK.md: Snow Leopard, almost one to one, drawn by us. None of Apple's files, logos, fonts or names.
 - Must run without a graphics card (pixman) as well as with one.
 

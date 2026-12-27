@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 /* What lpstat and lpinfo say, taken apart.  All text of theirs is anybody's:

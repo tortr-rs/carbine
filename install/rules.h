@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * What the installer thinks, without a window: tables, answers, names.
  */
@@ -18,6 +18,7 @@ int	table_find(const struct table *, const char *id);	/* or -1 */
 
 struct answers {
 	char	name[128], user[24], pass[512], host[72], zone[72], disk[72];
+	char	closed[64];		/* what was ticked, with spaces between; may be empty */
 	const char *keyboard, *fs, *desktop;
 };
 /* for the engine's standard input; the length, or -1: something cannot be sent */

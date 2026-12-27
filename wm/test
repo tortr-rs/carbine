@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # test OUT : drives carbine in memory and checks where its windows go
 out=$(cd "$1" && pwd) || exit 1
 dir=$(mktemp -d /tmp/carbine.XXXXXX) || exit 1

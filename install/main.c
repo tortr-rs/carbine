@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copyright (c) 2026 The Chamesle Project
  *
@@ -29,7 +29,7 @@
 #define MIN(a, b)	((a) < (b) ? (a) : (b))
 
 enum { WIDTH = 780, HEIGHT = 510, SIDE = 184, LABEL = 118, MAXNETS = 20 };
-enum { HELLO, NET, DISK, YOU, DESK, READY, WORK, DONE, FAILED };
+enum { HELLO, NET, DISK, YOU, DESK, READY, WORK, DONE, FAILED, CLOSED };	/* CLOSED comes after HELLO, if at all */
 enum { TEXT = 10, CONSOLE };		/* how we end: carbine -i ends with the same */
 enum { LEAVE_NOT, LEAVE_RESTART, LEAVE_TEXT, LEAVE_CONSOLE };
 
@@ -40,7 +40,8 @@ static const char *const steps[] = { "Welcome", "Internet", "Disk", "You", "Desk
 enum { ID, NAME, KLAYOUT, KVARIANT };		/* keyboards */
 enum { BYTES = 1, MODEL, WHAT };		/* disks */
 enum { SENTENCE = 2, LOAD, ROOM };		/* filesystems, desktops */
-static struct table kbds, disks, fss, zones, desks;
+static struct table kbds, disks, fss, zones, desks, closeds;	/* closeds: id, name, sentence */
+static int ticked[8], closed_told, wifi_used;
 
 static struct kwin *win;
 static struct kw *body, *foot, *side, *back, *next;
@@ -430,7 +431,7 @@ broken(void)
 static void
 side_draw(struct kw *w, cairo_t *cr)
 {
-	int i, y = 128, at = page == FAILED ? WORK : page;
+	int i, y = 128, at = page == FAILED ? WORK : page == CLOSED ? HELLO : page;
 
 	k_color(cr, KC_SIDE);
 	cairo_paint(cr);
@@ -544,7 +545,7 @@ kbd_first(void)
 static void
 hello(void)
 {
-	heading("Welcome to Chamesle");
+	heading("Welcome to Chamesle GNU/Noel");
 	text("A few questions, and Chamesle is on this computer. First: which keyboard is this?", 0);
 	list = k_list(&kbd_ops, KLIST, NULL);
 	framed(list);
@@ -555,6 +556,90 @@ hello(void)
 		k_list_go(list, kbd >= 0 ? kbd : kbd_first());
 	buttons(NULL, NULL, "Continue", go_next);
 	k_focus(list);
+}
+
+/* software whose makers keep the source closed, if something here wants it: nothing of it without a yes */
+
+static void tick_it(struct kw *w) { ticked[(int)(intptr_t)w->u] = k_checked(w); }
+
+static void
+closed_page(void)
+{
+	struct kw *w, *first = NULL;
+	char s[320];
+	int i;
+
+	heading("Closed software");
+	text("Chamesle is almost entirely free software. Some hardware in this computer wants software whose makers keep its source "
+	    "closed. It stays off this computer unless you tick it here.", 0);
+	k_add(body, k_space(4), 0);
+	for (i = 0; i < closeds.n && i < nitems(ticked); i++) {
+		clean(s, sizeof s, closeds.v[i][NAME]);
+		w = k_add(body, k_check(s, ticked[i], tick_it, (void *)(intptr_t)i), 0);
+		if (!first)
+			first = w;
+		clean(s, sizeof s, closeds.v[i][SENTENCE]);
+		k_add(body, k_label(s, KSMALL | KDIM), 0);
+	}
+	k_add(body, k_space(0), 1);
+	buttons("Back", go_back, "Continue", go_next);
+	k_focus(first);
+}
+
+static int
+wifi_closed(void)
+{
+	int i = table_find(&closeds, "wifi");
+
+	return i >= 0 && !ticked[i];
+}
+
+static void
+used(char *out, int ok)
+{
+	trace("closed Wi-Fi firmware in use: %d", ok);
+	wifi_used = ok;
+	if (page == NET)
+		show(NET);
+}
+
+static const char *
+closed_names(void)
+{
+	static char s[320];
+	int i;
+
+	*s = 0;
+	for (i = 0; i < closeds.n && i < nitems(ticked); i++)
+		if (ticked[i]) {
+			strlcat(s, *s ? ", " : "", sizeof s);
+			strlcat(s, closeds.v[i][NAME], sizeof s);
+		}
+	return s;
+}
+
+static void
+closed_take(void)
+{
+	int i;
+
+	*a.closed = 0;
+	for (i = 0; i < closeds.n && i < nitems(ticked); i++)
+		if (ticked[i]) {
+			strlcat(a.closed, *a.closed ? " " : "", sizeof a.closed);
+			strlcat(a.closed, closeds.v[i][ID], sizeof a.closed);
+		}
+	trace("closed %s", *a.closed ? a.closed : "nothing");
+	if ((i = table_find(&closeds, "wifi")) >= 0 && ticked[i] && !wifi_used)
+		job((char *[]){ (char *)engine(), "use", "wifi", NULL }, NULL, used);
+}
+
+static void
+got_closed(char *out, int ok)
+{
+	table_read(&closeds, ok ? out : "");
+	closed_told = 1;
+	state();
 }
 
 /* 2: the internet */
@@ -819,7 +904,8 @@ net(void)
 		note = text(nnets ? "Choose your Wi-Fi network, or plug in a cable." : "Looking for networks…", 0);
 	} else {
 		k_add(body, k_space(0), 1);
-		text("No Wi-Fi was found in this computer.", KBOLD | KCENTER);
+		text(wifi_closed() ? "The Wi-Fi here needs its closed firmware: Back leads to it." :
+		    "No Wi-Fi was found in this computer.", KBOLD | KCENTER);
 		note = text("Plug in a cable from your router. It is noticed by itself.", KCENTER);
 		k_add(body, k_space(0), 1);
 	}
@@ -1294,6 +1380,8 @@ ready(void)
 	fact("Keyboard:", t);
 	zone_words(a.zone, t, sizeof t);
 	fact("Time zone:", t);
+	if (closeds.n)
+		fact("Closed software:", *a.closed ? closed_names() : "none");
 	k_add(body, k_space(4), 0);
 	for (i = 0; i < fss.n && i < nitems(names) - 1; i++)
 		names[i] = fss.v[i][NAME];
@@ -1603,7 +1691,7 @@ state(void)
 	if (!next)
 		return;
 	switch (page) {
-	case HELLO:	ok = kbd >= 0; break;
+	case HELLO:	ok = kbd >= 0 && closed_told; break;
 	case NET:
 		ok = online;
 		k_hide(without, online);
@@ -1623,7 +1711,7 @@ state(void)
 static void
 show(int n)
 {
-	static void (*const pages[])(void) = { hello, net, disk_page, you, desk_page, ready, work, done, failed };
+	static void (*const pages[])(void) = { hello, net, disk_page, you, desk_page, ready, work, done, failed, closed_page };
 	struct kw *up = body->up;
 
 	if (n != page)
@@ -1641,18 +1729,31 @@ show(int n)
 }
 
 static void
+internet(void)
+{
+	skip = !online;
+	if (online)
+		disk_enter();
+	else
+		show(NET);
+}
+
+static void
 go_next(struct kw *w)
 {
 	if (next->off || again())
 		return;
 	switch (page) {
 	case HELLO:
-		skip = !online;
-		if (!online) {
-			show(NET);
-			break;
-		}
-		/* FALLTHROUGH */
+		if (closeds.n)
+			show(CLOSED);
+		else
+			internet();
+		break;
+	case CLOSED:
+		closed_take();
+		internet();
+		break;
 	case NET:
 		disk_enter();
 		break;
@@ -1667,7 +1768,10 @@ go_back(struct kw *w)
 	if (again())
 		return;
 	skip = 0;
-	show(page == DISK && online ? HELLO : page - 1);
+	if (page == NET || (page == DISK && online))
+		show(closeds.n ? CLOSED : HELLO);
+	else
+		show(page == CLOSED ? HELLO : page - 1);
 }
 
 static int
@@ -1716,7 +1820,7 @@ begin(void *u)
 {
 	static const struct { const char *what; void (*f)(char *, int); } lists[] = {
 		{ "keyboards", got_kbds }, { "filesystems", got_fss }, { "zones", got_zones },
-		{ "disks", got_disks }
+		{ "disks", got_disks }, { "closed", got_closed }
 	};
 	int i;
 

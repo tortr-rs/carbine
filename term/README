@@ -4,7 +4,7 @@ st.c and st.h are st's, by the people named in LICENSE (MIT): the screen and the
 escape sequences.  What st had in globals is in one struct Term, so that one
 process has many; what was given up: printing, serial lines, OSC 52.  What was
 added: a scrollback of HISTSIZE lines, that is wrapped again with the window;
-finding; colours of its own for each terminal.  The rest is ours, BSD-2-Clause:
+finding; colours of its own for each terminal.  The rest is ours, GPL-3.0-or-later:
 
 	view.c		the widget: draws a Term, gives it keys, mouse, paste
 	box.c		lines and blocks, U+2500 to U+259F, drawn

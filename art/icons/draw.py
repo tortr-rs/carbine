@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # python3 draw.py: writes the theme, Carbine/, from the drawings here
 import os, shutil
 import apps, things, small

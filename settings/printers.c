@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Printers, through the programs of CUPS.  CARBINE_CUPS names a directory with
  * stand-ins for them.

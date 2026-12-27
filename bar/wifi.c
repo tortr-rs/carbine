@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Wi-Fi in the menu bar: wpa.c asks and tells wpa_supplicant; turning the card
  * off and on is root's, through doas.  Where wpa_supplicant is not and `net run`

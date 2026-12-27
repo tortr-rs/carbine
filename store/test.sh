@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # The store on the memory screen with a stand-in mag and doas.  sh test.sh ../out [directory for pictures]
 cd "$(dirname "$0")/.."
 O=$(cd store && cd ${1:-../out} && pwd)

@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Copyright (c) 2026 The Chamesle Project
  */
@@ -79,7 +79,7 @@ answers_write(const struct answers *a, char *buf, size_t size)
 	const char *v[][2] = {
 		{ "keyboard", a->keyboard }, { "disk", a->disk }, { "fs", a->fs }, { "zone", a->zone },
 		{ "name", a->name }, { "user", a->user }, { "password", a->pass }, { "host", a->host },
-		{ "desktop", a->desktop }
+		{ "desktop", a->desktop }, { "closed", a->closed }
 	};
 	const char *p;
 	size_t i, n = 0;
@@ -88,8 +88,11 @@ answers_write(const struct answers *a, char *buf, size_t size)
 		for (p = v[i][1]; *p; p++)
 			if ((unsigned char)*p < ' ' || *p == 127)
 				return -1;
-		if (p == v[i][1])
+		if (p == v[i][1]) {
+			if (p == a->closed)
+				continue;
 			return -1;
+		}
 		n += snprintf(buf + n, size - n, "%s=%s\n", v[i][0], v[i][1]);
 		if (n + 2 >= size)
 			return -1;

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Firefox's own bars in the colours of kit/look.c */
 @-moz-document url("chrome://browser/content/browser.xhtml") {
 	:root {

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # test-session : wm/carbine-session with stand-ins
 d=$(mktemp -d /tmp/session.XXXXXX) || exit 1
 trap 'rm -rf $d' EXIT

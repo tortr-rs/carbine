@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # types into barrel in the compositor's memory backend, and looks at what its shells were told
 o=$(cd "$(dirname "$0")/../out" && pwd)
 d=$(mktemp -d /tmp/barrel.XXXXXX) || exit 1

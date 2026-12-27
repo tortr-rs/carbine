@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include <assert.h>
@@ -78,6 +78,9 @@ main(void)
 	n = answers_write(&a, s, sizeof s);
 	assert(n > 0 && n == (int)strlen("keyboard=us\ndisk=ada0\nfs=ufs\nzone=Europe/Paris\nname=Ada = $(x) \"L\"\nuser=ada\n"
 	    "password= a=b'\"$ é\nhost=box\ndesktop=full\n.\n") && memcmp(s + n - 3, "\n.\n", 3) == 0);
+	strcpy(a.closed, "wifi cpu");
+	n = answers_write(&a, s, sizeof s);
+	assert(n > 0 && strstr(s, "\nclosed=wifi cpu\n.\n"));
 	assert(answers_write(&a, s, 40) == -1);
 	strcpy(a.name, "x\ndisk=ada1");
 	assert(answers_write(&a, s, sizeof s) == -1);

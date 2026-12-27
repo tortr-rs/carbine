@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # test.sh : the installer's window with stand-ins for the engine and for wifictl, in the compositor's memory
 here=$(cd "$(dirname "$0")" && pwd) out=$(cd "$(dirname "$0")/../out" && pwd)
 d=$(mktemp -d /tmp/install.XXXXXX) || exit 1
@@ -108,6 +110,17 @@ hello mute "$one" "$on"; upto_ready; erase
 ok 'the engine dies without a word' page\ 8
 hello warn "$one" "$on"; upto_ready; erase
 ok 'done, with something left to do' 'saw "event warn The desktop" && page 7'
+
+printf 'wifi\tWi-Fi firmware\tWi-Fi will not work without it; a cable does.\tp\ngpu\tIntel graphics firmware\tThe screen works without it; 3D and video may not.\tq\nbluetooth\tBluetooth firmware\tBluetooth will not work without it.\tr\ncpu\tIntel’s corrections for the processor\tWithout them it keeps those in the computer’s own firmware.\ts\n' >$d/closed
+begin fine "$one" "$on"; tap Return
+ok 'closed software has a page of its own' page\ 9
+tap Return; page 2; upto_ready; erase
+ok 'not ticked, it is neither used nor installed' 'page 7 && ! grep -q "^closed" $d/answers && [ ! -e $d/used ]'
+begin fine "$one" 'offline\n'; tap Return; page 9; tap space; [ -z "$SHOT" ] || say "shot $SHOT"; tap Return
+ok 'ticked, the Wi-Fi firmware is used at once, before the internet is asked for' 'saw "closed wifi" && page 1 && saw "closed Wi-Fi firmware in use: 1" && [ "$(cat $d/used)" = wifi ]'
+printf 'online\twlan0\tx\n' >$d/network; saw 'net This computer is online'; tap Return; page 2; upto_ready; erase
+ok 'and goes on the disk, alone' 'page 7 && grep -q "^closed=wifi$" $d/answers'
+rm -f $d/closed $d/used
 
 hello wait "$one" "$on"; upto_ready; erase; page 6; sleep .5
 say 'move 137 129' 'button click'; saw 'asks to leave'

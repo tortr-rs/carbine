@@ -1,5 +1,5 @@
 /*-
- * SPDX-License-Identifier: BSD-2-Clause
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * How everything looks, for kit, the bar and the dock.  All of it is in
  * look.c: another look is another file with these names in it.

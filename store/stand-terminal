@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # -e /bin/sh -c SCRIPT sh doas ...
 echo "terminal $*" | tr '\n' ' ' >>$STAND/log; echo >>$STAND/log
 sleep 1

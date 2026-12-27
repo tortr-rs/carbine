@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 The Chamesle Project
 # what every drawing shares: gradients, shadows, the arches, writing the file
 import math, os
 

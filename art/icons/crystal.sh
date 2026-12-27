@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-License-Identifier: GPL-3.0-or-later
 # crystal.sh DIR : Crystal Remix in DIR also knows the desktop's programs that it has no name for
 cd "$1" || exit
 while read -r name is; do
