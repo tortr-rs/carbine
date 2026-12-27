@@ -16,6 +16,8 @@ struct status {
 
 extern struct status st;
 int	status_read(void);		/* 1: something changed */
+int	battery_warn(int life, int plugged);	/* 0, or the 10 or 5 it has just come to */
+int	net_news(const char *now, char *was, size_t n, int sure);	/* 1: joined; -1: gone, was tells which */
 int	status_levels(void);		/* the same for volume and light only */
 
 void	about_computer(void);

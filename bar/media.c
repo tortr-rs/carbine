@@ -266,6 +266,76 @@ media_poll(void)
 
 static void readable(int fd, void *u) { media_poll(); }
 
+static dbus_uint32_t shown[N_KINDS];
+
+static void
+noted(DBusPendingCall *call, void *kind)
+{
+	DBusMessage *m = dbus_pending_call_steal_reply(call);
+
+	if (m) {
+		dbus_message_get_args(m, NULL, DBUS_TYPE_UINT32, &shown[(intptr_t)kind], DBUS_TYPE_INVALID);
+		dbus_message_unref(m);
+	}
+	dbus_pending_call_unref(call);
+}
+
+/* the text may be marked up, and a title comes from anybody's web page */
+static void
+escape(char *to, size_t n, const char *s)
+{
+	size_t i = 0;
+	const char *e;
+
+	for (to[0] = 0; *s; s++) {
+		e = *s == '&' ? "&amp;" : *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : NULL;
+		if (i + (e ? strlen(e) : 1) >= n)
+			return;
+		i += e ? strlcpy(to + i, e, n - i) : snprintf(to + i, 2, "%c", *s);
+	}
+}
+
+void
+notice(int kind, const char *icon, const char *title, const char *text, int urgent)
+{
+	DBusMessage *m;
+	DBusMessageIter i, a, e, v;
+	DBusPendingCall *call = NULL;
+	const char *app = "Carbine", *key = "urgency", *body;
+	char safe[1024], path[1024];
+	dbus_int32_t time = -1;
+	unsigned char level = urgent ? 2 : 1;
+
+	if (!bus || !(m = dbus_message_new_method_call("org.freedesktop.Notifications",
+	    "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify")))
+		return;
+	escape(safe, sizeof safe, text);
+	body = safe;
+	dbus_message_iter_init_append(m, &i);
+	dbus_message_iter_append_basic(&i, DBUS_TYPE_STRING, &app);
+	dbus_message_iter_append_basic(&i, DBUS_TYPE_UINT32, &shown[kind]);
+	if (k_iconpath(icon, 48, path, sizeof path))	/* who shows it may not know our icons */
+		icon = path;
+	dbus_message_iter_append_basic(&i, DBUS_TYPE_STRING, &icon);
+	dbus_message_iter_append_basic(&i, DBUS_TYPE_STRING, &title);
+	dbus_message_iter_append_basic(&i, DBUS_TYPE_STRING, &body);
+	dbus_message_iter_open_container(&i, DBUS_TYPE_ARRAY, "s", &a);
+	dbus_message_iter_close_container(&i, &a);
+	dbus_message_iter_open_container(&i, DBUS_TYPE_ARRAY, "{sv}", &a);
+	dbus_message_iter_open_container(&a, DBUS_TYPE_DICT_ENTRY, NULL, &e);
+	dbus_message_iter_append_basic(&e, DBUS_TYPE_STRING, &key);
+	dbus_message_iter_open_container(&e, DBUS_TYPE_VARIANT, "y", &v);
+	dbus_message_iter_append_basic(&v, DBUS_TYPE_BYTE, &level);
+	dbus_message_iter_close_container(&e, &v);
+	dbus_message_iter_close_container(&a, &e);
+	dbus_message_iter_close_container(&i, &a);
+	dbus_message_iter_append_basic(&i, DBUS_TYPE_INT32, &time);
+	if (dbus_connection_send_with_reply(bus, m, &call, 5000) && call)
+		dbus_pending_call_set_notify(call, noted, (void *)(intptr_t)kind, NULL);
+	dbus_message_unref(m);
+	dbus_connection_flush(bus);
+}
+
 int
 media_init(void (*changed)(void))
 {
