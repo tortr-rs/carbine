@@ -12,6 +12,7 @@ void	set(const char *key, const char *value);	/* and everybody is told */
 void	setnum(const char *key, int n);
 void	terminal(char *const argv[]);		/* argv in a Barrel window; ends with NULL */
 int	capture(char *const argv[], char *out, size_t n);	/* run; 1: it went well */
+int	spawn_reading(char *const argv[]);	/* run; its output to read, or -1 */
 void	tell(const char *title, const char *text);
 void	refresh(int ms, void (*f)(void));	/* while the pane is there */
 void	reshow(void);				/* the pane, made again */
@@ -27,6 +28,7 @@ struct kw *keyboard_pane(void);
 struct kw *sound_pane(void);
 struct kw *printers_pane(void);
 struct kw *network_pane(void);
+struct kw *bluetooth_pane(void);
 struct kw *time_pane(void);
 struct kw *users_pane(void);
 struct kw *update_pane(void);

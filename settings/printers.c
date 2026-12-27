@@ -7,7 +7,6 @@
 
 #include <sys/wait.h>
 #include <cairo-pdf.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -240,27 +239,13 @@ looked(int fd, void *u)
 static void
 look(void)
 {
-	extern char **environ;
-	posix_spawn_file_actions_t a;
 	char *v[] = { cmd("lpinfo"), "--timeout", "8", "-l", "-v", NULL };
-	int p[2], e;
-	pid_t pid;
 
-	if (looking >= 0 || pipe(p) < 0)
+	if (looking >= 0)
 		return;
-	posix_spawn_file_actions_init(&a);
-	posix_spawn_file_actions_adddup2(&a, p[1], 1);
-	posix_spawn_file_actions_addclose(&a, p[0]);
-	posix_spawn_file_actions_addclose(&a, p[1]);
-	e = posix_spawnp(&pid, v[0], &a, NULL, v, environ);
-	posix_spawn_file_actions_destroy(&a);
-	close(p[1]);
 	nfound = 0;
-	if (e) {
-		close(p[0]);
-		return;
-	}
-	k_watch(looking = p[0], looked, NULL);
+	if ((looking = spawn_reading(v)) >= 0)
+		k_watch(looking, looked, NULL);
 }
 
 /* the first model that lpinfo offers for these words */
