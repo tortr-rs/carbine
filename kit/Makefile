@@ -1,6 +1,6 @@
 .include "kit.mk"
 
-SRCS=	wl.c draw.c look.c widget.c field.c list.c menu.c sheet.c clip.c app.c shell.c trash.c
+SRCS=	wl.c draw.c look.c widget.c field.c list.c menu.c sheet.c clip.c app.c shell.c trash.c conf.c
 WP=	${PREFIX}/share/wayland-protocols
 XML=	../proto/desk.xml:desk \
 	wlr-layer-shell-unstable-v1.xml:wlr-layer-shell \
@@ -37,7 +37,10 @@ ${O}/$p: $p.c ${O}/libkit.a
 
 ${O}/test: test.c ${O}/libkit.a
 	${CC} ${CFLAGS} ${LDFLAGS} -o ${.TARGET} test.c ${LIBS}
-test: all ${O}/test
+${O}/conftest: conftest.c conf.c kit.h
+	${CC} ${CFLAGS} ${LDFLAGS} -o ${.TARGET} conftest.c conf.c ${PLL}
+test: all ${O}/test ${O}/conftest
+	${O}/conftest
 	${O}/test
 	sh test.sh
 install:

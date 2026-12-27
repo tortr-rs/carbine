@@ -873,6 +873,304 @@ k_progress_set(struct kw *w, int percent)
 	k_dirty(w);
 }
 
+/* check box and radio button */
+
+struct checkw { struct kw w; char *text; void (*f)(struct kw *); int on, radio, down; };
+
+static void
+check_draw(struct kw *w, cairo_t *cr)
+{
+	struct checkw *c = (struct checkw *)w;
+
+	look_check(cr, w->h, c->text, c->radio, c->on, lit(w) | (c->down ? LDOWN : 0) |
+	    (w->off ? LOFF : 0) | (w->focus ? LFOCUS : 0));
+}
+
+static void
+check_pick(struct checkw *c)
+{
+	struct kw *k;
+
+	if (c->radio) {
+		if (c->on)
+			return;
+		for (k = c->w.up->kids; k; k = k->next)
+			if (k->draw == check_draw && ((struct checkw *)k)->radio)
+				k_check_set(k, 0);
+	}
+	k_check_set(&c->w, !c->on);
+	if (c->f)
+		c->f(&c->w);
+}
+
+static int
+check_event(struct kw *w, struct kev *e)
+{
+	struct checkw *c = (struct checkw *)w;
+	int in = e->x >= 0 && e->y >= 0 && e->x < w->minw && e->y < w->h;
+
+	switch (e->type) {
+	case KFOCUS:
+	case KBLUR:
+		k_dirty(w);
+		return 0;
+	case KDOWN:
+		if (e->button != 1 || !in)
+			return 0;
+		c->down = 1;
+		k_dirty(w);
+		return 1;
+	case KMOVE:
+		return c->down;
+	case KUP:
+		if (!c->down)
+			return 0;
+		c->down = 0;
+		k_dirty(w);
+		if (in)
+			check_pick(c);
+		return 1;
+	case KKEY:
+		if (e->sym != XKB_KEY_space || e->mods)
+			return 0;
+		check_pick(c);
+		return 1;
+	}
+	return 0;
+}
+
+static void check_free(struct kw *w) { free(((struct checkw *)w)->text); }
+
+static struct kw *
+check(int radio, const char *text, int on, void (*f)(struct kw *), void *u)
+{
+	struct checkw *c = k_new(sizeof *c);
+
+	c->text = xstrdup(text);
+	c->radio = radio;
+	c->on = !!on;
+	c->f = f;
+	c->w.u = u;
+	c->w.canfocus = 1;
+	c->w.draw = check_draw;
+	c->w.event = check_event;
+	c->w.free = check_free;
+	k_textsize(text, 0, 0, &c->w.minw, NULL);
+	c->w.minw += look.checktext + 4;
+	c->w.minh = look.checkh;
+	return &c->w;
+}
+
+struct kw *k_check(const char *t, int on, void (*f)(struct kw *), void *u) { return check(0, t, on, f, u); }
+struct kw *k_radio(const char *t, int on, void (*f)(struct kw *), void *u) { return check(1, t, on, f, u); }
+int k_checked(struct kw *w) { return ((struct checkw *)w)->on; }
+
+void
+k_check_set(struct kw *w, int on)
+{
+	if (((struct checkw *)w)->on == !!on)
+		return;
+	((struct checkw *)w)->on = !!on;
+	k_dirty(w);
+}
+
+/* slider */
+
+struct slidew { struct kw w; int min, max, value; void (*f)(struct kw *); };
+
+static void
+slide_draw(struct kw *w, cairo_t *cr)
+{
+	struct slidew *s = (struct slidew *)w;
+
+	look_hslider(cr, w->w, w->h, (double)(s->value - s->min) / MAX(s->max - s->min, 1),
+	    lit(w) | (w->off ? LOFF : 0) | (w->focus ? LFOCUS : 0) | (seat.down == w ? LDOWN : 0));
+}
+
+int k_value(struct kw *w) { return ((struct slidew *)w)->value; }
+
+void
+k_slider_set(struct kw *w, int v)
+{
+	struct slidew *s = (struct slidew *)w;
+
+	v = CLAMP(v, s->min, s->max);
+	if (v == s->value)
+		return;
+	s->value = v;
+	k_dirty(w);
+}
+
+static void
+slide_to(struct slidew *s, int v)
+{
+	int was = s->value;
+
+	k_slider_set(&s->w, v);
+	if (s->value != was && s->f)
+		s->f(&s->w);
+}
+
+static int
+slide_event(struct kw *w, struct kev *e)
+{
+	struct slidew *s = (struct slidew *)w;
+	int step = MAX((s->max - s->min) / 20, 1);
+
+	switch (e->type) {
+	case KFOCUS:
+	case KBLUR:
+		k_dirty(w);
+		return 0;
+	case KDOWN:
+		if (e->button != 1)
+			return 0;
+		/* fall through */
+	case KMOVE:
+		if (seat.down != w)
+			return 0;
+		slide_to(s, s->min + lround(look_hslidervalue(e->x, w->w) * (s->max - s->min)));
+		k_dirty(w);
+		return 1;
+	case KUP:
+		k_dirty(w);
+		return 1;
+	case KKEY:
+		if (e->sym == XKB_KEY_Left || e->sym == XKB_KEY_Down)
+			slide_to(s, s->value - step);
+		else if (e->sym == XKB_KEY_Right || e->sym == XKB_KEY_Up)
+			slide_to(s, s->value + step);
+		else if (e->sym == XKB_KEY_Home || e->sym == XKB_KEY_End)
+			slide_to(s, e->sym == XKB_KEY_Home ? s->min : s->max);
+		else
+			return 0;
+		return 1;
+	}
+	return 0;
+}
+
+struct kw *
+k_slider(int min, int max, int value, void (*f)(struct kw *), void *u)
+{
+	struct slidew *s = k_new(sizeof *s);
+
+	s->min = min;
+	s->max = max;
+	s->value = CLAMP(value, min, max);
+	s->f = f;
+	s->w.u = u;
+	s->w.canfocus = 1;
+	s->w.minw = 180;
+	s->w.minh = look.buttonh;
+	s->w.draw = slide_draw;
+	s->w.event = slide_event;
+	return &s->w;
+}
+
+/* popup button: a menu of which one is chosen */
+
+struct popw { struct kw w; struct kitem *items; int chosen, open; void (*f)(struct kw *); };
+
+static void
+pop_draw(struct kw *w, cairo_t *cr)
+{
+	struct popw *p = (struct popw *)w;
+
+	look_popup(cr, w->w, w->h, p->items[p->chosen].title ? p->items[p->chosen].title : "",
+	    lit(w) | (p->open ? LDOWN : 0) | (w->off ? LOFF : 0) | (w->focus ? LFOCUS : 0));
+}
+
+static void
+pop_picked(struct kitem *i)
+{
+	struct popw *p = i->u;
+
+	k_choose(&p->w, i - p->items);
+	if (p->f)
+		p->f(&p->w);
+}
+
+static void
+pop_closed(void *u)
+{
+	((struct popw *)u)->open = 0;
+	k_dirty(u);
+}
+
+static int
+pop_event(struct kw *w, struct kev *e)
+{
+	struct popw *p = (struct popw *)w;
+
+	if (e->type == KFOCUS || e->type == KBLUR) {
+		k_dirty(w);
+		return 0;
+	}
+	if (!(e->type == KDOWN && e->button == 1) &&
+	    !(e->type == KKEY && !e->mods && (e->sym == XKB_KEY_space || e->sym == XKB_KEY_Down)))
+		return 0;
+	k_popup(w, 4, w->h - 2, p->items, pop_closed, p);
+	p->open = 1;
+	k_dirty(w);
+	return 1;
+}
+
+static void
+pop_free(struct kw *w)
+{
+	struct popw *p = (struct popw *)w;
+	int i;
+
+	if (p->open)
+		k_unpopup();
+	for (i = 0; p->items[i].title; i++)
+		free((char *)p->items[i].title);
+	free(p->items);
+}
+
+int k_chosen(struct kw *w) { return ((struct popw *)w)->chosen; }
+
+void
+k_choose(struct kw *w, int n)
+{
+	struct popw *p = (struct popw *)w;
+	int i;
+
+	for (i = 0; p->items[i].title; i++)
+		p->items[i].flags = i == n ? KTICK : 0;
+	if (n < 0 || n >= i)
+		return;
+	p->chosen = n;
+	k_dirty(w);
+}
+
+struct kw *
+k_popupbutton(const char *const *items, int chosen, void (*f)(struct kw *), void *u)
+{
+	struct popw *p = k_new(sizeof *p);
+	int i, n, tw;
+
+	for (n = 0; items[n]; n++)
+		;
+	p->items = xmalloc((n + 1) * sizeof *p->items);
+	p->w.minw = look.buttonmin;
+	for (i = 0; i < n; i++) {
+		p->items[i] = (struct kitem){ xstrdup(items[i]), NULL, pop_picked, p };
+		k_textsize(items[i], 0, 0, &tw, NULL);
+		p->w.minw = MAX(p->w.minw, tw + 48);
+	}
+	p->w.minw = MIN(p->w.minw, 340);
+	p->w.minh = look.buttonh;
+	p->w.canfocus = 1;
+	p->w.u = u;
+	p->f = f;
+	p->w.draw = pop_draw;
+	p->w.event = pop_event;
+	p->w.free = pop_free;
+	k_choose(&p->w, chosen);
+	return &p->w;
+}
+
 /* windows: root holds the content and, over it, a sheet */
 
 static void

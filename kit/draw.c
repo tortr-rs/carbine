@@ -261,6 +261,29 @@ k_datadir(void)
 	return strcpy(dir, DATADIR);
 }
 
+const char *
+k_program(const char *dir, const char *name)
+{
+	static char path[PATH_MAX + 96];
+	int mib[] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+	char self[PATH_MAX], *s;
+	size_t n = sizeof self;
+	int i;
+
+	if (sysctl(mib, 4, self, &n, NULL, 0) != 0 || (s = strrchr(self, '/')) == NULL)
+		return name;
+	*s = '\0';
+	for (i = 0; i < 3; i++) {
+		if (i < 2)
+			snprintf(path, sizeof path, "%s/%s%s", self, i ? "../bin/" : "", name);
+		else
+			snprintf(path, sizeof path, "%s/../%s/%s", self, dir, name);
+		if (access(path, X_OK) == 0)
+			return path;
+	}
+	return name;
+}
+
 struct jerr {
 	struct jpeg_error_mgr m;
 	jmp_buf	env;
@@ -278,7 +301,7 @@ jpeg_quiet(j_common_ptr c)
 }
 
 static cairo_surface_t *
-jpeg(FILE *f)
+jpeg(FILE *f, int w, int h)
 {
 	struct jpeg_decompress_struct c;
 	struct jerr e;
@@ -297,6 +320,10 @@ jpeg(FILE *f)
 	jpeg_stdio_src(&c, f);
 	jpeg_read_header(&c, TRUE);
 	c.out_color_space = JCS_EXT_BGRX;	/* cairo's RGB24 */
+	if (w > 0 && h > 0)	/* the decoder halves cheaply, up to three times */
+		while (c.scale_denom < 8 && c.image_width / (2 * c.scale_denom) >= (unsigned)w &&
+		    c.image_height / (2 * c.scale_denom) >= (unsigned)h)
+			c.scale_denom *= 2;
 	jpeg_start_decompress(&c);
 	s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, c.output_width, c.output_height);
 	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS)
@@ -314,18 +341,20 @@ jpeg(FILE *f)
 
 /* A PNG or a JPEG, by what is in it; NULL if it is neither. */
 cairo_surface_t *
-k_picture(const char *file)
+k_picture_at(const char *file, int w, int h)
 {
 	cairo_surface_t *s = NULL;
-	FILE *f = fopen(file, "rb");
+	struct stat st;
+	FILE *f;
 	int c;
 
-	if (f == NULL)
+	/* a pipe or a device would never end */
+	if (stat(file, &st) != 0 || !S_ISREG(st.st_mode) || (f = fopen(file, "rb")) == NULL)
 		return NULL;
 	c = getc(f);
 	rewind(f);
 	if (c == 0xff)
-		s = jpeg(f);
+		s = jpeg(f, w, h);
 	fclose(f);
 	if (c == 0xff)
 		return s;
@@ -335,6 +364,8 @@ k_picture(const char *file)
 	cairo_surface_destroy(s);
 	return NULL;
 }
+
+cairo_surface_t *k_picture(const char *file) { return k_picture_at(file, 0, 0); }
 
 static void
 dirs_init(void)

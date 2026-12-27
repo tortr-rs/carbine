@@ -152,6 +152,19 @@ void	k_button_key(struct kw *, int);	/* 1: blue, answers Return; 2: answers Esca
 struct kw *k_progress(void);
 void	k_progress_set(struct kw *, int percent);	/* -1: busy, no end known */
 
+/* f is called when the user changes them; space and the arrows do too */
+struct kw *k_check(const char *, int on, void (*f)(struct kw *), void *u);
+struct kw *k_radio(const char *, int on, void (*f)(struct kw *), void *u);	/* its siblings go off */
+int	k_checked(struct kw *);
+void	k_check_set(struct kw *, int on);
+struct kw *k_slider(int min, int max, int value, void (*f)(struct kw *), void *u);
+int	k_value(struct kw *);
+void	k_slider_set(struct kw *, int);
+struct kw *k_popupbutton(const char *const *items,	/* ends with NULL; copied */
+	    int chosen, void (*f)(struct kw *), void *u);
+int	k_chosen(struct kw *);
+void	k_choose(struct kw *, int);
+
 struct kw *k_field(const char *hint, void (*change)(struct kw *),
 	    void (*enter)(struct kw *), void *u);
 struct kw *k_search(const char *hint, void (*change)(struct kw *), void *u);
@@ -227,6 +240,7 @@ struct kwin *k_layer(const char *name, int layer, int edges, int w, int h,
 void	k_layer_size(struct kwin *, int w, int h, int zone);
 void	k_input(struct kwin *, int x, int y, int w, int h);	/* rest lets clicks through */
 const char *k_output(struct kwin *);	/* "eDP-1"; "" if unknown */
+int	k_resolution(struct kwin *, int *w, int *h);	/* of its screen; 0: unknown */
 
 /* menu at x y of w; the array must live until it closes */
 void	k_popup(struct kw *, int x, int y, struct kitem *, void (*closed)(void *), void *u);
@@ -256,7 +270,20 @@ int	k_trashempty(void);			/* for good: ask first */
 
 /* drawing */
 const char *k_datadir(void);		/* where our own files are */
+/* one of our programs: beside this one, installed, or as built in dir */
+const char *k_program(const char *dir, const char *name);
 cairo_surface_t *k_picture(const char *file);	/* PNG or JPEG, or NULL */
+/* a JPEG made smaller while read, but still covering w by h */
+cairo_surface_t *k_picture_at(const char *file, int w, int h);
+
+/*
+ * ~/.config/carbine/settings, lines "key value".  Read on first use and by
+ * k_confload(); k_confset() writes at once, NULL removes, -1 is failure.
+ */
+void	k_confload(void);
+const char *k_conf(const char *key);		/* NULL: not set */
+int	k_confnum(const char *key, int def, int min, int max);
+int	k_confset(const char *key, const char *value);
 enum { KBOLD = 1, KSMALL = 2, KLARGE = 4, KMONO = 8, KCENTER = 16, KRIGHT = 32,
 	KWRAP = 64, KDIM = 128, KMEDIUM = 256 };
 enum kcolor { KC_BG, KC_BASE, KC_SIDE, KC_LINE, KC_TEXT, KC_DIM, KC_ACCENT,

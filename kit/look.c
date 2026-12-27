@@ -22,7 +22,7 @@ const struct look look = {
 	.rowtext = KPX(12), .sidetext = KPX(11), .gridstyle = KPX(12), .menutext = KPX(14),
 	.menurow = 19, .menuline = 12, .menuslider = 28, .menupad = 4, .menuin = 21, .menuend = 13,
 	.menushadow = 24,
-	.progress = 16,
+	.progress = 16, .checkh = 20, .checktext = 23,
 	.sheet = 40, .paneltitle = 22,
 	.menubar = 22, .menubarstyle = KPX(14), .menubarshade = 8,
 	.dockicon = 54, .dockbig = 108, .dockpad = 14, .dockgap = 8, .dockline = 30, .dockfoot = 20, .dockrise = 27
@@ -389,6 +389,96 @@ look_tool(cairo_t *cr, int w, int h, const char *symbol, int state)
 		k_symbol(cr, symbol, (w - 16) / 2, (b - 16) / 2, 16);
 	}
 	cairo_restore(cr);
+}
+
+/* a box or a round one, glass: white, blue when on */
+void
+look_check(cairo_t *cr, int h, const char *text, int radio, int on, int state)
+{
+	double x = 3, y = (h - 14) / 2, r = radio ? 7 : 3;
+	int th;
+
+	if (state & LFOCUS)
+		halo(cr, x, y, 14, 14, r);
+	ink(cr, 0.16);
+	fill(cr, x, y + 1, 14, 14, r);
+	rgb(cr, state & LOFF ? 0xb8b8b8 : on && state & LACTIVE ? 0x3a5f9e : 0x6c6c6c, 1);
+	fill(cr, x, y, 14, 14, r);
+	if (state & LDOWN || (on && state & LACTIVE && !(state & LOFF)))
+		DOWN(cr, y + 1, 12, blue);
+	else
+		DOWN(cr, y + 1, 12, white);
+	fill(cr, x + 1, y + 1, 12, 12, r - 1);
+	if (on) {
+		rgb(cr, state & LOFF ? 0x8a8a8a : 0x111111, 1);
+		if (radio)
+			circle(cr, x + 7, y + 7, 2.6);
+		else {
+			cairo_set_line_width(cr, 2.2);
+			cairo_move_to(cr, x + 3.5, y + 6.5);
+			cairo_line_to(cr, x + 6, y + 10);
+			cairo_line_to(cr, x + 11.5, y + 1);
+			cairo_stroke(cr);
+		}
+	}
+	k_textsize(text, 0, 0, NULL, &th);
+	rgb(cr, state & LOFF ? 0x9a9a9a : 0, 1);
+	k_text(cr, text, look.checktext, (h - th) / 2, 0, 0);
+}
+
+void
+look_hslider(cairo_t *cr, int w, int h, double at, int state)
+{
+	double mid = h / 2, x = 10 + (w - 20) * at;
+
+	rgb(cr, 0x8a8a8a, state & LOFF ? 0.5 : 1);
+	fill(cr, 3, mid - 2.5, w - 6, 5, 2.5);
+	rgb(cr, 0xd0d0d0, 1);
+	fill(cr, 4, mid - 1.5, w - 8, 4, 2);
+	if (state & LFOCUS)
+		halo(cr, x - 8, mid - 8, 16, 16, 8);
+	ink(cr, 0.25);
+	circle(cr, x, mid + 1, 8);
+	rgb(cr, state & LOFF ? 0xa8a8a8 : 0x6c6c6c, 1);
+	circle(cr, x, mid, 8);
+	if (state & LDOWN)
+		DOWN(cr, mid - 7, 14, blue);
+	else
+		DOWN(cr, mid - 7, 14, white);
+	circle(cr, x, mid, 7);
+}
+
+double look_hslidervalue(double x, int w) { return CLAMP((x - 10) / MAX(w - 20, 1), 0, 1); }
+
+void
+look_popup(cairo_t *cr, int w, int h, const char *text, int state)
+{
+	int b = h - 3, th, cap = 19;
+
+	cairo_translate(cr, 0, 1);
+	ink(cr, 0.16);
+	fill(cr, 3, 1, w - 6, b, 5);
+	if (state & LFOCUS)
+		halo(cr, 3, 0, w - 6, b, 5);
+	rgb(cr, state & LOFF ? 0xa8a8a8 : 0x6c6c6c, 1);
+	fill(cr, 3, 0, w - 6, b, 5);
+	cairo_save(cr);
+	k_rrect(cr, 4, 1, w - 8, b - 2, 4);
+	cairo_clip(cr);
+	if (state & LDOWN)
+		DOWN(cr, 1, b - 2, blue);
+	else
+		DOWN(cr, 1, b - 2, white);
+	fill(cr, 4, 1, w - 8, b - 2, 0);
+	DOWN(cr, 1, b - 2, blue);
+	fill(cr, w - 4 - cap, 1, cap, b - 2, 0);
+	cairo_restore(cr);
+	ink(cr, 0.8);
+	triangle(cr, w - cap / 2.0 - 7, b / 2.0 - 6, 6, 4.5, 0);
+	triangle(cr, w - cap / 2.0 - 7, b / 2.0 + 1.5, 6, 4.5, 1);
+	k_textsize(text, 0, 0, NULL, &th);
+	rgb(cr, state & LOFF ? 0x9a9a9a : 0, 1);
+	k_text(cr, text, 13, (b - th) / 2, w - cap - 20, 0);
 }
 
 static void
