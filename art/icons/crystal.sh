@@ -11,8 +11,6 @@ done <<X
 org.xfce.mousepad accessories-text-editor
 org.xfce.ristretto gwenview
 galculator accessories-calculator
-claws-mail internet-mail
-org.xfce.orage office-calendar
 org.xfce.taskmanager utilities-system-monitor
 foot utilities-terminal
 X
