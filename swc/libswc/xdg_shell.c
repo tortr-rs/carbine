@@ -588,6 +588,7 @@ handle_toplevel_commit(struct wl_listener *listener, void *data)
 	    wl_container_of(listener, toplevel, surface_commit_listener);
 	struct window *window = &toplevel->window;
 
+	window_answered(window);
 	if (window->view->base.buffer) {
 		if (!window->managed) {
 			window_manage(window);

@@ -165,12 +165,81 @@ update(struct view *view)
 	return true;
 }
 
+struct screen *
+pointer_get_screen(struct pointer *pointer)
+{
+	struct screen *screen;
+
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		if (rectangle_contains_point(&screen->base.geometry,
+		                             wl_fixed_to_int(pointer->x),
+		                             wl_fixed_to_int(pointer->y))) {
+			return screen;
+		}
+	}
+	return NULL;
+}
+
+static int
+screen_scale(struct pointer *pointer)
+{
+	struct screen *screen = pointer_get_screen(pointer);
+
+	return screen ? screen->base.scale : 1;
+}
+
+/* A picture made for one scale, drawn for another. */
+static void
+copy_scaled(struct wld_buffer *buffer, int from, int to)
+{
+	union wld_object object;
+	struct wld_buffer *copy = NULL;
+	uint32_t w = buffer->width * to / from, h = buffer->height * to / from;
+	pixman_transform_t t;
+	pixman_image_t *src, *dst;
+
+	if (!w || !h || !wld_map(buffer)) {
+		return;
+	}
+	src = pixman_image_create_bits_no_clear(
+	    PIXMAN_a8r8g8b8, buffer->width, buffer->height, buffer->map,
+	    buffer->pitch);
+	dst = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, NULL, 0);
+	if (src && dst) {
+		pixman_transform_init_scale(&t,
+		                            pixman_double_to_fixed((double)from / to),
+		                            pixman_double_to_fixed((double)from / to));
+		pixman_image_set_transform(src, &t);
+		pixman_image_set_filter(src, PIXMAN_FILTER_BILINEAR, NULL, 0);
+		pixman_image_composite32(PIXMAN_OP_SRC, src, NULL, dst, 0, 0, 0, 0, 0,
+		                         0, w, h);
+		object.ptr = pixman_image_get_data(dst);
+		copy = wld_import_buffer(swc.shm->context, WLD_OBJECT_DATA, object, w,
+		                         h, WLD_FORMAT_ARGB8888,
+		                         pixman_image_get_stride(dst));
+	}
+	if (copy) {
+		wld_copy_rectangle(swc.shm->renderer, copy, 0, 0, 0, 0, w, h);
+		wld_flush(swc.shm->renderer);
+		wld_buffer_unreference(copy);
+	}
+	if (src) {
+		pixman_image_unref(src);
+	}
+	if (dst) {
+		pixman_image_unref(dst);
+	}
+}
+
 static int
 attach(struct view *view, struct wld_buffer *buffer)
 {
 	struct pointer *pointer = wl_container_of(view, pointer, cursor.view);
 	struct surface *surface = pointer->cursor.surface;
 	struct screen *screen;
+	struct plane *plane;
+	int scale = surface ? surface->state.scale : pointer->cursor.internal_scale;
 
 	if (surface && !pixman_region32_not_empty(&surface->state.damage)) {
 		return 0;
@@ -181,8 +250,13 @@ attach(struct view *view, struct wld_buffer *buffer)
 	                   pointer->cursor.buffer->width,
 	                   pointer->cursor.buffer->height);
 
+	pointer->cursor.scale = screen_scale(pointer);
 	if (buffer) {
 		gpu_sync(buffer);
+	}
+	if (buffer && scale != pointer->cursor.scale) {
+		copy_scaled(buffer, scale, pointer->cursor.scale);
+	} else if (buffer) {
 		wld_copy_rectangle(swc.shm->renderer, buffer, 0, 0, 0, 0, buffer->width,
 		                   buffer->height);
 	}
@@ -195,18 +269,18 @@ attach(struct view *view, struct wld_buffer *buffer)
 
 	/* TODO: Send an early release to the buffer */
 
-	if (view_set_size_from_buffer(view, buffer)) {
+	if (view_set_size(view, buffer ? buffer->width / scale : 0,
+	                  buffer ? buffer->height / scale : 0)) {
 		view_update_screens(view);
 	}
 
 	wl_list_for_each(screen, &swc.screens, link) {
-		if (!screen->planes.cursor) {
+		if (!(plane = screen_cursor_plane(screen))) {
 			compositor_damage_cursor();
 			continue;
 		}
-		view_attach(&screen->planes.cursor->view,
-		            buffer ? pointer->cursor.buffer : NULL);
-		view_update(&screen->planes.cursor->view);
+		view_attach(&plane->view, buffer ? pointer->cursor.buffer : NULL);
+		view_update(&plane->view);
 	}
 
 	return 0;
@@ -216,6 +290,7 @@ static bool
 move(struct view *view, int32_t x, int32_t y)
 {
 	struct screen *screen;
+	struct plane *plane;
 
 	if (!view_set_position(view, x, y)) {
 		return true;
@@ -223,13 +298,12 @@ move(struct view *view, int32_t x, int32_t y)
 	view_update_screens(view);
 
 	wl_list_for_each(screen, &swc.screens, link) {
-		if (!screen->planes.cursor) {
+		if (!(plane = screen_cursor_plane(screen))) {
 			compositor_damage_cursor();
 			continue;
 		}
-		view_move(&screen->planes.cursor->view, view->geometry.x,
-		          view->geometry.y);
-		view_update(&screen->planes.cursor->view);
+		view_move(&plane->view, view->geometry.x, view->geometry.y);
+		view_update(&plane->view);
 	}
 
 	return true;
@@ -241,8 +315,8 @@ static const struct view_impl view_impl = {
     .move = move,
 };
 
-static inline void
-update_cursor(struct pointer *pointer)
+static void
+move_cursor(struct pointer *pointer)
 {
 	int32_t x = wl_fixed_to_int(pointer->x) - pointer->cursor.hotspot.x,
 	        y = wl_fixed_to_int(pointer->y) - pointer->cursor.hotspot.y;
@@ -262,7 +336,7 @@ drop_client_cursor_surface(struct pointer *pointer)
 
 static void
 show_picture(struct pointer *pointer, const uint32_t *data, uint32_t width,
-             uint32_t height, uint32_t stride, int32_t x, int32_t y)
+             uint32_t height, uint32_t stride, int32_t x, int32_t y, int scale)
 {
 	union wld_object object = {.ptr = (void *)data};
 	struct wld_buffer *buffer;
@@ -274,9 +348,10 @@ show_picture(struct pointer *pointer, const uint32_t *data, uint32_t width,
 	buffer = wld_import_buffer(swc.shm->context, WLD_OBJECT_DATA, object, width,
 	                           height, WLD_FORMAT_ARGB8888, stride);
 	pointer->cursor.internal_buffer = buffer;
-	pointer->cursor.hotspot.x = x;
-	pointer->cursor.hotspot.y = y;
-	update_cursor(pointer);
+	pointer->cursor.internal_scale = scale;
+	pointer->cursor.hotspot.x = x / scale;
+	pointer->cursor.hotspot.y = y / scale;
+	move_cursor(pointer);
 	view_attach(&pointer->cursor.view, pointer->touched ? NULL : buffer);
 }
 
@@ -290,14 +365,42 @@ swc_set_default_cursor(const struct swc_cursor *cursor)
 EXPORT void
 swc_set_cursor(const struct swc_cursor *cursor)
 {
-	if (cursor) {
-		show_picture(swc.seat->pointer, cursor->picture.data,
-		             cursor->picture.width, cursor->picture.height,
-		             cursor->picture.stride, cursor->hotspot_x,
-		             cursor->hotspot_y);
-	} else {
-		pointer_set_cursor(swc.seat->pointer, cursor_left_ptr);
+	struct pointer *pointer = swc.seat->pointer;
+	const struct swc_cursor *c = cursor;
+
+	if (!cursor) {
+		pointer_set_cursor(pointer, cursor_left_ptr);
+		return;
 	}
+	if (cursor->sharp && screen_scale(pointer) > 1) {
+		c = cursor->sharp;
+	}
+	show_picture(pointer, c->picture.data, c->picture.width, c->picture.height,
+	             c->picture.stride, c->hotspot_x, c->hotspot_y,
+	             MAX(c->picture.scale, 1));
+	pointer->cursor.picture = cursor;
+}
+
+/* The pointer has moved, maybe to a screen of another scale. */
+static void
+update_cursor(struct pointer *pointer)
+{
+	struct view *view = &pointer->cursor.view;
+	struct surface *surface = pointer->cursor.surface;
+
+	move_cursor(pointer);
+	if (!view->buffer || screen_scale(pointer) == pointer->cursor.scale) {
+		return;
+	}
+	if (!surface && pointer->cursor.picture) {
+		swc_set_cursor(pointer->cursor.picture);
+		return;
+	}
+	if (surface) {
+		pixman_region32_union_rect(&surface->state.damage,
+		                           &surface->state.damage, 0, 0, 1, 1);
+	}
+	view_attach(view, view->buffer);
 }
 
 void
@@ -309,7 +412,8 @@ pointer_set_cursor(struct pointer *pointer, uint32_t id)
 		swc_set_cursor(default_cursor);
 	} else {
 		show_picture(pointer, &cursor_data[c->offset], c->width, c->height,
-		             c->width * 4, c->hotspot_x, c->hotspot_y);
+		             c->width * 4, c->hotspot_x, c->hotspot_y, 1);
+		pointer->cursor.picture = NULL;
 	}
 }
 
@@ -451,16 +555,13 @@ pointer_initialize(struct pointer *pointer)
 	    swc.backend->cursor_height,
 	    WLD_FORMAT_ARGB8888, WLD_FLAG_MAP | WLD_FLAG_CURSOR);
 	pointer->cursor.internal_buffer = NULL;
+	pointer->cursor.internal_scale = 1;
 
 	if (!pointer->cursor.buffer) {
 		return false;
 	}
 
 	pointer_set_cursor(pointer, cursor_left_ptr);
-
-	wl_list_for_each(screen, &swc.screens, link)
-		if (screen->planes.cursor)
-			view_attach(&screen->planes.cursor->view, pointer->cursor.buffer);
 
 	input_focus_initialize(&pointer->focus, &pointer->focus_handler);
 	pixman_region32_init(&pointer->region);
@@ -510,11 +611,43 @@ clip_position(struct pointer *pointer, wl_fixed_t fx, wl_fixed_t fy)
 	pointer->y = fy;
 }
 
+/* The screens are others now, or elsewhere. */
 void
-pointer_set_region(struct pointer *pointer, pixman_region32_t *region)
+pointer_place_screens(struct pointer *pointer)
 {
-	pixman_region32_copy(&pointer->region, region);
-	clip_position(pointer, pointer->x, pointer->y);
+	struct view *cursor = &pointer->cursor.view, *view;
+	struct screen *screen;
+	struct swc_rectangle *g;
+
+	pixman_region32_clear(&pointer->region);
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		g = &screen->base.geometry;
+		pixman_region32_union_rect(&pointer->region, &pointer->region, g->x,
+		                           g->y, g->width, g->height);
+	}
+	if (!pixman_region32_contains_point(
+	        &pointer->region, wl_fixed_to_int(pointer->x),
+	        wl_fixed_to_int(pointer->y), NULL)) {
+		screen = wl_container_of(swc.screens.next, screen, link);
+		g = &screen->base.geometry;
+		pointer->x = wl_fixed_from_int(g->x + (int32_t)g->width / 2);
+		pointer->y = wl_fixed_from_int(g->y + (int32_t)g->height / 2);
+	}
+	update_cursor(pointer);
+	view_update_screens(cursor);
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		if (!screen->planes.cursor) {
+			continue;
+		}
+		view = &screen->planes.cursor->view;
+		view_attach(view, cursor->buffer && screen_cursor_plane(screen)
+		                      ? pointer->cursor.buffer
+		                      : NULL);
+		view_move(view, cursor->geometry.x, cursor->geometry.y);
+		view_update(view);
+	}
 }
 
 static void

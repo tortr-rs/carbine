@@ -95,20 +95,13 @@ struct swc_rectangle {
 struct swc_picture {
 	uint32_t width, height, stride;
 	const uint32_t *data;
+	int scale; /* of a frame or cursor made for a sharp screen, else 0 */
 };
-
-/* Drawn over everything but the cursor; NULL for none. */
-void
-swc_set_overlay(const struct swc_picture *picture, int32_t x, int32_t y);
-
-/* What is on the first screen now, XRGB8888, good until the next frame; false
- * while locked. */
-bool
-swc_screen_picture(struct swc_picture *picture);
 
 struct swc_cursor {
 	struct swc_picture picture; /* at most 64x64 */
 	int32_t hotspot_x, hotspot_y;
+	const struct swc_cursor *sharp; /* the same at scale 2, or NULL */
 };
 
 /* The arrow, where nobody sets another. */
@@ -120,9 +113,22 @@ swc_set_default_cursor(const struct swc_cursor *cursor);
 void
 swc_set_cursor(const struct swc_cursor *cursor);
 
-/* From the top left corner of each screen; NULL for a plain colour. */
+/* Drawn over everything but the cursor, x and y pixels from the screen's top left
+ * corner; NULL for none. */
+struct swc_screen;
 void
-swc_set_background(const struct swc_picture *picture);
+swc_screen_set_overlay(struct swc_screen *screen,
+                       const struct swc_picture *picture, int32_t x, int32_t y);
+
+/* What is on it now, in its pixels, XRGB8888, good until the next frame; false
+ * while locked. */
+bool
+swc_screen_picture(struct swc_screen *screen, struct swc_picture *picture);
+
+/* From the top left corner of the screen; NULL for a plain colour. */
+void
+swc_screen_set_background(struct swc_screen *screen,
+                          const struct swc_picture *picture);
 
 /**
  * While locked only the surfaces of client are painted, over black, and get
@@ -142,6 +148,8 @@ swc_window_of(struct wl_resource *surface);
 /* Time spent painting since the last call. */
 struct swc_frame_stats {
 	uint32_t frames, total_us, max_us;
+	/* sizes asked of windows, and how long the clients took to draw them */
+	uint32_t sizes, sizes_ms, max_size_ms;
 };
 
 void
@@ -189,7 +197,35 @@ struct swc_screen {
 	 * The area of the screen available for placing windows.
 	 */
 	struct swc_rectangle usable_geometry;
+
+	const char *name; /* of its connector: "eDP-1" */
+	uint32_t width_mm, height_mm; /* 0 if it does not say */
+	int scale;        /* pixels in a unit of geometry */
 };
+
+struct swc_mode {
+	uint32_t width, height; /* pixels */
+	uint32_t refresh;       /* mHz */
+	bool preferred, current;
+};
+
+/* Put up to n of the screen's modes in v; how many it has. */
+size_t
+swc_screen_get_modes(struct swc_screen *screen, struct swc_mode *v, size_t n);
+
+struct swc_placement {
+	struct swc_screen *screen;
+	struct swc_mode mode; /* one of the screen's */
+	int scale;
+	int32_t x, y;
+	bool mirror; /* show what the first screen shows; x and y do not count */
+};
+
+/* Arrange all screens at once.  The first is the main one: it gets the layer
+ * surfaces that name no screen.  To be called when a screen has come, or from
+ * the destroy handler of one that goes, with those that are left. */
+void
+swc_place_screens(const struct swc_placement *v, size_t n);
 
 /**
  * Set the handler associated with this screen.
@@ -336,7 +372,7 @@ swc_shadow_new(int reach, int down, int alpha, int line);
  * draw their own. */
 void
 swc_window_set_frame(struct swc_window *window, const struct swc_picture *frame,
-                     const struct swc_shadow *shadow);
+                     struct swc_shadow *shadow);
 
 /* Draw frame and contents scaled into box, NULL for in place. Meanwhile the
  * window gets no pointer events. alpha is 0-255. */

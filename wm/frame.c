@@ -65,8 +65,6 @@ const int DIM = 120;			/* of what is behind the spread, 0 to 255 */
 #define PANEL .37			/* alpha of its black */
 #define PANEL_FONT "Go,Geist,sans-serif Bold 14px"
 
-static cairo_surface_t *over;
-static struct swc_picture overpic;
 static struct swc_shadow *shadow[2];
 static int osd;				/* the overlay is the level */
 
@@ -84,16 +82,19 @@ stop(cairo_pattern_t *g, double at, uint32_t c)
 	    (c >> 8 & 255) / 255., (c & 255) / 255.);
 }
 
-/* Shadows and background: $CARBINE_BACKGROUND, a PNG or JPEG, or ours, to cover the screen. */
-/* $CARBINE_BACKGROUND, the settings' picture, ours; drawn when it changes */
-void
-wallpaper(void)
+static void
+picture(cairo_surface_t *s, struct swc_picture *p)
 {
-	static struct swc_picture p;
-	static cairo_surface_t *shown;
-	static char was[PATH_MAX + 64];
-	const char *env = getenv("CARBINE_BACKGROUND"), *file = env;
-	int w = screen->geometry.width, h = screen->geometry.height;
+	cairo_surface_flush(s);
+	*p = (struct swc_picture){ cairo_image_surface_get_width(s),
+	    cairo_image_surface_get_height(s), cairo_image_surface_get_stride(s),
+	    (uint32_t *)cairo_image_surface_get_data(s) };
+}
+
+static cairo_surface_t *
+painted(const char *file, int w, int h)
+{
+	const char *env = getenv("CARBINE_BACKGROUND");
 	cairo_surface_t *s, *im = NULL;
 	cairo_t *cr;
 	cairo_pattern_t *g;
@@ -101,11 +102,6 @@ wallpaper(void)
 	char path[PATH_MAX + 64];
 	int i;
 
-	if (!file && (file = k_conf("wallpaper")) && access(file, R_OK) != 0)
-		file = NULL;
-	if (shown && strcmp(was, file ? file : "") == 0)
-		return;
-	snprintf(was, sizeof(was), "%s", file ? file : "");
 	if (file && !(im = k_picture_at(file, w, h)))
 		fprintf(stderr, "carbine: %s: not a PNG or JPEG\n", file);
 	for (i = 0; !env && !im && i < (int)nitems(wallpapers); i++) {
@@ -131,12 +127,45 @@ wallpaper(void)
 		cairo_surface_destroy(im);
 	}
 	cairo_destroy(cr);
-	cairo_surface_flush(s);
-	p = (struct swc_picture){ w, h, cairo_image_surface_get_stride(s),
-	    (uint32_t *)cairo_image_surface_get_data(s) };
-	swc_set_background(&p);
-	cairo_surface_destroy(shown);
-	shown = s;
+	return s;
+}
+
+/* $CARBINE_BACKGROUND, a PNG or JPEG, the settings' picture, or ours */
+void
+wallpaper(void)
+{
+	const char *file = getenv("CARBINE_BACKGROUND");
+	struct swc_picture p;
+	cairo_surface_t *old;
+	struct scr *s;
+	int w, h;
+
+	if (!file && (file = k_conf("wallpaper")) && access(file, R_OK) != 0)
+		file = NULL;
+	wl_list_for_each(s, &screens, link) {
+		w = s->swc->geometry.width * s->swc->scale;
+		h = s->swc->geometry.height * s->swc->scale;
+		if (s->mirror || (s->wall && strcmp(s->wallfile, file ? file : "") == 0 &&
+		    cairo_image_surface_get_width(s->wall) == w &&
+		    cairo_image_surface_get_height(s->wall) == h))
+			continue;
+		old = s->wall;
+		s->wall = painted(file, w, h);
+		picture(s->wall, &p);
+		swc_screen_set_background(s->swc, &p);
+		cairo_surface_destroy(old);
+		free(s->wallfile);
+		s->wallfile = strdup(file ? file : "");
+	}
+}
+
+/* The screen has gone, and shows nothing any more. */
+void
+wallpaper_free(struct scr *s)
+{
+	cairo_surface_destroy(s->over);
+	cairo_surface_destroy(s->wall);
+	free(s->wallfile);
 }
 
 void
@@ -144,7 +173,6 @@ look_init(void)
 {
 	int i;
 
-	wallpaper();
 	for (i = 0; i < 2; i++)
 		shadow[i] = swc_shadow_new(shadows[i][0], shadows[i][1], shadows[i][2],
 		    shadows[i][3]);
@@ -164,15 +192,6 @@ text(cairo_t *cr, const char *font, const char *s, int width)
 	pango_layout_set_width(l, width * PANGO_SCALE);
 	pango_layout_set_alignment(l, PANGO_ALIGN_CENTER);
 	return l;
-}
-
-static void
-picture(cairo_surface_t *s, struct swc_picture *p)
-{
-	cairo_surface_flush(s);
-	*p = (struct swc_picture){ cairo_image_surface_get_width(s),
-	    cairo_image_surface_get_height(s), cairo_image_surface_get_stride(s),
-	    (uint32_t *)cairo_image_surface_get_data(s) };
 }
 
 static void
@@ -257,6 +276,8 @@ frame_free(struct win *w)
 	}
 }
 
+static void draw_at(struct win *, int);
+
 /* With round corners; out is how much bigger. */
 static void
 bar_path(cairo_t *cr, double w, double out)
@@ -275,6 +296,20 @@ bar_path(cairo_t *cr, double w, double out)
 void
 frame_draw(struct win *w)
 {
+	draw_at(w, win_screen(w)->scale);
+}
+
+/* It has come to a screen of this scale. */
+void
+frame_scale(struct win *w, int scale)
+{
+	if (w->bar && w->scale != scale)
+		draw_at(w, scale);
+}
+
+static void
+draw_at(struct win *w, int k)
+{
 	struct swc_rectangle g;
 	struct swc_picture p;
 	PangoLayout *l;
@@ -290,10 +325,14 @@ frame_draw(struct win *w)
 	swc_window_get_geometry(w->swc, &g);
 	if (!g.width)
 		return;
-	if (!w->bar || cairo_image_surface_get_width(w->bar) != (int)g.width) {
+	if (!w->bar || w->scale != k ||
+	    cairo_image_surface_get_width(w->bar) != (int)g.width * k) {
 		if (w->bar)
 			cairo_surface_destroy(w->bar);
-		w->bar = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, g.width, TITLE);
+		w->bar = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, g.width * k,
+		    TITLE * k);
+		cairo_surface_set_device_scale(w->bar, k, k);
+		w->scale = k;
 	}
 	cr = cairo_create(w->bar);
 	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
@@ -348,6 +387,7 @@ frame_draw(struct win *w)
 	}
 	cairo_destroy(cr);
 	picture(w->bar, &p);
+	p.scale = k;
 	swc_window_set_frame(w->swc, &p, shadow[active]);
 }
 
@@ -368,15 +408,29 @@ frame_hit(struct win *w, int x, int y)
 	return B_NONE;
 }
 
+/* The picture over a screen: draw it, then show it. */
 static cairo_t *
-overlay(int width, int height)
+overlay(struct scr *s, int width, int height)
 {
-	cairo_t *cr;
+	int k = s->swc->scale;
 
-	overlay_clear();
-	over = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-	cr = cairo_create(over);
-	return cr;
+	if (s->over) {
+		swc_screen_set_overlay(s->swc, NULL, 0, 0);
+		cairo_surface_destroy(s->over);
+	}
+	s->over = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width * k, height * k);
+	cairo_surface_set_device_scale(s->over, k, k);
+	return cairo_create(s->over);
+}
+
+static void
+overlay_show(struct scr *s, cairo_t *cr, int x, int y)
+{
+	struct swc_picture p;
+
+	cairo_destroy(cr);
+	picture(s->over, &p);
+	swc_screen_set_overlay(s->swc, &p, x * s->swc->scale, y * s->swc->scale);
 }
 
 static void
@@ -393,12 +447,15 @@ rounded(cairo_t *cr, double x, double y, double w, double h, double r)
 void
 overlay_clear(void)
 {
+	struct scr *s;
+
 	osd = 0;
-	if (over) {
-		swc_set_overlay(NULL, 0, 0);
-		cairo_surface_destroy(over);
-		over = NULL;
-	}
+	wl_list_for_each(s, &screens, link)
+		if (s->over) {
+			swc_screen_set_overlay(s->swc, NULL, 0, 0);
+			cairo_surface_destroy(s->over);
+			s->over = NULL;
+		}
 }
 
 /* A name in white, in the middle of x. */
@@ -430,19 +487,18 @@ pill(cairo_t *cr, PangoLayout *l, double x, double y, double h, double in, uint3
 	pango_cairo_show_layout(cr, l);
 }
 
-/* All windows' names below them in the spread, and light around one. */
-void
-names(struct win *lit)
+static void
+names_on(struct scr *s, struct win *lit)
 {
-	struct swc_rectangle *g = &screen->geometry, r;
-	cairo_t *cr = overlay(g->width, g->height);
+	struct swc_rectangle *g = &s->swc->geometry, r;
+	cairo_t *cr = overlay(s, g->width, g->height);
 	PangoLayout *l;
 	struct win *w;
 	int i;
 
 	cairo_translate(cr, -g->x, -g->y);
 	wl_list_for_each(w, &wins, link) {
-		if (!win_shown(w))
+		if (!win_shown(w) || win_screen(w) != s->swc)
 			continue;
 		r = w->slot;
 		if (w == lit) {
@@ -462,22 +518,32 @@ names(struct win *lit)
 		    PILL_EDGE);
 		g_object_unref(l);
 	}
-	cairo_destroy(cr);
-	picture(over, &overpic);
-	swc_set_overlay(&overpic, g->x, g->y);
+	overlay_show(s, cr, 0, 0);
+}
+
+/* All windows' names below them in the spread, and light around one. */
+void
+names(struct win *lit)
+{
+	struct scr *s;
+
+	wl_list_for_each(s, &screens, link)
+		if (!s->mirror)
+			names_on(s, lit);
 }
 
 /* The running apps, last used first, one of them chosen. */
 void
 switcher(struct app *chosen)
 {
+	struct scr *s = screen_main();
 	struct swc_rectangle *g = &screen->geometry;
 	int n = MAX(wl_list_length(&apps), 1), i = 0;
 	int cell = MIN(CELL, ((int)g->width - 4 * PAD) / n);
 	int w = n * cell + 2 * PAD, h = cell + 53, x, y = 25;
 	struct app *a;
 	PangoLayout *l;
-	cairo_t *cr = overlay(w, h);
+	cairo_t *cr = overlay(s, w, h);
 
 	rounded(cr, 0, 0, w, h, 22);
 	colour(cr, 0, PANEL);
@@ -497,10 +563,7 @@ switcher(struct app *chosen)
 		}
 		k_icon(cr, a->icon, x + 3, y + 3, cell - 6);
 	}
-	cairo_destroy(cr);
-	picture(over, &overpic);
-	swc_set_overlay(&overpic, g->x + ((int)g->width - w) / 2,
-	    g->y + ((int)g->height - h) / 2);
+	overlay_show(s, cr, ((int)g->width - w) / 2, ((int)g->height - h) / 2);
 }
 
 /* The level after a key for sound or light; NULL to take it away. */
@@ -508,17 +571,18 @@ void
 osd_draw(const char *name, int steps, double a)
 {
 	enum { SIDE = 200, UP = 140, ICON = 104 };
+	struct scr *s = screen_main();
 	struct swc_rectangle *g = &screen->geometry;
 	cairo_t *cr;
 	int i;
 
-	if (over && !osd)		/* the switcher or the spread has it */
+	if (s->over && !osd)		/* the switcher or the spread has it */
 		return;
 	if (!name) {
 		overlay_clear();
 		return;
 	}
-	cr = overlay(SIDE, SIDE);
+	cr = overlay(s, SIDE, SIDE);
 	osd = 1;
 	cairo_push_group(cr);
 	rounded(cr, 0, 0, SIDE, SIDE, 22);
@@ -533,25 +597,27 @@ osd_draw(const char *name, int steps, double a)
 	}
 	cairo_pop_group_to_source(cr);
 	cairo_paint_with_alpha(cr, a);
-	cairo_destroy(cr);
-	picture(over, &overpic);
-	swc_set_overlay(&overpic, g->x + ((int)g->width - SIDE) / 2,
-	    g->y + (int)g->height - SIDE - UP);
+	overlay_show(s, cr, ((int)g->width - SIDE) / 2, (int)g->height - SIDE - UP);
 }
 
 /* What a screenshot will take: the dragged region, or a window. */
 void
 shot_draw(const struct swc_rectangle *r, int window)
 {
-	cairo_t *cr = overlay(r->width + 2, r->height + 2);
+	struct swc_screen *on = screen_at(*r);
+	struct scr *s;
+	cairo_t *cr;
 
+	overlay_clear();
+	wl_list_for_each(s, &screens, link)
+		if (s->swc == on)
+			break;
+	cr = overlay(s, r->width + 2, r->height + 2);
 	rounded(cr, .5, .5, r->width + 1, r->height + 1, window ? RADIUS : 0);
 	colour(cr, window ? GLOW : 0x808080, window ? .35 : .25);
 	cairo_fill_preserve(cr);
 	colour(cr, 0xffffff, .9);
 	cairo_set_line_width(cr, 1);
 	cairo_stroke(cr);
-	cairo_destroy(cr);
-	picture(over, &overpic);
-	swc_set_overlay(&overpic, r->x - 1, r->y - 1);
+	overlay_show(s, cr, r->x - 1 - on->geometry.x, r->y - 1 - on->geometry.y);
 }

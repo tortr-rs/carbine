@@ -37,6 +37,7 @@ struct ksurf {
 	struct buf buf[3];
 	struct box damage;
 	int	w, h, scale;
+	uint32_t on;			/* bits of the screens */
 	int	x, y;			/* a popup: from its parent's corner */
 	int	margin;			/* a popup: room for the shadow */
 	int	toolbar;		/* its height, as last told */

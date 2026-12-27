@@ -75,6 +75,7 @@ state_initialize(struct surface_state *state)
 	pixman_region32_init_with_extents(&state->input, &infinite_extents);
 
 	state->viewport = (struct viewport){-1, -1, -1, -1, -1, -1};
+	state->scale = 1;
 	wl_list_init(&state->frame_callbacks);
 	wl_list_init(&state->subsurfaces_below);
 	wl_list_init(&state->subsurfaces_above);
@@ -252,19 +253,25 @@ bool
 surface_viewport(struct surface *surface, struct wld_buffer *buffer,
                  struct viewport *v)
 {
+	int32_t scale = surface->state.scale;
+
 	*v = surface->state.viewport;
 	if (!buffer) {
 		return false;
 	}
 	if (v->w < 0) {
 		v->x = v->y = 0;
-		v->w = buffer->width;
-		v->h = buffer->height;
+		v->w = buffer->width / scale;
+		v->h = buffer->height / scale;
 	}
 	if (v->width < 0) {
 		v->width = v->w;
 		v->height = v->h;
 	}
+	v->x *= scale;
+	v->y *= scale;
+	v->w *= scale;
+	v->h *= scale;
 	return true;
 }
 
@@ -281,7 +288,8 @@ viewport_fits(struct surface *surface, struct wld_buffer *buffer)
 		                       "size is not whole");
 		return false;
 	}
-	if (v->x + v->w > buffer->width || v->y + v->h > buffer->height) {
+	if ((v->x + v->w) * surface->state.scale > buffer->width ||
+	    (v->y + v->h) * surface->state.scale > buffer->height) {
 		wl_resource_post_error(surface->viewport,
 		                       WP_VIEWPORT_ERROR_OUT_OF_BUFFER,
 		                       "source is outside the buffer");
@@ -322,6 +330,11 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 
 	if (surface->pending.commit & SURFACE_COMMIT_VIEWPORT) {
 		surface->state.viewport = surface->pending.state.viewport;
+		pixman_region32_reset(&surface->state.damage, &infinite_extents);
+	}
+	if (surface->pending.commit & SURFACE_COMMIT_SCALE &&
+	    surface->state.scale != surface->pending.state.scale) {
+		surface->state.scale = surface->pending.state.scale;
 		pixman_region32_reset(&surface->state.damage, &infinite_extents);
 	}
 	if (!viewport_fits(surface, buffer)) { /* the client is gone */
@@ -367,7 +380,7 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 	if (surface->view) {
 		if (surface->pending.commit &
 		    (SURFACE_COMMIT_ATTACH | SURFACE_COMMIT_GEOMETRY |
-		     SURFACE_COMMIT_VIEWPORT)) {
+		     SURFACE_COMMIT_VIEWPORT | SURFACE_COMMIT_SCALE)) {
 			/* a client may destroy a buffer that is still shown */
 			view_attach(surface->view,
 			            surface->pending.commit & SURFACE_COMMIT_ATTACH
@@ -430,13 +443,18 @@ set_buffer_transform(struct wl_client *client, struct wl_resource *surface,
 }
 
 static void
-set_buffer_scale(struct wl_client *client, struct wl_resource *surface,
+set_buffer_scale(struct wl_client *client, struct wl_resource *resource,
                  int32_t scale)
 {
-	if (scale != 1) {
-		wl_resource_post_error(surface, WL_SURFACE_ERROR_INVALID_SCALE,
-		                       "buffer scale not supported");
+	struct surface *surface = wl_resource_get_user_data(resource);
+
+	if (scale < 1) {
+		wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_SCALE,
+		                       "buffer scale %" PRId32, scale);
+		return;
 	}
+	surface->pending.commit |= SURFACE_COMMIT_SCALE;
+	surface->pending.state.scale = scale;
 }
 
 static void
@@ -444,10 +462,19 @@ damage_buffer(struct wl_client *client, struct wl_resource *resource, int32_t x,
               int32_t y, int32_t w, int32_t h)
 {
 	struct surface *surface = wl_resource_get_user_data(resource);
+	int64_t scale = surface->pending.state.scale;
 
 	if (surface->viewport) { /* the buffer's pixels are not the surface's */
 		x = y = 0;
 		w = h = INT32_MAX;
+	} else if (scale > 1 && w > 0 && h > 0) {
+		/* a scale set after this damages everything */
+		x = MAX(x, 0);
+		y = MAX(y, 0);
+		w = (x % scale + w + scale - 1) / scale;
+		h = (y % scale + h + scale - 1) / scale;
+		x /= scale;
+		y /= scale;
 	}
 	damage(client, resource, x, y, w, h);
 }

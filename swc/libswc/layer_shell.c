@@ -24,6 +24,8 @@ struct layer_surface {
 	struct compositor_view *view;
 	struct view_handler view_handler;
 	struct screen *screen;
+	bool named; /* the client chose the screen */
+	struct wl_list link;
 	struct screen_modifier modifier;
 	struct layer_surface_state {
 		uint32_t layer;
@@ -40,6 +42,8 @@ struct layer_surface {
 	bool configured;
 	bool mapped;
 };
+
+static struct wl_list surfaces = {&surfaces, &surfaces};
 
 static bool
 state_equal(const struct layer_surface_state *a,
@@ -163,9 +167,13 @@ restack_layer(struct layer_surface *surface)
 static void
 update_position(struct layer_surface *surface)
 {
-	struct swc_rectangle *screen = &surface->screen->base.geometry;
-	struct swc_rectangle *view = &surface->view->base.geometry;
+	struct swc_rectangle *screen, *view = &surface->view->base.geometry;
 	int32_t x, y;
+
+	if (!surface->screen) {
+		return;
+	}
+	screen = &surface->screen->base.geometry;
 
 	if ((surface->current.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) &&
 	    !(surface->current.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT)) {
@@ -349,10 +357,21 @@ static const struct zwlr_layer_surface_v1_interface layer_surface_impl = {
 };
 
 static void
+unmap(struct layer_surface *surface)
+{
+	surface->mapped = false;
+	compositor_view_hide(surface->view);
+	if (surface->current.keyboard_interactivity ==
+	    ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
+		window_override_focus(WINDOW_FOCUS_LAYER, NULL);
+	}
+}
+
+static void
 handle_attach(struct view_handler *handler)
 {
 	struct layer_surface *surface = wl_container_of(handler, surface, view_handler);
-	bool mapped = surface->view->base.buffer != NULL;
+	bool mapped = surface->view->base.buffer != NULL && surface->screen;
 
 	if (mapped) {
 		update_position(surface);
@@ -366,11 +385,7 @@ handle_attach(struct view_handler *handler)
 			}
 		}
 	} else if (surface->mapped) {
-		compositor_view_hide(surface->view);
-		if (surface->current.keyboard_interactivity ==
-		    ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
-			window_override_focus(WINDOW_FOCUS_LAYER, NULL);
-		}
+		unmap(surface);
 	}
 
 	surface->mapped = mapped;
@@ -470,6 +485,7 @@ destroy_layer_surface(struct wl_resource *resource)
 	wl_list_remove(&surface->surface_destroy_listener.link);
 	wl_list_remove(&surface->surface_commit_listener.link);
 	wl_list_remove(&surface->modifier.link);
+	wl_list_remove(&surface->link);
 	compositor_view_destroy(surface->view);
 	if (had_screen) {
 		screen_update_usable_geometry(surface->screen);
@@ -486,6 +502,64 @@ handle_surface_destroy(struct wl_listener *listener, void *data)
 	(void)data;
 
 	wl_resource_destroy(surface->resource);
+}
+
+static void
+set_screen(struct layer_surface *surface, struct screen *screen)
+{
+	surface->screen = screen;
+	wl_list_remove(&surface->modifier.link);
+	wl_list_init(&surface->modifier.link);
+	if (screen) {
+		wl_list_insert(&screen->modifiers, &surface->modifier.link);
+	}
+}
+
+/* A client has to ask again for a screen that it had chosen. */
+static void
+shut(struct layer_surface *surface)
+{
+	set_screen(surface, NULL);
+	if (surface->mapped) {
+		unmap(surface);
+	}
+	zwlr_layer_surface_v1_send_closed(surface->resource);
+}
+
+void
+layer_shell_leave_screen(struct screen *screen)
+{
+	struct layer_surface *surface;
+
+	wl_list_for_each(surface, &surfaces, link)
+	{
+		if (surface->screen != screen) {
+			continue;
+		}
+		if (surface->named) {
+			shut(surface);
+		} else { /* until the screens are placed */
+			set_screen(surface, NULL);
+		}
+	}
+}
+
+void
+layer_shell_place_screens(void)
+{
+	struct layer_surface *surface;
+	struct screen *first = wl_container_of(swc.screens.next, first, link);
+
+	wl_list_for_each(surface, &surfaces, link)
+	{
+		if (!surface->named) {
+			set_screen(surface, first);
+		}
+		if (surface->screen && surface->configured) {
+			send_configure(surface);
+			update_position(surface);
+		}
+	}
 }
 
 static struct layer_surface *
@@ -513,7 +587,6 @@ layer_surface_new(struct wl_client *client, uint32_t version, uint32_t id,
 		goto error3;
 	}
 
-	layer_surface->screen = screen;
 	layer_surface->current.layer = layer;
 	layer_surface->current.exclusive_zone = 0;
 	layer_surface->current.exclusive_edge = 0;
@@ -532,7 +605,8 @@ layer_surface_new(struct wl_client *client, uint32_t version, uint32_t id,
 	wl_signal_add(&surface->signal.commit, &layer_surface->surface_commit_listener);
 	wl_list_insert(&layer_surface->view->base.handlers,
 	               &layer_surface->view_handler.link);
-	wl_list_insert(&screen->modifiers, &layer_surface->modifier.link);
+	set_screen(layer_surface, screen);
+	wl_list_insert(&surfaces, &layer_surface->link);
 	restack_layer(layer_surface);
 
 	return layer_surface;
@@ -554,7 +628,8 @@ get_layer_surface(struct wl_client *client, struct wl_resource *resource,
                   const char *namespace_)
 {
 	struct surface *surface = wl_resource_get_user_data(surface_resource);
-	struct output *output;
+	struct layer_surface *layer_surface;
+	struct output *output = NULL;
 	struct screen *screen;
 
 	(void)namespace_;
@@ -581,17 +656,19 @@ get_layer_surface(struct wl_client *client, struct wl_resource *resource,
 
 	if (output_resource) {
 		output = wl_resource_get_user_data(output_resource);
-		screen = output ? output->screen : NULL;
-	} else if (!wl_list_empty(&swc.screens)) {
-		screen = wl_container_of(swc.screens.next, screen, link);
-	} else {
-		screen = NULL;
 	}
+	screen = output ? output->screen
+	                : wl_container_of(swc.screens.next, screen, link);
 
-	if (!screen ||
-	    !layer_surface_new(client, wl_resource_get_version(resource), id, surface,
-	                       screen, layer)) {
+	if (!(layer_surface =
+	          layer_surface_new(client, wl_resource_get_version(resource), id,
+	                            surface, screen, layer))) {
 		wl_client_post_no_memory(client);
+		return;
+	}
+	layer_surface->named = output_resource != NULL;
+	if (output_resource && !output) { /* that screen has just gone */
+		shut(layer_surface);
 	}
 }
 

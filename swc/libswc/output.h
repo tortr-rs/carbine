@@ -19,20 +19,24 @@ struct output {
 	struct wl_array modes;
 	struct mode *preferred_mode;
 
-	pixman_region32_t current_damage, previous_damage;
-
 	/* The DRM connector corresponding to this output */
 	uint32_t connector;
 
+	bool lost; /* unplugged, but the only one */
+
 	struct wl_global *global;
-	struct wl_list resources;
+	struct wl_list resources, xdg_resources;
+	struct wl_event_source *grave; /* until the global goes too */
 	struct wl_list link;
 };
 
 struct output *
 output_new(drmModeConnector *connector);
 struct output *
-output_new_fb(uint32_t width, uint32_t height, const char *name);
+output_new_fb(const struct mode *modes, size_t n, uint32_t mm_width,
+              uint32_t mm_height, const char *name);
+void
+output_changed(struct output *output);
 void
 output_destroy(struct output *output);
 

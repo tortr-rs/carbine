@@ -63,11 +63,13 @@ send_frame(void *data)
 {
 	struct primary_plane *plane = data;
 
-	if (plane->shown) {
-		wld_surface_release(plane->surface, plane->shown);
+	if (plane->next) { /* or that was before another mode was set */
+		if (plane->shown) {
+			wld_surface_release(plane->surface, plane->shown);
+		}
+		plane->shown = plane->next;
+		plane->next = NULL;
 	}
-	plane->shown = plane->next;
-	plane->next = NULL;
 	view_frame(&plane->view, get_time());
 }
 
@@ -194,6 +196,28 @@ primary_plane_initialize(struct primary_plane *plane, uint32_t crtc,
 	plane->swc_listener.notify = &handle_swc_event;
 	wl_signal_add(&swc.event_signal, &plane->swc_listener);
 
+	return true;
+}
+
+bool
+primary_plane_set_mode(struct primary_plane *plane, const struct mode *mode)
+{
+	struct wld_surface *surface;
+
+	if (plane->crtc) {
+		surface =
+		    wld_create_surface(swc.drm->context, mode->width, mode->height,
+		                       WLD_FORMAT_XRGB8888, WLD_FLAG_MAP);
+		if (!surface) {
+			ERROR("Failed to allocate the screen's buffers\n");
+			return false;
+		}
+		wld_destroy_surface(plane->surface);
+		plane->surface = surface;
+		plane->shown = plane->next = NULL;
+		plane->need_modeset = true;
+	}
+	plane->mode = *mode;
 	return true;
 }
 

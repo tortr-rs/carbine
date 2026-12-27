@@ -147,3 +147,60 @@ k_confset(const char *key, const char *value)
 	k_confload();
 	return 0;
 }
+
+int
+k_screenbuiltin(const char *name)
+{
+	return strncmp(name, "eDP", 3) == 0 || strncmp(name, "LVDS", 4) == 0 ||
+	    strncmp(name, "DSI", 3) == 0;
+}
+
+/* the word at s, up to a space */
+static int
+named(const char *s, const char *name)
+{
+	size_t n = strlen(name);
+
+	return strncmp(s, name, n) == 0 && (s[n] == ' ' || s[n] == 0);
+}
+
+int
+k_screenorder(const char *const names[], int n, int order[])
+{
+	const char *s = k_conf("screens.main"), *set = k_conf("screens.order");
+	int main = -1, i, j, k, m = 0;
+
+	for (i = 0; i < n; i++)
+		if (s && strcmp(names[i], s) == 0)
+			main = i;
+	for (i = 0; i < n && main < 0; i++)
+		if (k_screenbuiltin(names[i]))
+			main = i;
+	for (i = 1, j = 0; i < n; i++)
+		if (strcmp(names[i], names[j]) < 0)
+			j = i;
+	if (main < 0)
+		main = j;
+	while (set && *set) {
+		for (i = 0; i < n; i++) {
+			for (j = 0; j < m && order[j] != i; j++)
+				;
+			if (j == m && named(set, names[i]))
+				order[m++] = i;
+		}
+		set += strcspn(set, " ");
+		set += strspn(set, " ");
+	}
+	for (;;) {			/* the main one, then by name */
+		for (k = -1, i = 0; i < n; i++) {
+			for (j = 0; j < m && order[j] != i; j++)
+				;
+			if (j == m && (k < 0 || i == main ||
+			    (k != main && strcmp(names[i], names[k]) < 0)))
+				k = i;
+		}
+		if (k < 0)
+			return main;
+		order[m++] = k;
+	}
+}

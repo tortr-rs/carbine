@@ -4,8 +4,7 @@
  * Copyright (c) 2026 The Chamesle Project
  *
  * The panes.  What the tests must not really run has a name in the
- * environment: CARBINE_TERMINAL, CARBINE_LEVELS, CARBINE_BACKLIGHT,
- * CARBINE_SNDSTAT.
+ * environment: CARBINE_TERMINAL, CARBINE_LEVELS, CARBINE_SNDSTAT.
  */
 
 #include <sys/param.h>
@@ -233,34 +232,6 @@ dock_pane(void)
 	k_add(col, labelled("Magnified size:", bigger), 0);
 	k_add(col, labelled("", k_check("Automatically hide and show the Dock",
 	    k_confnum("dock.hide", 0, 0, 1), dock_hide, NULL)), 0);
-	return col;
-}
-
-/* Displays */
-
-static void
-brightness(struct kw *w)
-{
-	char n[8];
-
-	snprintf(n, sizeof n, "%d", k_value(w));
-	capture((char *[]){ (char *)tool("CARBINE_BACKLIGHT", "/usr/bin/backlight"), n, NULL }, NULL, 0);
-}
-
-struct kw *
-displays_pane(void)
-{
-	struct kw *col = pane();
-	char s[64];
-	int w, h;
-
-	if (k_resolution(win, &w, &h))
-		snprintf(s, sizeof s, "%d × %d", w, h);
-	else
-		strcpy(s, "Unknown");
-	k_add(col, labelled("Resolution:", k_label(s, 0)), 0);
-	if (capture((char *[]){ (char *)tool("CARBINE_BACKLIGHT", "/usr/bin/backlight"), "-q", NULL }, s, sizeof s))
-		k_add(col, labelled("Brightness:", k_slider(5, 100, atoi(s), brightness, NULL)), 0);
 	return col;
 }
 

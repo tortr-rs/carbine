@@ -58,9 +58,12 @@ struct pointer {
 		struct surface *surface;
 		struct wl_listener destroy_listener;
 		struct wld_buffer *buffer;
+		int scale; /* of buffer: that of the screen with the pointer */
 
 		/* Used for cursors set with pointer_set_cursor */
 		struct wld_buffer *internal_buffer;
+		int internal_scale;
+		const struct swc_cursor *picture; /* or NULL */
 
 		struct {
 			int32_t x, y;
@@ -84,7 +87,11 @@ pointer_finalize(struct pointer *pointer);
 void
 pointer_set_focus(struct pointer *pointer, struct compositor_view *view);
 void
-pointer_set_region(struct pointer *pointer, pixman_region32_t *region);
+pointer_place_screens(struct pointer *pointer);
+/* the one it is on, or NULL */
+struct screen *
+pointer_get_screen(struct pointer *pointer);
+
 void
 pointer_set_cursor(struct pointer *pointer, uint32_t id);
 

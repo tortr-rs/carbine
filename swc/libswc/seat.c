@@ -400,7 +400,9 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 			    libinput_event_pointer_get_absolute_y_transformed(
 			        event.p, rect->height));
 			pointer_set_touched(&seat->pointer, false);
-			pointer_handle_absolute_motion(&seat->pointer, time, x, y);
+			pointer_handle_absolute_motion(&seat->pointer, time,
+			                               x + wl_fixed_from_int(rect->x),
+			                               y + wl_fixed_from_int(rect->y));
 			pointer_handle_frame(&seat->pointer);
 			break;
 		case LIBINPUT_EVENT_POINTER_BUTTON:

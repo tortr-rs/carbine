@@ -109,6 +109,28 @@ say 'refuse 2' 'move 300 300' >/dev/null; sleep .3
 alike 'a frame that is not shown is painted again' 1
 say 'refuse 3' 'move 310 300' >/dev/null; sleep .3
 ok 'after three pixman goes on' 'grep -q "cannot be shown" $dir/log && say "shot $dir/none.png" | grep -q ^ok'
+SWC_HEADLESS='eDP-1=1600x1200:160x120 DP-1=1024x768'
+start 1 "$out/kit/demo"
+alike 'the GPU paints at scale 2' 1
+show shm 5
+alike 'a window that knows no scale' 2
+show any 5 crop
+alike 'and a stretched part of a buffer of the GPU' 2
+kill $clients; alike 'windows fade, at scale 2' 4; wait $clients 2>/dev/null; clients=
+super m; alike 'a window runs into the dock, at scale 2' 10
+SWC_HEADLESS='eDP-1=800x600 DP-1=1280x1024'
+mkdir -p $dir/.config/carbine
+echo 'screens.mirror 1' >$dir/.config/carbine/settings
+for g in programs 1; do
+	start $g
+	# one of its three frames after the other
+	say 'move 300 300' "shot $dir/m$g.1.png DP-1" 'move 400 300' "shot $dir/m$g.2.png DP-1" 'move 500 300' "shot $dir/m$g.3.png DP-1" >/dev/null
+done
+for i in 1 2 3; do
+	ok "a mirrored screen, frame $i" '"$out/gputest" same $dir/mprograms.$i.png $dir/m1.$i.png 5 0 0 1280 1024 >/dev/null'
+done
+rm -r $dir/.config
+SWC_HEADLESS=800x600
 export __EGL_VENDOR_LIBRARY_DIRS=/nonexistent
 start 1
 unset __EGL_VENDOR_LIBRARY_DIRS

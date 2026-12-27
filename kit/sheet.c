@@ -19,7 +19,7 @@
 #define ALERTW	420
 #define ALERTX	106		/* its text */
 
-struct sheet { struct kw w; int cw, ch; uint32_t t0; double t; struct kw *was; };
+struct sheet { struct kw w; int cw, ch; uint32_t t0; double t; };
 
 /* in a window it hangs from the title bar; alone on the screen it is a panel */
 /*
@@ -134,20 +134,19 @@ void
 k_unsheet(struct kwin *win)
 {
 	struct sheet *s = (struct sheet *)sheet_of(win);
-	struct kw *was;
 	struct gone *g;
 
 	if (s == NULL)
 		return;
-	was = s->was;
 	g = win->s->top && s->t == 1 ? gone_new(s) : NULL;
 	k_remove(&s->w);
 	if (g) {
 		k_add(win->root, &g->w, 0);
 		k_animate(&g->w);
 	}
-	if (was)
-		k_focus(was);
+	if (win->was)
+		k_focus(win->was);
+	win->was = NULL;
 }
 
 static struct kw *
@@ -178,7 +177,7 @@ k_sheet(struct kwin *win, struct kw *body, int cw, int ch)
 		k_content(win, k_new(sizeof(struct kw)));
 	s->cw = cw;
 	s->ch = ch;
-	s->was = win->focus;
+	win->was = win->focus;
 	k_add(&s->w, k_new(sizeof(struct kw)), 0)->draw = sheet_draw;
 	s->w.event = sheet_event;
 	k_add(s->w.kids, body, 0);

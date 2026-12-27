@@ -22,7 +22,6 @@
 #include <xkbcommon/xkbcommon.h>
 
 static struct {
-	uint32_t width, height;
 	int fd;
 	struct wl_event_source *source;
 	char path[104];
@@ -54,14 +53,109 @@ key_code(const char *name)
 	return 0;
 }
 
-static const char *
-shot(const char *file)
+/* The first one if there is no name. */
+static struct screen *
+find_screen(const char *name)
 {
-	struct screen *screen = wl_container_of(swc.screens.next, screen, link);
+	struct screen *screen;
+
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		if (!*name || strcmp(screen->base.name, name) == 0) {
+			return screen;
+		}
+	}
+	return NULL;
+}
+
+/* [NAME=]WxH[@HZ],...[:MMxMM] */
+static const char *
+plug(const char *s)
+{
+	char name[32] = "memory";
+	struct mode modes[32] = {0};
+	uint32_t w, h, hz, mm_width = 0, mm_height = 0;
+	size_t i = 0;
+	int n;
+
+	if (strchr(s, '=')) {
+		if (sscanf(s, "%31[^=]%n", name, &n) != 1 || s[n] != '=') {
+			return "bad name";
+		}
+		s += n + 1;
+	}
+	do {
+		if (i == ARRAY_LENGTH(modes) ||
+		    sscanf(s, "%ux%u%n", &w, &h, &n) != 2 || !w || !h || w > 8192 ||
+		    h > 8192) {
+			return "not WIDTHxHEIGHT";
+		}
+		s += n;
+		hz = 60;
+		if (*s == '@' && sscanf(s, "@%u%n", &hz, &n) == 1) {
+			s += n;
+		}
+		mode_initialize_simple(&modes[i], w, h, hz * 1000);
+		modes[i].preferred = i == 0;
+		++i;
+	} while (*s++ == ',');
+	if (s[-1] == ':') {
+		sscanf(s, "%ux%u", &mm_width, &mm_height);
+	}
+	if (!wl_list_empty(&swc.screens) && find_screen(name)) {
+		return "there is one";
+	}
+	return backend_create_screen(modes, i, mm_width, mm_height, name)
+	           ? NULL
+	           : "no memory";
+}
+
+static const char *
+unplug(const char *name)
+{
+	struct screen *screen = find_screen(name);
+
+	if (!screen) {
+		return "no such screen";
+	}
+	if (swc.screens.next == swc.screens.prev) {
+		return "that is the only one";
+	}
+	screen_remove(screen);
+	return NULL;
+}
+
+static void
+list_screens(char *buf, size_t size)
+{
+	struct screen *screen;
+	size_t n = 0;
+
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		struct swc_rectangle *g = &screen->base.geometry;
+		struct mode *m = &screen->planes.primary.mode;
+
+		if (n < size) {
+			n += snprintf(buf + n, size - n, "%s %ux%u@%u %d %d %u %u %d%s; ",
+			              screen->base.name, m->width, m->height,
+			              m->refresh / 1000, g->x, g->y, g->width, g->height,
+			              screen->base.scale, screen->mirror ? " mirror" : "");
+		}
+	}
+}
+
+static const char *
+shot(const char *file, const char *name)
+{
+	struct screen *screen = find_screen(name);
 	struct wld_buffer *b;
 	cairo_surface_t *s;
 	cairo_status_t status;
 
+	if (!screen) {
+		return "no such screen";
+	}
 	compositor_flush();
 	b = compositor_get_buffer(screen);
 	s = cairo_image_surface_create_for_data(b->map, CAIRO_FORMAT_RGB24, b->width,
@@ -69,6 +163,26 @@ shot(const char *file)
 	status = cairo_surface_write_to_png(s, file);
 	cairo_surface_destroy(s);
 	return status ? cairo_status_to_string(status) : NULL;
+}
+
+static const char *
+pixel(const char *at, const char *name, char *reply, size_t size)
+{
+	struct screen *screen = find_screen(name);
+	struct wld_buffer *b;
+	uint32_t x, y;
+
+	if (!screen) {
+		return "no such screen";
+	}
+	compositor_flush();
+	b = compositor_get_buffer(screen);
+	if (sscanf(at, "%u,%u", &x, &y) != 2 || x >= b->width || y >= b->height) {
+		return "not X,Y on the screen";
+	}
+	snprintf(reply, size, "%06x",
+	         ((uint32_t *)((char *)b->map + y * b->pitch))[x] & 0xffffff);
+	return NULL;
 }
 
 static const char *
@@ -156,7 +270,9 @@ command(char *line, char *reply, size_t size)
 		}
 		return NULL;
 	} else if (strcmp(a, "shot") == 0) {
-		return shot(b);
+		return shot(b, c);
+	} else if (strcmp(a, "pixel") == 0) {
+		return pixel(b, c, reply, size);
 	} else if (strcmp(a, "compare") == 0) {
 		return compare(reply, size);
 	} else if (strcmp(a, "break") == 0) {
@@ -167,12 +283,22 @@ command(char *line, char *reply, size_t size)
 		return NULL;
 	} else if (strcmp(a, "stats") == 0) {
 		swc_get_frame_stats(&stats);
-		snprintf(reply, size, "%u frames, %u us each, %u us at most",
+		snprintf(reply, size, "%u frames, %u us each, %u us at most; "
+		         "%u sizes, %u ms each, %u ms at most",
 		         stats.frames, stats.frames ? stats.total_us / stats.frames : 0,
-		         stats.max_us);
+		         stats.max_us, stats.sizes,
+		         stats.sizes ? stats.sizes_ms / stats.sizes : 0,
+		         stats.max_size_ms);
 		return NULL;
 	} else if (strcmp(a, "windows") == 0) {
 		compositor_list(reply, size);
+		return NULL;
+	} else if (strcmp(a, "plug") == 0) {
+		return plug(b);
+	} else if (strcmp(a, "unplug") == 0) {
+		return unplug(b);
+	} else if (strcmp(a, "screens") == 0) {
+		list_screens(reply, size);
 		return NULL;
 	} else if (strcmp(a, "quit") == 0) {
 		wl_display_terminate(swc.display);
@@ -232,9 +358,18 @@ handle_connection(int fd, uint32_t mask, void *data)
 }
 
 static bool
-create_screens(struct wl_list *screens)
+create_screens(void)
 {
-	return backend_create_screen(screens, mem.width, mem.height, "memory");
+	char *all = strdup(getenv("SWC_HEADLESS")), *rest = all, *s;
+	const char *error = all ? NULL : "no memory";
+
+	while (!error && (s = strsep(&rest, " "))) {
+		if (*s && (error = plug(s))) {
+			ERROR("SWC_HEADLESS: %s: %s\n", s, error);
+		}
+	}
+	free(all);
+	return !error;
 }
 
 static int
@@ -275,11 +410,6 @@ mem_initialize(void)
 	struct sockaddr_un addr = {.sun_family = AF_LOCAL};
 	const char *path = getenv("SWC_SOCKET"), *dir = getenv("XDG_RUNTIME_DIR");
 
-	if (sscanf(getenv("SWC_HEADLESS"), "%ux%u", &mem.width, &mem.height) != 2 ||
-	    !mem.width || !mem.height || mem.width > 8192 || mem.height > 8192) {
-		ERROR("SWC_HEADLESS is not WIDTHxHEIGHT\n");
-		return false;
-	}
 	if (path) {
 		snprintf(mem.path, sizeof(mem.path), "%s", path);
 	} else {

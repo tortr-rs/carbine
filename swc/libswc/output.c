@@ -4,6 +4,7 @@
 #include "mode.h"
 #include "screen.h"
 #include "util.h"
+#include "xdg_output.h"
 
 #include <drm.h>
 #include <xf86drm.h>
@@ -15,26 +16,13 @@ static const struct wl_output_interface output_impl = {
     .release = destroy_resource,
 };
 
+/* all: every mode, not just the current one */
 static void
-bind_output(struct wl_client *client, void *data, uint32_t version, uint32_t id)
+send_state(struct output *output, struct wl_resource *resource, bool all)
 {
-	struct output *output = data;
 	struct screen *screen = output->screen;
-	struct mode *mode = &screen->planes.primary.mode;
-	struct wl_resource *resource;
-	uint32_t flags;
-
-	resource = wl_resource_create(client, &wl_output_interface, version, id);
-
-	if (!resource) {
-		wl_client_post_no_memory(client);
-		return;
-	}
-
-	output->resource = resource;
-	wl_resource_set_implementation(resource, &output_impl, output,
-	                               &remove_resource);
-	wl_list_insert(&output->resources, wl_resource_get_link(resource));
+	struct mode *mode;
+	uint32_t version = wl_resource_get_version(resource), flags;
 
 	wl_output_send_geometry(resource, screen->base.geometry.x,
 	                        screen->base.geometry.y, output->physical_width,
@@ -43,104 +31,68 @@ bind_output(struct wl_client *client, void *data, uint32_t version, uint32_t id)
 
 	wl_array_for_each(mode, &output->modes)
 	{
-		flags = 0;
-		if (mode->preferred) {
-			flags |= WL_OUTPUT_MODE_PREFERRED;
-		}
+		flags = mode->preferred ? WL_OUTPUT_MODE_PREFERRED : 0;
 		if (mode_equal(&screen->planes.primary.mode, mode)) {
 			flags |= WL_OUTPUT_MODE_CURRENT;
+		} else if (!all) {
+			continue;
 		}
-
 		wl_output_send_mode(resource, flags, mode->width, mode->height,
 		                    mode->refresh);
 	}
 
-	if (version >= 4) {
+	if (all && version >= 4) {
 		wl_output_send_name(resource, output->name);
 		wl_output_send_description(resource, output->name);
 	}
 
 	if (version >= 2) {
-		wl_output_send_scale(resource, 1);
+		wl_output_send_scale(resource, screen->base.scale);
 		wl_output_send_done(resource);
 	}
 }
 
-struct output *
-output_new(drmModeConnectorPtr connector)
+/* Its screen has another mode, scale or place. */
+void
+output_changed(struct output *output)
 {
-	struct output *output;
-	struct mode *modes;
-	const char *name;
-	uint32_t i;
+	struct wl_resource *resource;
 
-	if (!(output = malloc(sizeof(*output)))) {
-		ERROR("Failed to allocate output\n");
-		goto error0;
-	}
-
-	output->global = wl_global_create(swc.display, &wl_output_interface, 4,
-	                                  output, &bind_output);
-
-	if (!output->global) {
-		ERROR("Failed to create output global\n");
-		goto error1;
-	}
-
-	output->physical_width = connector->mmWidth;
-	output->physical_height = connector->mmHeight;
-	output->preferred_mode = NULL;
-
-	wl_list_init(&output->resources);
-	wl_array_init(&output->modes);
-	pixman_region32_init(&output->current_damage);
-	pixman_region32_init(&output->previous_damage);
-
-	output->connector = connector->connector_id;
-
-	if (connector->count_modes == 0) {
-		goto error2;
-	}
-
-	modes =
-	    wl_array_add(&output->modes, connector->count_modes * sizeof(*modes));
-	if (!modes) {
-		goto error2;
-	}
-
-	for (i = 0; i < connector->count_modes; ++i) {
-		mode_initialize(&modes[i], &connector->modes[i]);
-
-		if (modes[i].preferred) {
-			output->preferred_mode = &modes[i];
-		}
-	}
-
-	if (!output->preferred_mode) {
-		output->preferred_mode = &modes[0];
-	}
-
-	if (!(name = drmModeGetConnectorTypeName(connector->connector_type)))
-		name = "UNKNOWN";
-	snprintf(output->name, sizeof(output->name), "%s-%d", name, connector->connector_type_id);
-
-	return output;
-
-error2:
-	wl_global_destroy(output->global);
-error1:
-	free(output);
-error0:
-	return NULL;
+	xdg_output_changed(output);
+	wl_resource_for_each(resource, &output->resources)
+	    send_state(output, resource, false);
 }
 
-struct output *
-output_new_fb(uint32_t width, uint32_t height, const char *name)
+static void
+bind_output(struct wl_client *client, void *data, uint32_t version, uint32_t id)
 {
-	struct output *output;
-	struct mode *mode;
+	struct output *output = data;
+	struct wl_resource *resource;
 
-	output = calloc(1, sizeof(*output));
+	resource = wl_resource_create(client, &wl_output_interface, version, id);
+
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	wl_resource_set_implementation(resource, &output_impl, output,
+	                               &remove_resource);
+	if (!output->screen) { /* it was unplugged a moment ago */
+		wl_resource_set_user_data(resource, NULL);
+		wl_list_init(wl_resource_get_link(resource));
+		return;
+	}
+	wl_list_insert(&output->resources, wl_resource_get_link(resource));
+	send_state(output, resource, true);
+}
+
+/* What both kinds of output start with. */
+static struct output *
+output_create(void)
+{
+	struct output *output = calloc(1, sizeof(*output));
+
 	if (!output) {
 		return NULL;
 	}
@@ -151,30 +103,126 @@ output_new_fb(uint32_t width, uint32_t height, const char *name)
 		return NULL;
 	}
 	wl_list_init(&output->resources);
+	wl_list_init(&output->xdg_resources);
 	wl_array_init(&output->modes);
-	pixman_region32_init(&output->current_damage);
-	pixman_region32_init(&output->previous_damage);
-	mode = wl_array_add(&output->modes, sizeof(*mode));
-	if (!mode) {
+	return output;
+}
+
+struct output *
+output_new(drmModeConnectorPtr connector)
+{
+	struct output *output;
+	struct mode *modes;
+	const char *name;
+	uint32_t i, n;
+
+	if (!(output = output_create())) {
+		ERROR("Failed to create output\n");
+		return NULL;
+	}
+	output->physical_width = connector->mmWidth;
+	output->physical_height = connector->mmHeight;
+	output->connector = connector->connector_id;
+
+	if (connector->count_modes == 0 ||
+	    !(modes = wl_array_add(&output->modes,
+	                           connector->count_modes * sizeof(*modes)))) {
 		output_destroy(output);
 		return NULL;
 	}
-	mode_initialize_simple(mode, width, height, 60000);
-	output->preferred_mode = mode;
+
+	for (i = n = 0; i < connector->count_modes; ++i) {
+		if (n > 0 && connector->modes[i].flags & DRM_MODE_FLAG_INTERLACE) {
+			continue;
+		}
+		mode_initialize(&modes[n], &connector->modes[i]);
+
+		if (modes[n].preferred) {
+			output->preferred_mode = &modes[n];
+		}
+		++n;
+	}
+	output->modes.size = n * sizeof(*modes);
+
+	if (!output->preferred_mode) {
+		output->preferred_mode = &modes[0];
+	}
+
+	if (!(name = drmModeGetConnectorTypeName(connector->connector_type)))
+		name = "UNKNOWN";
+	snprintf(output->name, sizeof(output->name), "%s-%d", name, connector->connector_type_id);
+
+	return output;
+}
+
+struct output *
+output_new_fb(const struct mode *modes, size_t n, uint32_t mm_width,
+              uint32_t mm_height, const char *name)
+{
+	struct output *output = output_create();
+	struct mode *v;
+
+	if (!output) {
+		return NULL;
+	}
+	if (!(v = wl_array_add(&output->modes, n * sizeof(*v)))) {
+		output_destroy(output);
+		return NULL;
+	}
+	memcpy(v, modes, n * sizeof(*v));
+	v[0].preferred = true;
+	output->preferred_mode = v;
+	output->physical_width = mm_width;
+	output->physical_height = mm_height;
 	snprintf(output->name, sizeof(output->name), "%s", name);
 	return output;
 }
 
-void
-output_destroy(struct output *output)
+static void
+forget_resources(struct wl_list *resources)
 {
 	struct wl_resource *resource, *tmp;
 
-	wl_list_for_each_safe(resource, tmp, &output->resources, link)
-		wl_resource_destroy(resource);
-	pixman_region32_fini(&output->current_damage);
-	pixman_region32_fini(&output->previous_damage);
-	wl_array_release(&output->modes);
+	wl_resource_for_each_safe(resource, tmp, resources)
+	{
+		wl_resource_set_user_data(resource, NULL);
+		wl_list_remove(wl_resource_get_link(resource));
+		wl_list_init(wl_resource_get_link(resource));
+	}
+}
+
+static void
+output_free(struct output *output)
+{
+	if (output->grave) {
+		wl_event_source_remove(output->grave);
+	}
 	wl_global_destroy(output->global);
+	wl_array_release(&output->modes);
 	free(output);
+}
+
+static int
+bury(void *data)
+{
+	output_free(data);
+	return 0;
+}
+
+/* Clients learn of it later than we do, and must not be punished for what they
+ * still ask of it: their resources do nothing any more, and the global can be
+ * bound for a while. */
+void
+output_destroy(struct output *output)
+{
+	forget_resources(&output->resources);
+	forget_resources(&output->xdg_resources);
+	output->screen = NULL;
+	wl_global_remove(output->global);
+	output->grave =
+	    wl_event_loop_add_timer(swc.event_loop, &bury, output);
+	if (!output->grave ||
+	    wl_event_source_timer_update(output->grave, 5000) < 0) {
+		output_free(output);
+	}
 }

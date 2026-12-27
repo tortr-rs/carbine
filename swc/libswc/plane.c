@@ -57,8 +57,11 @@ update(struct view *view)
 	if (!plane->screen) {
 		return false;
 	}
-	x = view->geometry.x - plane->screen->base.geometry.x;
-	y = view->geometry.y - plane->screen->base.geometry.y;
+	/* the place is of the desktop, the size is in pixels */
+	x = (view->geometry.x - plane->screen->base.geometry.x) *
+	    plane->screen->base.scale;
+	y = (view->geometry.y - plane->screen->base.geometry.y) *
+	    plane->screen->base.scale;
 	w = view->geometry.width;
 	h = view->geometry.height;
 	if (swc.active &&
@@ -172,5 +175,7 @@ error0:
 void
 plane_destroy(struct plane *plane)
 {
+	wl_list_remove(&plane->swc_listener.link);
+	wl_list_remove(&plane->link);
 	free(plane);
 }

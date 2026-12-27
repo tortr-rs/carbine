@@ -38,7 +38,8 @@ enum {
 	SURFACE_COMMIT_INPUT = (1 << 3),
 	SURFACE_COMMIT_FRAME = (1 << 4),
 	SURFACE_COMMIT_GEOMETRY = (1 << 5),
-	SURFACE_COMMIT_VIEWPORT = (1 << 6)
+	SURFACE_COMMIT_VIEWPORT = (1 << 6),
+	SURFACE_COMMIT_SCALE = (1 << 7)
 };
 
 /* Part of the buffer that is shown, and at what size; not set if below 0. */
@@ -63,6 +64,7 @@ struct surface_state {
 
 	struct wl_list frame_callbacks;
 	struct viewport viewport;
+	int32_t scale; /* of the buffer: its pixels to one of the surface */
 
 	/* subsurface order; double-buffered with surface state. */
 	struct wl_list subsurfaces_below;
@@ -106,7 +108,7 @@ void
 surface_set_view(struct surface *surface, struct view *view);
 bool
 surface_set_role(struct surface *surface, struct wl_resource *role);
-/* what is shown of buffer, all set; false without a buffer */
+/* what is shown of buffer, in its pixels, all set; false without a buffer */
 bool
 surface_viewport(struct surface *surface, struct wld_buffer *buffer,
                  struct viewport *v);

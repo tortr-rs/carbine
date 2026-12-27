@@ -56,6 +56,8 @@ struct win {
 	struct swc_window *swc;
 	uint32_t id;
 	int	 minimised, zoomed, full;
+	int	 scale;			/* of bar */
+	struct swc_screen *on;		/* its screen, while it fills it */
 	struct swc_rectangle back;	/* geometry before zoom or fullscreen */
 	struct _cairo_surface *bar;
 	int	 toolbar;		/* height of the one that goes on from the title bar */
@@ -64,12 +66,20 @@ struct win {
 	struct swc_rectangle docked;	/* and in the dock */
 };
 
+struct scr {
+	struct wl_list link;
+	struct swc_screen *swc;
+	int	 mirror;		/* shows the main one; no window is on it */
+	struct swc_rectangle was;	/* before it was placed again */
+	struct _cairo_surface *wall, *over;
+	char	*wallfile;
+};
+
 /* what the pointer is on in a title bar */
 enum { B_NONE = -1, B_CLOSE, B_MINIMISE, B_ZOOM, B_LAST };
 
 /* main.c */
 extern struct wl_display *server;
-extern struct swc_screen *screen;
 extern char here[];			/* directory of this program */
 int	is_shell(const struct wl_client *);
 void	start_part(const char *);	/* carbine-NAME */
@@ -82,6 +92,17 @@ int	can_lock(void);
 void	lock(void);
 void	unlock(const struct wl_client *);
 void	settings_reload(void);
+
+/* screens.c */
+extern struct wl_list screens;
+extern struct swc_screen *screen;	/* the main one, with bar and dock */
+void	screen_come(struct swc_screen *);
+void	screens_reload(void);		/* from the settings */
+struct scr *screen_main(void);
+struct swc_screen *screen_at(struct swc_rectangle);
+struct swc_screen *pointer_screen(void);
+struct swc_screen *win_screen(struct win *);
+void	screens_box(int *x1, int *x2);
 
 /* win.c */
 extern struct wl_list apps, wins;
@@ -108,7 +129,8 @@ void	win_restore(struct win *);
 void	win_zoom(struct win *);
 void	win_next(struct app *, int);
 void	win_adopt(struct app *);
-void	usable_changed(void *);
+void	win_fill(struct win *);		/* its screen, once more */
+void	win_usable(struct swc_screen *);	/* the bar or the dock changed */
 bool	motion(uint32_t, int32_t, int32_t);
 bool	button(uint32_t, uint32_t, uint32_t);
 void	win_lock(void);
@@ -117,8 +139,10 @@ void	win_unlock(void);
 /* frame.c */
 extern const int TITLE, DIM;
 void	look_init(void);
-void	wallpaper(void);
+void	wallpaper(void);		/* on all screens, where it changed */
+void	wallpaper_free(struct scr *);
 void	frame_draw(struct win *);
+void	frame_scale(struct win *, int);	/* draw it for a screen of that scale */
 void	frame_free(struct win *);
 int	frame_hit(struct win *, int, int);
 void	names(struct win *);

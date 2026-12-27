@@ -24,8 +24,12 @@
 #ifndef SWC_XDG_OUTPUT_H
 #define SWC_XDG_OUTPUT_H
 
+struct output;
 struct wl_display;
 struct wl_global;
+
+void
+xdg_output_changed(struct output *output);
 
 struct wl_global *
 xdg_output_manager_create(struct wl_display *display);

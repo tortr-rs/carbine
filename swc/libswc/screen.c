@@ -23,13 +23,16 @@
 
 #include "screen.h"
 #include "backend.h"
+#include "compositor.h"
 #include "drm.h"
 #include "event.h"
 #include "internal.h"
+#include "layer_shell.h"
 #include "mode.h"
 #include "output.h"
 #include "plane.h"
 #include "pointer.h"
+#include "seat.h"
 #include "util.h"
 
 #include <stdlib.h>
@@ -37,6 +40,8 @@
 #define INTERNAL(s) ((struct screen *)(s))
 
 static struct screen *active_screen;
+static bool mirrored; /* some screen is */
+static bool dirty;    /* one came or went */
 static const struct swc_screen_handler null_handler;
 
 static bool
@@ -65,9 +70,7 @@ screens_initialize(void)
 {
 	wl_list_init(&swc.screens);
 
-	if (!
-	    swc.backend->create_screens(&swc.screens)
-	) {
+	if (!swc.backend->create_screens()) {
 		return false;
 	}
 
@@ -78,27 +81,41 @@ screens_initialize(void)
 	return true;
 }
 
+static void
+screen_destroy(struct screen *screen);
+
 void
 screens_finalize(void)
 {
 	struct screen *screen, *tmp;
 
 	wl_list_for_each_safe(screen, tmp, &swc.screens, link)
-	    screen_destroy(screen);
+	{
+		screen->handler = &null_handler;
+		screen_destroy(screen);
+	}
 }
 
 struct screen *
 screen_new(uint32_t crtc, struct output *output, struct plane *cursor_plane)
 {
 	struct screen *screen;
+	uint32_t ids = 0;
 	int32_t x = 0;
 
-	/* Simple heuristic for initial screen positioning. */
-	wl_list_for_each(screen, &swc.screens, link) x =
-	    MAX(x, screen->base.geometry.x + screen->base.geometry.width);
+	/* until the window manager places it */
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		x = MAX(x, screen->base.geometry.x +
+		               (int32_t)screen->base.geometry.width);
+		ids |= screen_mask(screen);
+	}
 
-	if (!(screen = malloc(sizeof(*screen)))) {
+	if (!(screen = calloc(1, sizeof(*screen)))) {
 		goto error0;
+	}
+	while (ids & screen_mask(screen)) {
+		++screen->id;
 	}
 
 	screen->crtc = crtc;
@@ -111,32 +128,44 @@ screen_new(uint32_t crtc, struct output *output, struct plane *cursor_plane)
 		goto error1;
 	}
 
-	if (cursor_plane) {
-		cursor_plane->screen = screen;
-	}
-	screen->planes.cursor = cursor_plane;
-
 	screen->handler = &null_handler;
 	wl_signal_init(&screen->destroy_signal);
 	wl_list_init(&screen->outputs);
-	wl_list_insert(&screen->outputs, &output->link);
 	wl_list_init(&screen->modifiers);
 
 	view_move(&screen->planes.primary.view, x, 0);
 	screen->base.geometry = screen->planes.primary.view.geometry;
 	screen->base.usable_geometry = screen->base.geometry;
+	screen->base.name = output->name;
+	screen->base.width_mm = output->physical_width;
+	screen->base.height_mm = output->physical_height;
+	screen->base.scale = 1;
+	if (!compositor_add_screen(screen)) {
+		goto error2;
+	}
+
+	if (cursor_plane) {
+		cursor_plane->screen = screen;
+	}
+	screen->planes.cursor = cursor_plane;
+	wl_list_insert(&screen->outputs, &output->link);
+	output->screen = screen;
+	wl_list_insert(swc.screens.prev, &screen->link);
+	dirty = true;
 
 	swc.manager->new_screen(&screen->base);
 
 	return screen;
 
+error2:
+	primary_plane_finalize(&screen->planes.primary);
 error1:
 	free(screen);
 error0:
 	return NULL;
 }
 
-void
+static void
 screen_destroy(struct screen *screen)
 {
 	struct output *output, *next;
@@ -147,7 +176,7 @@ screen_destroy(struct screen *screen)
 	if (screen->handler->destroy) {
 		screen->handler->destroy(screen->handler_data);
 	}
-	wl_signal_emit(&screen->destroy_signal, NULL);
+	wl_signal_emit_mutable(&screen->destroy_signal, NULL);
 	wl_list_for_each_safe(output, next, &screen->outputs, link)
 	    output_destroy(output);
 	primary_plane_finalize(&screen->planes.primary);
@@ -155,6 +184,156 @@ screen_destroy(struct screen *screen)
 		plane_destroy(screen->planes.cursor);
 	}
 	free(screen);
+}
+
+void
+screen_remove(struct screen *screen)
+{
+	struct plane *cursor = screen->planes.cursor;
+
+	if (cursor) {
+		view_attach(&cursor->view, NULL);
+		view_update(&cursor->view);
+		cursor->screen = NULL;
+		screen->planes.cursor = NULL;
+	}
+	compositor_leave_screen(screen);
+	layer_shell_leave_screen(screen);
+	wl_list_remove(&screen->link);
+	dirty = true;
+	screen_destroy(screen);
+}
+
+struct plane *
+screen_cursor_plane(struct screen *screen)
+{
+	return mirrored ? NULL : screen->planes.cursor;
+}
+
+struct output *
+screen_output(struct screen *screen)
+{
+	struct output *output;
+
+	return wl_container_of(screen->outputs.next, output, link);
+}
+
+EXPORT size_t
+swc_screen_get_modes(struct swc_screen *base, struct swc_mode *v, size_t n)
+{
+	struct screen *screen = INTERNAL(base);
+	struct mode *mode;
+	size_t i = 0;
+
+	wl_array_for_each(mode, &screen_output(screen)->modes)
+	{
+		if (i < n) {
+			v[i] = (struct swc_mode){
+			    mode->width, mode->height, mode->refresh, mode->preferred,
+			    mode_equal(mode, &screen->planes.primary.mode)};
+		}
+		++i;
+	}
+	return i;
+}
+
+/* Whether that changed anything. */
+static bool
+set_mode(struct screen *screen, const struct swc_mode *want)
+{
+	struct primary_plane *plane = &screen->planes.primary;
+	struct mode *mode;
+
+	wl_array_for_each(mode, &screen_output(screen)->modes)
+	{
+		if (mode->width != want->width || mode->height != want->height ||
+		    mode->refresh != want->refresh) {
+			continue;
+		}
+		return !mode_equal(mode, &plane->mode) &&
+		       primary_plane_set_mode(plane, mode);
+	}
+	return false;
+}
+
+EXPORT void
+swc_place_screens(const struct swc_placement *v, size_t n)
+{
+	struct screen *screen, *main = NULL;
+	struct wl_list *at = &swc.screens;
+	struct swc_rectangle g;
+	const struct mode *mode;
+	struct pointer *pointer = swc.seat->pointer;
+	static bool placed;
+	struct screen *on = placed ? pointer_get_screen(pointer) : NULL;
+	struct swc_rectangle old = on ? on->base.geometry : (struct swc_rectangle){0};
+	uint32_t changed = 0;
+	bool mirror, was = mirrored;
+	size_t i;
+
+	mirrored = false;
+	for (i = 0; i < n; ++i) {
+		screen = INTERNAL(v[i].screen);
+		if (at->next != &screen->link) {
+			wl_list_remove(&screen->link);
+			wl_list_insert(at, &screen->link);
+			dirty = true;
+		}
+		at = &screen->link;
+		if (!main) {
+			main = screen;
+		}
+		mirror = v[i].mirror && screen != main;
+		mirrored |= mirror;
+		if (set_mode(screen, &v[i].mode)) {
+			changed |= screen_mask(screen);
+		}
+		mode = &screen->planes.primary.mode;
+		g = mirror ? main->base.geometry
+		           : (struct swc_rectangle){v[i].x, v[i].y,
+		                                    mode->width / v[i].scale,
+		                                    mode->height / v[i].scale};
+		if (memcmp(&g, &screen->base.geometry, sizeof(g)) != 0 ||
+		    screen->base.scale != v[i].scale || screen->mirror != mirror) {
+			changed |= screen_mask(screen);
+			screen->base.geometry = screen->planes.primary.view.geometry = g;
+			screen->base.scale = v[i].scale;
+			screen->mirror = mirror;
+		}
+	}
+	if (!changed && !dirty && was == mirrored) {
+		return;
+	}
+	dirty = false;
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		if (changed & screen_mask(screen)) {
+			output_changed(screen_output(screen));
+		}
+	}
+	if (on) { /* it stays where it is on its screen */
+		g = on->base.geometry;
+		pointer->x = wl_fixed_from_double(
+		    g.x + (wl_fixed_to_double(pointer->x) - old.x) * g.width / old.width);
+		pointer->y = wl_fixed_from_double(
+		    g.y + (wl_fixed_to_double(pointer->y) - old.y) * g.height / old.height);
+	} else if (!placed && main) {
+		g = main->base.geometry;
+		pointer->x = wl_fixed_from_int(g.x + (int32_t)g.width / 2);
+		pointer->y = wl_fixed_from_int(g.y + (int32_t)g.height / 2);
+	}
+	placed = true;
+	compositor_place_screens();
+	layer_shell_place_screens();
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		screen_update_usable_geometry(screen);
+		if (changed & screen_mask(screen) &&
+		    screen->handler->geometry_changed) {
+			screen->handler->geometry_changed(screen->handler_data);
+		}
+	}
+	pointer_place_screens(swc.seat->pointer);
 }
 
 void
