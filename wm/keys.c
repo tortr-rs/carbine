@@ -167,6 +167,10 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 	}
 	if (sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R)
 		return true;
+	if (shooting) {
+		shot_key(sym);
+		return true;
+	}
 	if (media(sym))
 		return true;
 	if (sym == XKB_KEY_F3 && !mods) {
@@ -190,6 +194,14 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 		return true;
 	}
 
+	if (mods == (SWC_MOD_SHIFT | SWC_MOD_LOGO) && (sym == XKB_KEY_3 || sym == XKB_KEY_4)) {
+		switched(0);
+		if (sym == XKB_KEY_3)
+			shot_screen();
+		else
+			shot_choose();
+		return true;
+	}
 	if (sym == XKB_KEY_space) {
 		switched(0);
 		spread(0);

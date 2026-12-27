@@ -4,7 +4,8 @@ out=$(cd "$1" && pwd) || exit 1
 dir=$(mktemp -d /tmp/carbine.XXXXXX) || exit 1
 export XDG_RUNTIME_DIR=$dir SWC_HEADLESS=1440x900 CARBINE_DATA=${CARBINE_DATA:-$out/../kit/share}
 unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
-export XDG_DATA_HOME=$dir/data
+export XDG_DATA_HOME=$dir/data HOME=$dir/home
+mkdir $dir/home
 mkdir -p $dir/data/applications
 printf '[Desktop Entry]\nName=Two Zebras\nExec=touch %s/ran\n' $dir >$dir/data/applications/zebras.desktop
 mkdir $dir/fake
@@ -60,6 +61,20 @@ say "move $((x + 36)) $t" 'button click' >/dev/null
 is 'minimise' ''
 say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
 is 'Cmd+Tab restores it' "$x $y $w $h"
+# screenshots: the size of each PNG is in its first chunk
+shots() { ls $dir/home/Pictures 2>/dev/null | grep -c '^Screenshot '; }
+took() {
+	sleep 1
+	f=$(ls -t $dir/home/Pictures/Screenshot\ *.png 2>/dev/null | head -1)
+	got=$(od -An -j16 -N8 -tx1 "$f" 2>/dev/null | tr -d ' \n')
+	if [ "$got" = "$(printf '%08x%08x' $2 $3)" ]; then echo "ok	$1"; rm "$f"; else echo "NOT	$1: $got"; bad=1; fi
+}
+shift3() { say 'key down Super_L' 'key down Shift_L' "key tap $1" 'key up Shift_L' 'key up Super_L' >/dev/null; }
+shift3 3; took 'Cmd+Shift+3 takes the screen' 1440 900
+shift3 4; say 'move 100 100' 'button down' 'move 300 250' 'button up' >/dev/null; took 'Cmd+Shift+4 takes a region' 200 150
+shift3 4; say 'key tap space' "move $mid $t" 'button click' >/dev/null; took 'Space takes a window' $w $((h + 22))
+shift3 4; say 'move 100 100' 'button down' 'move 300 250' 'key tap Escape' 'button up' >/dev/null; sleep 1
+if [ $(shots) = 0 ]; then echo 'ok	Esc takes nothing'; else echo 'NOT	Esc takes nothing'; bad=1; fi
 say 'key down Super_L' 'key tap w' 'key up Super_L' >/dev/null
 is 'Cmd+W closes the window' ''
 say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
@@ -141,11 +156,13 @@ if [ -x "$out/locktest/carbine" ]; then
 	ok 'starts locked, with a lock program' '[ -n "$(locker)" ]'
 	type n o Return; sleep 2.5
 	cmd w; cmd Tab; cmd q; cmd space; type z e b Return
+	say 'key down Super_L' 'key down Shift_L' 'key tap 3' 'key up Shift_L' 'key up Super_L' >/dev/null
 	set -- $was
 	say "move $(($1 + $3 / 2)) $(($2 - 11))" 'button down' "move 100 500" 'button up' 'button click' >/dev/null
 	sleep .5
 	ok 'keys and clicks do not reach a window' '[ "$(top)" = "$was" ] && [ ! -e $dir/typed ]'
 	ok 'Cmd+Space starts nothing' '[ ! -e $dir/ran ] && [ -z "$(child carbine-find)" ]'
+	ok 'no screenshot while locked' '[ -z "$(ls $dir/home/Pictures 2>/dev/null)" ]'
 	old=$(locker)
 	kill $old; sleep 1.5
 	new=$(locker)

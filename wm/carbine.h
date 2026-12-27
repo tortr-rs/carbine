@@ -124,10 +124,20 @@ void	names(struct win *);
 void	switcher(struct app *);
 void	overlay_clear(void);
 void	osd_draw(const char *, int, double);	/* symbol, steps of 16, alpha; NULL: away */
+void	shot_draw(const struct swc_rectangle *, int);
 
 /* osd.c */
 enum { OSD_SOUND, OSD_MIC, OSD_BRIGHT };
 void	osd_run(const char *, int);
+
+/* shot.c */
+extern int shooting;
+void	shot_screen(void);
+void	shot_choose(void);
+void	shot_cancel(void);
+void	shot_key(uint32_t);
+void	shot_motion(int, int);
+void	shot_button(uint32_t, uint32_t);
 
 /* spread.c */
 extern int spreading;

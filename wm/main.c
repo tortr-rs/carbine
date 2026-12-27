@@ -214,6 +214,7 @@ lock(void)
 	locked = 1;
 	keys_reset();
 	spread(0);
+	shot_cancel();
 	if (finder > 0)
 		kill(finder, SIGTERM);
 	win_lock();

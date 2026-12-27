@@ -538,3 +538,20 @@ osd_draw(const char *name, int steps, double a)
 	swc_set_overlay(&overpic, g->x + ((int)g->width - SIDE) / 2,
 	    g->y + (int)g->height - SIDE - UP);
 }
+
+/* What a screenshot will take: the dragged region, or a window. */
+void
+shot_draw(const struct swc_rectangle *r, int window)
+{
+	cairo_t *cr = overlay(r->width + 2, r->height + 2);
+
+	rounded(cr, .5, .5, r->width + 1, r->height + 1, window ? RADIUS : 0);
+	colour(cr, window ? GLOW : 0x808080, window ? .35 : .25);
+	cairo_fill_preserve(cr);
+	colour(cr, 0xffffff, .9);
+	cairo_set_line_width(cr, 1);
+	cairo_stroke(cr);
+	cairo_destroy(cr);
+	picture(over, &overpic);
+	swc_set_overlay(&overpic, r->x - 1, r->y - 1);
+}
