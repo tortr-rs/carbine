@@ -41,6 +41,7 @@ XML=	proto/desk.xml \
 	${WP}/stable/xdg-shell/xdg-shell.xml \
 	${WP}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml \
 	${WP}/unstable/xdg-output/xdg-output-unstable-v1.xml \
+	${WP}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml \
 	${WP}/unstable/primary-selection/primary-selection-unstable-v1.xml \
 	${WP}/staging/cursor-shape/cursor-shape-v1.xml \
 	${WP}/stable/viewporter/viewporter.xml \
@@ -127,7 +128,7 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
 # for wm/test: a program that copies and pastes, badly if it must
 ${O}/clip: wm/aid/clip.c ${HDRS} ${POBJ}
 	${CC} ${CFLAGS} ${WCF} -o ${.TARGET} wm/aid/clip.c ${O}/proto/xdg-shell.o \
-	    ${O}/proto/xdg-decoration-unstable-v1.o \
+	    ${O}/proto/xdg-decoration-unstable-v1.o ${O}/proto/idle-inhibit-unstable-v1.o \
 	    ${O}/proto/primary-selection-unstable-v1.o ${WLIB} -lwayland-client
 
 ${O}/planetest: swc/planetest.c ${O}/libswc.a ${O}/libwld.a

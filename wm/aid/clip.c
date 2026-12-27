@@ -3,6 +3,7 @@
  *
  * clip x|w clipboard|primary|drag own TYPE FILE [BYTES]	copy; die after BYTES, or never answer if -1
  * clip x|w clipboard|primary|drag get TYPE [BYTES]	paste to stdout; die after BYTES
+ * clip w awake						only ask the computer not to sleep
  * For wm/test: an X11 or Wayland program that copies or pastes one thing.  With drag it has a window, titled drag
  * or drop, and anything dragged from the one or dropped on the other is that thing.
  */
@@ -19,6 +20,7 @@
 #include <wayland-client.h>
 #include <xcb/xcb.h>
 
+#include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
@@ -395,6 +397,9 @@ configured(void *u, struct xdg_surface *x, uint32_t n)
 }
 static const struct xdg_surface_listener xsurf = { configured };
 
+static struct zwp_idle_inhibit_manager_v1 *idle;
+static int film;
+
 static void
 global(void *u, struct wl_registry *r, uint32_t n, const char *i, uint32_t v)
 {
@@ -405,6 +410,7 @@ global(void *u, struct wl_registry *r, uint32_t n, const char *i, uint32_t v)
 	BIND(base, xdg_wm_base_interface);
 	BIND(deco, zxdg_decoration_manager_v1_interface);
 	BIND(man, wl_data_device_manager_interface);
+	BIND(idle, zwp_idle_inhibit_manager_v1_interface);
 	BIND(pman, zwp_primary_selection_device_manager_v1_interface);
 }
 static void gone(void *u, struct wl_registry *r, uint32_t n) {}
@@ -424,6 +430,12 @@ wayland(void)
 		errx(1, "no Wayland display");
 	wl_registry_add_listener(wl_display_get_registry(d), &reg, NULL);
 	wl_display_roundtrip(d);
+	if (film) {
+		zwp_idle_inhibit_manager_v1_create_inhibitor(idle, wl_compositor_create_surface(comp));
+		while (wl_display_dispatch(d) >= 0)
+			;
+		return;
+	}
 	v = wl_data_device_manager_get_data_device(man, seat);
 	pv = zwp_primary_selection_device_manager_v1_get_device(pman, seat);
 	if (own && primary) {
@@ -459,6 +471,11 @@ main(int argc, char **argv)
 {
 	FILE *f;
 
+	if (argc == 3 && strcmp(argv[2], "awake") == 0) {
+		film = 1;
+		wayland();
+		return 0;
+	}
 	if (argc < 5)
 		errx(1, "see the source");
 	signal(SIGPIPE, SIG_IGN);

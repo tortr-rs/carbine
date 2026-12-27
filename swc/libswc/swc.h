@@ -24,6 +24,7 @@
 #ifndef SWC_H
 #define SWC_H
 
+#include <time.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/types.h>
@@ -446,6 +447,11 @@ extern int32_t swc_repeat_rate, swc_repeat_delay;
  * "us,ru"; one without Latin letters gets "us" beside it. False if xkb cannot make it. */
 bool
 swc_set_keyboard(const char *layout, const char *variant, int32_t rate, int32_t delay);
+
+/**
+ * When somebody last used a key, the pointer or the screen; the program may set it.
+ */
+extern time_t swc_input_time;
 
 /* Send the focused client a key with these modifiers added to the ones that are
  * down. Send the release too. */

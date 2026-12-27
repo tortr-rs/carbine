@@ -41,6 +41,12 @@ settings(struct kitem *i)
 }
 static void leave(struct kitem *);
 static void lock(struct kitem *);
+static void
+nap(struct kitem *i)
+{
+	if (!getenv("SWC_HEADLESS"))	/* a test on somebody's running computer */
+		k_spawn((char *[]){ "/usr/sbin/acpiconf", "-s", "3", NULL });
+}
 static void changed(void);
 static void
 volume_to(int v, int mute)
@@ -62,6 +68,7 @@ static struct kitem logomenu[] = {
 	{ "Lock", NULL, lock },
 	{ "Log Out…", NULL, leave, (void *)LOGOUT },
 	{ "-" },
+	{ "Sleep", NULL, nap },
 	{ "Restart…", NULL, leave, (void *)RESTART },
 	{ "Shut Down…", NULL, leave, (void *)SHUTDOWN },
 	{0}

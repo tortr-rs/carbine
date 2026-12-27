@@ -510,6 +510,7 @@ main(int argc, char *argv[])
 	    !swc_initialize(server, NULL, &manager))
 		return 1;
 	shell_init();
+	power_init();
 	keyboard();
 	setenv("WAYLAND_DISPLAY", sock, 1);
 	setenv("XDG_CURRENT_DESKTOP", "Carbine", 1);

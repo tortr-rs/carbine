@@ -137,6 +137,14 @@ update_leds(struct libinput_device *device, struct xkb_state *state)
 static int
 handle_libinput_data(int fd, uint32_t mask, void *data);
 
+time_t swc_input_time;
+
+static void
+used(void)
+{
+	swc_input_time = time(NULL);
+}
+
 static void
 dispatch_libinput(void *data)
 {
@@ -358,6 +366,9 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 	}
 
 	while ((generic_event = libinput_get_event(seat->libinput))) {
+		if (libinput_event_get_type(generic_event) > LIBINPUT_EVENT_DEVICE_REMOVED) {
+			used();
+		}
 		switch (libinput_event_get_type(generic_event)) {
 		case LIBINPUT_EVENT_DEVICE_REMOVED:
 			if (swc.manager->remove_device) {

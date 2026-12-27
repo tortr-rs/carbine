@@ -94,6 +94,9 @@ void	lock(void);
 void	unlock(const struct wl_client *);
 void	settings_reload(void);
 
+/* power.c */
+void	power_init(void);
+
 /* screens.c */
 extern struct wl_list screens;
 extern struct swc_screen *screen;	/* the main one, with bar and dock */

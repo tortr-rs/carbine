@@ -179,6 +179,8 @@ pic_chosen(const char *path, void *u)
 
 static void pic_choose(struct kw *w) { k_askfile(win, 0, home("Pictures"), pic_chosen, NULL); }
 
+static void nap(struct kw *w) { setnum("power.sleep", k_checked(w) ? 15 : 0); }
+
 struct kw *
 desktop_pane(void)
 {
@@ -192,6 +194,7 @@ desktop_pane(void)
 	list = k_list(&pic_ops, KGRID, NULL);
 	k_list_view(list, KGRID, 120);
 	k_add(col, k_scroll(list), 1);
+	k_add(row, k_check("On battery, sleep after 15 minutes without use", k_confnum("power.sleep", 15, 0, 600) > 0, nap, NULL), 0);
 	k_add(row, k_space(0), 1);
 	k_add(row, button("Choose…", pic_choose, NULL), 0);
 	k_add(col, row, 0);

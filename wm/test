@@ -526,6 +526,20 @@ if [ -x "$out/locktest/carbine" ]; then
 	ok 'the focus comes back' '[ "$(cat $dir/typed 2>/dev/null)" = hi ]'
 	kill $pid; wait $pid 2>/dev/null
 
+	# nobody there: it sleeps, locked; not while a film plays
+	printf '#!/bin/sh\necho "$@" >>%s/slept\n' $dir >$dir/fake/acpiconf; chmod +x $dir/fake/acpiconf
+	CARBINE_IDLE=2 $dir/bin/carbine >$dir/log 2>&1 &
+	pid=$!
+	sleep 5
+	ok 'left alone it locks and sleeps' '[ "$(head -1 $dir/slept)" = "-s 3" ] && [ -n "$(locker)" ]'
+	kill $pid; wait $pid 2>/dev/null; sleep 1.5; rm -f $dir/slept	# one may be on its way
+	if [ -x "$out/clip" ]; then
+		CARBINE_IDLE=2 $dir/bin/carbine "$out/clip" w awake >$dir/log 2>&1 &
+		pid=$!
+		sleep 5
+		ok 'but not while a window asks it to stay awake' '[ ! -e $dir/slept ] && [ -z "$(locker)" ]'
+		kill $pid; wait $pid 2>/dev/null
+	fi
 	# with a lock program that shows nothing the screen is black, window or not
 	printf '#!/bin/sh\nexec sleep 20\n' >$dir/bin/carbine-lock
 	for p in "$out/kit/demo" true; do
