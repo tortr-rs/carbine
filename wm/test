@@ -118,6 +118,19 @@ if [ -x "$out/files/carbine-files" ]; then	# a program that dies in the middle o
 fi
 kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }
 
+# A hidden dock leaves the whole screen to a zoomed window.
+kill $pid; wait $pid 2>/dev/null
+mkdir -p $dir/home/.config/carbine
+echo dock.hide 1 >$dir/home/.config/carbine/settings
+env -u XDG_CONFIG_HOME "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
+pid=$!
+sleep 2
+set -- $(top)
+say "move $(($1 + 57)) $(($2 - 11))" 'button click' >/dev/null
+sleep .5; set -- $(top)
+if [ "$(($2 + $4))" = 900 ]; then echo 'ok	a hidden dock takes no room'; else echo "NOT	a hidden dock takes no room: $*"; bad=1; fi
+rm -r $dir/home/.config
+
 # The lock, in the build that takes a checker which is not setuid.
 if [ -x "$out/locktest/carbine" ]; then
 	kill $pid; wait $pid 2>/dev/null
