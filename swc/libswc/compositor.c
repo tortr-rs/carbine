@@ -409,24 +409,36 @@ placed(struct compositor_view *root, struct swc_rectangle r)
 	return r;
 }
 
-/* Paint src, which covers r, where the root's look puts it. */
+struct crop {
+	double x, y, width, height;
+};
+
+/* Paint src, or the part c of it, which covers r, where the root's look puts it. */
 static void
 paint_image(pixman_image_t *dst, pixman_op_t op, pixman_image_t *src,
-            struct compositor_view *root, struct swc_rectangle r,
+            const struct crop *c, struct compositor_view *root,
+            struct swc_rectangle r,
             const struct swc_rectangle *screen)
 {
 	struct swc_rectangle p = placed(root, r);
-	bool scaled = p.width != r.width || p.height != r.height;
+	struct crop all = {0, 0, r.width, r.height};
+	bool scaled;
 	pixman_image_t *mask = NULL;
 	pixman_transform_t t;
 
 	if (!r.width || !r.height) {
 		return;
 	}
+	if (!c) {
+		c = &all;
+	}
+	scaled = p.width != c->width || p.height != c->height || c->x || c->y;
 	if (scaled) {
 		pixman_transform_init_scale(
-		    &t, pixman_double_to_fixed((double)r.width / p.width),
-		    pixman_double_to_fixed((double)r.height / p.height));
+		    &t, pixman_double_to_fixed(c->width / p.width),
+		    pixman_double_to_fixed(c->height / p.height));
+		t.matrix[0][2] = pixman_double_to_fixed(c->x);
+		t.matrix[1][2] = pixman_double_to_fixed(c->y);
 		pixman_image_set_transform(src, &t);
 		pixman_image_set_filter(src, PIXMAN_FILTER_BILINEAR, NULL, 0);
 		pixman_image_set_repeat(src, PIXMAN_REPEAT_PAD);
@@ -460,12 +472,17 @@ static struct swc_rectangle
 content_rectangle(struct compositor_view *view)
 {
 	struct swc_rectangle r = view->base.geometry;
+	struct viewport v;
 
 	if (!view->look.frame && view->base.buffer) {
 		r.x -= view->buffer_offset_x;
 		r.y -= view->buffer_offset_y;
 		r.width = view->base.buffer->width;
 		r.height = view->base.buffer->height;
+		if (surface_viewport(view->surface, view->base.buffer, &v)) {
+			r.width = v.width;
+			r.height = v.height;
+		}
 	}
 	return r;
 }
@@ -475,11 +492,14 @@ static void
 opaque_region(struct compositor_view *view, pixman_region32_t *region)
 {
 	struct swc_rectangle r = content_rectangle(view);
+	struct viewport v;
 
 	if (view->base.buffer->format == WLD_FORMAT_XRGB8888) {
-		pixman_region32_init_rect(region, r.x, r.y,
-		                          MIN(r.width, view->base.buffer->width),
-		                          MIN(r.height, view->base.buffer->height));
+		if (surface_viewport(view->surface, view->base.buffer, &v)) {
+			r.width = MIN((int32_t)r.width, v.width);
+			r.height = MIN((int32_t)r.height, v.height);
+		}
+		pixman_region32_init_rect(region, r.x, r.y, r.width, r.height);
 		return;
 	}
 	pixman_region32_init(region);
@@ -491,14 +511,33 @@ opaque_region(struct compositor_view *view, pixman_region32_t *region)
 	                               r.height);
 }
 
-/* The part of the buffer that covers content_rectangle(). */
+/* The image, and the part of it, that covers content_rectangle(). */
 static pixman_image_t *
-content_image(struct compositor_view *view, struct swc_rectangle *r)
+content_image(struct compositor_view *view, struct swc_rectangle *r,
+              struct crop *c)
 {
 	struct wld_buffer *b = view->base.buffer;
 	int32_t x = MAX(view->buffer_offset_x, 0),
 	        y = MAX(view->buffer_offset_y, 0);
 
+	struct viewport v;
+	double sx, sy;
+
+	if (b && view->surface->viewport && surface_viewport(view->surface, view->base.buffer, &v)) {
+		if (!view->look.frame) {
+			x = y = 0;
+		} else if (x >= v.width || y >= v.height) {
+			return NULL;
+		}
+		r->width = MIN((int32_t)r->width, v.width - x);
+		r->height = MIN((int32_t)r->height, v.height - y);
+		sx = v.w / v.width;
+		sy = v.h / v.height;
+		*c = (struct crop){v.x + x * sx, v.y + y * sy, r->width * sx,
+		                   r->height * sy};
+		return buffer_image(b);
+	}
+	*c = (struct crop){0, 0, r->width, r->height};
 	if (!b || !view->look.frame) {
 		return b ? buffer_image(b) : NULL;
 	}
@@ -507,6 +546,7 @@ content_image(struct compositor_view *view, struct swc_rectangle *r)
 	}
 	r->width = MIN(r->width, b->width - x);
 	r->height = MIN(r->height, b->height - y);
+	*c = (struct crop){0, 0, r->width, r->height};
 	return pixman_image_create_bits_no_clear(
 	    b->format == WLD_FORMAT_ARGB8888 ? PIXMAN_a8r8g8b8 : PIXMAN_x8r8g8b8,
 	    r->width, r->height,
@@ -537,7 +577,7 @@ paint_look(pixman_image_t *dst, struct compositor_view *view,
 		f = outer_rectangle(view);
 		f.height = look->top;
 		pixman_image_set_clip_region32(dst, clip);
-		paint_image(dst, PIXMAN_OP_OVER, look->frame, view, f, screen);
+		paint_image(dst, PIXMAN_OP_OVER, look->frame, NULL, view, f, screen);
 	}
 }
 
@@ -550,6 +590,7 @@ paint_view(struct target *target, struct compositor_view *view,
 	struct swc_rectangle r = content_rectangle(view);
 	pixman_region32_t clip, opaque;
 	pixman_image_t *dst = target->image, *src;
+	struct crop c;
 
 	pixman_region32_init_with_extents(&clip, &view->extents);
 	pixman_region32_intersect(&clip, &clip, damage);
@@ -561,7 +602,7 @@ paint_view(struct target *target, struct compositor_view *view,
 	if (view == root) {
 		paint_look(dst, view, &clip, screen);
 	}
-	if (!(src = content_image(view, &r))) {
+	if (!(src = content_image(view, &r, &c))) {
 		goto done;
 	}
 	if (plain(root)) {
@@ -570,12 +611,12 @@ paint_view(struct target *target, struct compositor_view *view,
 		pixman_region32_intersect(&opaque, &opaque, &clip);
 		pixman_region32_subtract(&clip, &clip, &opaque);
 		pixman_image_set_clip_region32(dst, &opaque);
-		paint_image(dst, PIXMAN_OP_SRC, src, root, r, screen);
+		paint_image(dst, PIXMAN_OP_SRC, src, &c, root, r, screen);
 		pixman_region32_fini(&opaque);
 	}
 	if (pixman_region32_not_empty(&clip)) {
 		pixman_image_set_clip_region32(dst, &clip);
-		paint_image(dst, PIXMAN_OP_OVER, src, root, r, screen);
+		paint_image(dst, PIXMAN_OP_OVER, src, &c, root, r, screen);
 	}
 	pixman_image_unref(src);
 done:
@@ -930,6 +971,12 @@ attach(struct view *base, struct wld_buffer *buffer)
 	uint32_t width = buffer ? buffer->width : 0,
 	         height = buffer ? buffer->height : 0;
 	int32_t x = 0, y = 0;
+	struct viewport v;
+
+	if (buffer && surface_viewport(s, buffer, &v)) {
+		width = v.width;
+		height = v.height;
+	}
 
 	if (buffer && s->has_window_geometry) {
 		x = s->window_x;
@@ -1152,6 +1199,7 @@ paint_whole(pixman_image_t *dst, struct compositor_view *view,
 {
 	struct compositor_view *root = compositor_view_root(view), *child;
 	struct swc_rectangle r = content_rectangle(view);
+	struct crop c;
 	pixman_region32_t clip;
 	pixman_image_t *src;
 	int pass;
@@ -1163,8 +1211,8 @@ paint_whole(pixman_image_t *dst, struct compositor_view *view,
 				paint_look(dst, view, &clip, at);
 			}
 			pixman_image_set_clip_region32(dst, &clip);
-			if ((src = content_image(view, &r))) {
-				paint_image(dst, PIXMAN_OP_OVER, src, root, r, at);
+			if ((src = content_image(view, &r, &c))) {
+				paint_image(dst, PIXMAN_OP_OVER, src, &c, root, r, at);
 				pixman_image_unref(src);
 			}
 			pixman_region32_fini(&clip);

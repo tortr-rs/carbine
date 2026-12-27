@@ -61,6 +61,7 @@ bind_output(struct wl_client *client, void *data, uint32_t version, uint32_t id)
 	}
 
 	if (version >= 2) {
+		wl_output_send_scale(resource, 1);
 		wl_output_send_done(resource);
 	}
 }

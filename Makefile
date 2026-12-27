@@ -37,6 +37,7 @@ XML=	proto/desk.xml \
 	${WP}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml \
 	${WP}/unstable/xdg-output/xdg-output-unstable-v1.xml \
 	${WP}/staging/cursor-shape/cursor-shape-v1.xml \
+	${WP}/stable/viewporter/viewporter.xml \
 	${WP}/stable/tablet/tablet-v2.xml
 WCFLAGS!=	${P} --cflags wayland-server
 HDRS=
@@ -142,6 +143,8 @@ install: all
 	mkdir -p ${DESTDIR}${PREFIX}/share/themes ${DESTDIR}${PREFIX}/etc/gtk-3.0
 	cp -R art/gtk/Carbine ${DESTDIR}${PREFIX}/share/themes/
 	cp art/gtk/settings.ini ${DESTDIR}${PREFIX}/etc/gtk-3.0/
+	mkdir -p ${DESTDIR}${PREFIX}/etc/mpv
+	cp art/mpv/mpv.conf ${DESTDIR}${PREFIX}/etc/mpv/
 	mkdir -p ${ICONS}
 	cp -R art/icons/Carbine art/icons/Taupi ${ICONS}	# the others are the packages crystal-remix and oxygen-icons
 

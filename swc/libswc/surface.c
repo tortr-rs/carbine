@@ -36,6 +36,8 @@
 #include <stdlib.h>
 #include <wld/wld.h>
 
+#include "viewporter-server-protocol.h"
+
 /**
  * Removes a buffer from a surface state.
  */
@@ -71,6 +73,7 @@ state_initialize(struct surface_state *state)
 	pixman_region32_init(&state->opaque);
 	pixman_region32_init_with_extents(&state->input, &infinite_extents);
 
+	state->viewport = (struct viewport){-1, -1, -1, -1, -1, -1};
 	wl_list_init(&state->frame_callbacks);
 	wl_list_init(&state->subsurfaces_below);
 	wl_list_init(&state->subsurfaces_above);
@@ -244,18 +247,53 @@ set_input_region(struct wl_client *client, struct wl_resource *resource,
 	}
 }
 
-static inline void
-trim_region(pixman_region32_t *region, struct wld_buffer *buffer)
+bool
+surface_viewport(struct surface *surface, struct wld_buffer *buffer,
+                 struct viewport *v)
 {
-	pixman_region32_intersect_rect(region, region, 0, 0,
-	                               buffer ? buffer->width : 0,
-	                               buffer ? buffer->height : 0);
+	*v = surface->state.viewport;
+	if (!buffer) {
+		return false;
+	}
+	if (v->w < 0) {
+		v->x = v->y = 0;
+		v->w = buffer->width;
+		v->h = buffer->height;
+	}
+	if (v->width < 0) {
+		v->width = v->w;
+		v->height = v->h;
+	}
+	return true;
+}
+
+static bool
+viewport_fits(struct surface *surface, struct wld_buffer *buffer)
+{
+	struct viewport *v = &surface->state.viewport;
+
+	if (!surface->viewport || !buffer || v->w < 0) {
+		return true;
+	}
+	if (v->width < 0 && (v->w != (int32_t)v->w || v->h != (int32_t)v->h)) {
+		wl_resource_post_error(surface->viewport, WP_VIEWPORT_ERROR_BAD_SIZE,
+		                       "size is not whole");
+		return false;
+	}
+	if (v->x + v->w > buffer->width || v->y + v->h > buffer->height) {
+		wl_resource_post_error(surface->viewport,
+		                       WP_VIEWPORT_ERROR_OUT_OF_BUFFER,
+		                       "source is outside the buffer");
+		return false;
+	}
+	return true;
 }
 
 static void
 surface_apply_pending(struct surface *surface, bool flush_children)
 {
 	struct wld_buffer *buffer;
+	struct viewport shown;
 
 	/* Attach */
 	if (surface->pending.commit & SURFACE_COMMIT_ATTACH) {
@@ -278,6 +316,14 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 		surface->window_y = surface->pending.window_y;
 		surface->window_width = surface->pending.window_width;
 		surface->window_height = surface->pending.window_height;
+	}
+
+	if (surface->pending.commit & SURFACE_COMMIT_VIEWPORT) {
+		surface->state.viewport = surface->pending.state.viewport;
+		pixman_region32_reset(&surface->state.damage, &infinite_extents);
+	}
+	if (!viewport_fits(surface, buffer)) { /* the client is gone */
+		surface->state.viewport = (struct viewport){-1, -1, -1, -1, -1, -1};
 	}
 
 	/* Damage */
@@ -306,12 +352,20 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 		wl_list_init(&surface->pending.state.frame_callbacks);
 	}
 
-	trim_region(&surface->state.damage, buffer);
-	trim_region(&surface->state.opaque, buffer);
+	if (!surface_viewport(surface, buffer, &shown)) {
+		shown.width = shown.height = 0;
+	}
+	pixman_region32_intersect_rect(&surface->state.damage,
+	                               &surface->state.damage, 0, 0, shown.width,
+	                               shown.height);
+	pixman_region32_intersect_rect(&surface->state.opaque,
+	                               &surface->state.opaque, 0, 0, shown.width,
+	                               shown.height);
 
 	if (surface->view) {
 		if (surface->pending.commit &
-		    (SURFACE_COMMIT_ATTACH | SURFACE_COMMIT_GEOMETRY)) {
+		    (SURFACE_COMMIT_ATTACH | SURFACE_COMMIT_GEOMETRY |
+		     SURFACE_COMMIT_VIEWPORT)) {
 			/* a client may destroy a buffer that is still shown */
 			view_attach(surface->view,
 			            surface->pending.commit & SURFACE_COMMIT_ATTACH
@@ -384,10 +438,16 @@ set_buffer_scale(struct wl_client *client, struct wl_resource *surface,
 }
 
 static void
-damage_buffer(struct wl_client *client, struct wl_resource *surface, int32_t x,
+damage_buffer(struct wl_client *client, struct wl_resource *resource, int32_t x,
               int32_t y, int32_t w, int32_t h)
 {
-	damage(client, surface, x, y, w, h);
+	struct surface *surface = wl_resource_get_user_data(resource);
+
+	if (surface->viewport) { /* the buffer's pixels are not the surface's */
+		x = y = 0;
+		w = h = INT32_MAX;
+	}
+	damage(client, resource, x, y, w, h);
 }
 
 static const struct wl_surface_interface surface_impl = {
@@ -416,6 +476,9 @@ surface_destroy(struct wl_resource *resource)
 	}
 	if (surface->role) {
 		wl_list_remove(&surface->role_destroy_listener.link);
+	}
+	if (surface->viewport) {
+		wl_resource_set_user_data(surface->viewport, NULL);
 	}
 
 	free(surface);
@@ -454,6 +517,7 @@ surface_new(struct wl_client *client, uint32_t version, uint32_t id)
 	surface->role = NULL;
 	surface->role_destroy_listener.notify = handle_role_destroy;
 	surface->subsurface = NULL;
+	surface->viewport = NULL;
 	wl_list_init(&surface->subsurfaces);
 	surface->has_window_geometry = false;
 	surface->window_x = 0;
