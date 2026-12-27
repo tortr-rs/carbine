@@ -11,7 +11,7 @@ WP=	${PREFIX}/share/wayland-protocols
 .MAIN: all
 
 # on kit, each with a Makefile of its own
-.for d in kit bar dock find lock term settings files edit
+.for d in kit bar dock find lock term settings files store edit
 .if exists(${d}/Makefile)
 PARTS+=	${d}
 .endif
@@ -27,7 +27,7 @@ ${d}: .PHONY kit
 	cd ${.TARGET} && ${MAKE}
 .endfor
 
-find: dock		# has its desktop.o
+find store: dock	# have its desktop.o
 
 # protocols: X-protocol.c, X-client-protocol.h, X-server-protocol.h
 XML=	proto/desk.xml \
@@ -123,6 +123,7 @@ test: all ${O}/locktest/carbine
 	sh wm/test ${O}
 	cd term && ${MAKE} test
 	cd files && ${MAKE} test
+	cd store && ${MAKE} test
 
 BIN=	${DESTDIR}${PREFIX}/bin
 LIBEXEC=	${DESTDIR}${PREFIX}/libexec
@@ -136,7 +137,10 @@ install: all
 	install -s ${O}/lock/carbine-lock ${LIBEXEC}
 	install -s -m 4555 ${O}/lock/carbine-check ${LIBEXEC}	# root's, or no locking
 	install -s ${O}/term/barrel ${O}/files/carbine-files ${O}/settings/carbine-settings ${BIN}
+	install -s ${O}/store/magazine ${BIN}
 	mkdir -p ${APPS}
+	install -m 644 ${O}/store/magazine.desktop ${APPS}
+	install -m 644 store/picks ${DATA}/store-picks
 	install -m 644 term/org.chamesle.barrel.desktop files/carbine-files.desktop \
 	    settings/carbine-settings.desktop ${APPS}
 	cp -R kit/share/. ${DATA}
