@@ -140,7 +140,7 @@ start(void)
 {
 	static const char *const first[] = {
 		"carbine-files", "firefox", "claws-mail", "org.xfce.orage", "org.xfce.ristretto", "audacious",
-		"mpv", "org.xfce.mousepad", "galculator", "org.chamesle.barrel", "carbine-settings"
+		"mpv", "featherpad", "emacs", "galculator", "org.chamesle.barrel", "magazine", "carbine-settings"
 	};
 	char path[1100], id[256];
 	struct item *i;
