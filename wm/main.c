@@ -285,7 +285,8 @@ reap(int sig, void *data)
 			fprintf(stderr, "carbine: the %s ended, starting it again\n",
 			    p->name);
 			/* 0.2 s, and longer if it keeps failing */
-			wl_event_source_timer_update(p->timer, 200 << MIN(p->fails++, i == LOCK ? 3 : 6));
+			wl_event_source_timer_update(p->timer, 200 << MIN(p->fails, i == LOCK ? 3 : 6));
+			p->fails++;
 		}
 	}
 	return 0;

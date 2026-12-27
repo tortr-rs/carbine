@@ -52,7 +52,7 @@ static int online, skip, offline;		/* offline: chosen by the user */
 static int nosource;			/* the engine does not know its own stick */
 static char netname[128];
 
-static struct kw *list, *letters, *progress, *said, *lines, *logview, *loglist, *note, *join, *pass;
+static struct kw *list, *letters, *progress, *said, *lines, *logview, *loglist, *note, *join, *pass, *without;
 static int percent = -1, erasing, leaving, over;
 static char now[256], trouble[1024], warned[1024];
 
@@ -823,7 +823,7 @@ net(void)
 		note = text("Plug in a cable from your router. It is noticed by itself.", KCENTER);
 		k_add(body, k_space(0), 1);
 	}
-	r = k_add(body, k_row(12, 0), 0);
+	r = without = k_add(body, k_row(12, 0), 0);
 	k_add(r, words("Without internet only Chamesle itself is installed, with no desktop.", 0), 1);
 	k_add(r, button("Go On Without Internet", go_offline), 0);
 	buttons("Back", go_back, "Continue", go_next);
@@ -1167,7 +1167,7 @@ desk_card(int i, struct card *c)
 		snprintf(c->right, sizeof c->right, "%s to fetch", s);
 	} else
 		snprintf(c->right, sizeof c->right, "nothing to fetch");
-	c->icon = strcmp(id, "full") == 0 ? "user-desktop" : strcmp(id, "none") == 0 ? "utilities-terminal" : "computer";
+	c->icon = strcmp(id, "none") == 0 ? "utilities-terminal" : "computer";
 	c->off = desk_off(i);
 }
 
@@ -1324,6 +1324,7 @@ static const char *const calm[] = {
 	"The code is open: use it, change it, share it.",
 };
 static int line, logging;
+static uint32_t since;			/* the first of them came */
 
 static const char *
 logfile(void)
@@ -1396,7 +1397,7 @@ show_log(struct kw *w)
 static void
 lines_draw(struct kw *w, cairo_t *cr)
 {
-	double t = (k_now() % 9000) / 9000.0, on = MIN(MIN(t, 1 - t) * 9, 1);
+	double t = ((k_now() - since) % 9000) / 9000.0, on = MIN(MIN(t, 1 - t) * 9, 1);
 	const char *s = calm[line % nitems(calm)];
 	int h;
 
@@ -1416,14 +1417,14 @@ static int
 lines_tick(void *u)
 {
 	static uint32_t was;
-	uint32_t t = k_now(), at = t % 9000;
+	uint32_t t = k_now() - since, at = t % 9000;
 
 	if (!lines) {
 		fader = NULL;
 		return 0;
 	}
 	if (t / 9000 != was) {
-		line += was != 0;
+		line++;
 		was = t / 9000;
 	}
 	if (at < 1150 || at > 7900)
@@ -1457,6 +1458,8 @@ work(void)
 		lines = k_new(sizeof *lines);
 		lines->draw = lines_draw;
 		k_add(body, lines, 1);
+		if (!since)
+			since = k_now();
 		if (!fader)
 			fader = k_timer(40, lines_tick, NULL);
 	}
@@ -1602,6 +1605,7 @@ state(void)
 	case HELLO:	ok = kbd >= 0; break;
 	case NET:
 		ok = online;
+		k_hide(without, online);
 		if (list) {
 			k_off(pass, online || !wifi_locked() || trying);
 			k_off(join, online || trying || wifi_row() < 0 || nets[wifi_row()].kind == W_OTHER);
