@@ -405,11 +405,11 @@ swc_window_lower(struct swc_window *window);
  */
 extern int32_t swc_repeat_rate, swc_repeat_delay;
 
-/* Changes the layout (an xkb one; NULL: keep it) and the repeat, and tells the
+/* Changes the layout (an xkb one, with its variant or NULL; NULL: keep it) and the repeat, and tells the
  * clients. A layout without Latin letters gets "us" beside it, Alt+Shift to
  * switch. False if xkb cannot make it. */
 bool
-swc_set_keyboard(const char *layout, int32_t rate, int32_t delay);
+swc_set_keyboard(const char *layout, const char *variant, int32_t rate, int32_t delay);
 
 /* Send the focused client a key with these modifiers added to the ones that are
  * down. Send the release too. */

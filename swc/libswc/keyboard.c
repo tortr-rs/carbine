@@ -282,12 +282,12 @@ error0:
 }
 
 static struct xkb_keymap *
-compile(struct xkb_context *context, const char *layout)
+compile(struct xkb_context *context, const char *layout, const char *variant)
 {
-	struct xkb_rule_names names = {.layout = layout, .variant = ""};
+	struct xkb_rule_names names = {.layout = layout, .variant = variant};
 	struct xkb_keymap *map;
 	const xkb_keysym_t *syms;
-	char both[64];
+	char both[64], variants[64];
 
 	if (!(map = xkb_keymap_new_from_names(context, &names, 0))) {
 		return NULL;
@@ -297,7 +297,8 @@ compile(struct xkb_context *context, const char *layout)
 		xkb_keymap_unref(map);
 		snprintf(both, sizeof(both), "%s,us", layout);
 		names.layout = both;
-		names.variant = ",";
+		snprintf(variants, sizeof(variants), "%s,", variant);
+		names.variant = variants;
 		names.options = "grp:alt_shift_toggle";
 		map = xkb_keymap_new_from_names(context, &names, 0);
 	}
@@ -305,9 +306,10 @@ compile(struct xkb_context *context, const char *layout)
 }
 
 EXPORT bool
-swc_set_keyboard(const char *layout, int32_t rate, int32_t delay)
+swc_set_keyboard(const char *layout, const char *variant, int32_t rate, int32_t delay)
 {
 	static char current[64];
+	char wanted[64];
 	struct keyboard *keyboard = swc.seat->keyboard;
 	struct xkb *xkb = &keyboard->xkb, new = *xkb;
 	struct wl_list *lists[] = {&keyboard->focus.active, &keyboard->focus.inactive};
@@ -315,9 +317,13 @@ swc_set_keyboard(const char *layout, int32_t rate, int32_t delay)
 	bool keymap = false, ok = true;
 	unsigned i;
 
-	if (layout && strcmp(layout, current) != 0) {
+	if (!variant) {
+		variant = "";
+	}
+	snprintf(wanted, sizeof(wanted), "%s %s", layout ? layout : "", variant);
+	if (layout && strcmp(wanted, current) != 0) {
 		new.state = NULL;
-		if ((new.keymap.map = compile(xkb->context, layout)) &&
+		if ((new.keymap.map = compile(xkb->context, layout, variant)) &&
 		    (new.state = xkb_state_new(new.keymap.map)) && update_keymap(&new)) {
 			munmap(xkb->keymap.area, xkb->keymap.size);
 			close(xkb->keymap.fd);
@@ -326,7 +332,7 @@ swc_set_keyboard(const char *layout, int32_t rate, int32_t delay)
 			*xkb = new;
 			keyboard->modifier_state = (struct keyboard_modifier_state){0};
 			keyboard->modifiers = 0;
-			snprintf(current, sizeof(current), "%s", layout);
+			strcpy(current, wanted);
 			keymap = true;
 		} else {
 			xkb_state_unref(new.state);

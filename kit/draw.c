@@ -345,6 +345,8 @@ k_picture_at(const char *file, int w, int h)
 {
 	cairo_surface_t *s = NULL;
 	struct stat st;
+	RsvgHandle *svg;
+	cairo_t *cr;
 	FILE *f;
 	int c;
 
@@ -356,7 +358,15 @@ k_picture_at(const char *file, int w, int h)
 	if (c == 0xff)
 		s = jpeg(f, w, h);
 	fclose(f);
-	if (c == 0xff)
+	if (c == '<' && w > 0 && (svg = rsvg_handle_new_from_file(file, NULL))) {
+		/* it says itself, with preserveAspectRatio, how it fills them */
+		s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+		cr = cairo_create(s);
+		rsvg_handle_render_document(svg, cr, &(RsvgRectangle){ 0, 0, w, h }, NULL);
+		cairo_destroy(cr);
+		g_object_unref(svg);
+	}
+	if (c == 0xff || s)
 		return s;
 	s = cairo_image_surface_create_from_png(file);
 	if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS)

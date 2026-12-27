@@ -322,8 +322,10 @@ layout_select(struct kw *w)
 {
 	int i = k_list_next(w, -1);
 
-	if (i >= 0 && !filling)
+	if (i >= 0 && !filling) {
+		k_confset("kbd.variant", NULL);	/* it is the old layout's */
 		set("kbd.layout", layouts[i].code);
+	}
 }
 
 static const struct kcol layout_cols[] = { { "Layout" }, { "", 44, KDIM }, {0} };

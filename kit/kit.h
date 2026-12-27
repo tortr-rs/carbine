@@ -278,7 +278,7 @@ const char *k_datadir(void);		/* where our own files are */
 /* one of our programs: beside this one, installed, or as built in dir */
 const char *k_program(const char *dir, const char *name);
 cairo_surface_t *k_picture(const char *file);	/* PNG or JPEG, or NULL */
-/* a JPEG made smaller while read, but still covering w by h */
+/* a JPEG made smaller while read, but still covering w by h; an SVG drawn for just that */
 cairo_surface_t *k_picture_at(const char *file, int w, int h);
 
 /*

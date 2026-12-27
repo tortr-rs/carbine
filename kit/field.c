@@ -366,8 +366,13 @@ secret_add(struct field *f, const char *s)
 static void
 secret_paste(const char *s, void *u)
 {
-	if (s)
-		secret_add(u, s);
+	struct field *f = u;
+
+	if (!s)
+		return;
+	secret_add(f, s);
+	if (f->change)
+		f->change(&f->w);
 }
 
 static int
@@ -403,9 +408,10 @@ secret_event(struct field *f, struct kev *e)
 		if (e->text[0] == 0 || e->mods & (KSUPER | KCTRL))
 			return 0;
 		secret_add(f, e->text);
-		return 1;
 	}
 	show(f);
+	if (f->change)
+		f->change(&f->w);
 	return 1;
 }
 
