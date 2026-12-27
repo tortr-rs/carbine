@@ -125,6 +125,20 @@ start_part(const char *name)
 	}
 }
 
+/* the bar knows the players */
+void
+start_media(const char *what)
+{
+	char path[PATH_MAX + 64];
+
+	if (fork() == 0) {
+		child();
+		if (find_part("bar", "bar", path, sizeof(path)))
+			execl(path, "bar", "-m", what, NULL);
+		_exit(127);
+	}
+}
+
 void
 start_command(const char *cmd)
 {

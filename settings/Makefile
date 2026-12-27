@@ -1,5 +1,6 @@
 PROG=	carbine-settings
 SRCS=	main.c panes.c printers.c cups.c bluetooth.c bt.c
+LDADD=	-lmixer
 .include "../kit/kit.mk"
 
 ${O}/test: test.c cups.c cups.h bt.c bt.h

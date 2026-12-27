@@ -4,7 +4,7 @@
  * Copyright (c) 2026 The Chamesle Project
  *
  * The panes.  What the tests must not really run has a name in the
- * environment: CARBINE_TERMINAL, CARBINE_MIXER, CARBINE_BACKLIGHT,
+ * environment: CARBINE_TERMINAL, CARBINE_LEVELS, CARBINE_BACKLIGHT,
  * CARBINE_SNDSTAT.
  */
 
@@ -379,26 +379,22 @@ keyboard_pane(void)
 static struct kw *volume, *muted, *output;
 static int units[16], nunits;
 
-static int
-mixer(const char *what, char *out, size_t n)
-{
-	const char *m = tool("CARBINE_MIXER", "/usr/sbin/mixer");
-
-	if (out)
-		return capture((char *[]){ (char *)m, "-o", (char *)what, NULL }, out, n);
-	return capture((char *[]){ (char *)m, (char *)what, NULL }, NULL, 0);
-}
+static int was, wasmute;
 
 static void
 volume_set(struct kw *w)
 {
-	char s[32];
-
-	snprintf(s, sizeof s, "vol.volume=%.2f", k_value(w) / 100.0);
-	mixer(s, NULL, 0);
+	k_volume_set(k_value(w), 0);
+	was = k_volume(&wasmute);
+	k_check_set(muted, wasmute);
 }
 
-static void mute_set(struct kw *w) { mixer(k_checked(w) ? "vol.mute=on" : "vol.mute=off", NULL, 0); }
+static void
+mute_set(struct kw *w)
+{
+	k_volume_set(k_value(volume), k_checked(w));
+	was = k_volume(&wasmute);
+}
 
 /* that is root's to change */
 static void
@@ -413,14 +409,14 @@ output_set(struct kw *w)
 static void
 sound_read(void)
 {
-	char s[128], *p;
-	int unit = 0, i;
+	int unit = 0, i, now, mute;
 	size_t n = sizeof unit;
 
-	if (mixer("vol.volume", s, sizeof s) && (p = strchr(s, '=')))
-		k_slider_set(volume, lround(atof(p + 1) * 100));
-	if (mixer("vol.mute", s, sizeof s) && (p = strchr(s, '=')))
-		k_check_set(muted, strncmp(p + 1, "on", 2) == 0);
+	now = k_volume(&mute);
+	if (now != was || mute != wasmute) {	/* the keys, or another program */
+		k_slider_set(volume, was = now);
+		k_check_set(muted, wasmute = mute);
+	}
 	if (output && sysctlbyname("hw.snd.default_unit", &unit, &n, NULL, 0) == 0)
 		for (i = 0; i < nunits; i++)
 			if (units[i] == unit)
@@ -439,7 +435,7 @@ sound_pane(void)
 
 	output = NULL;
 	nunits = 0;
-	if (!mixer("vol.volume", line, sizeof line)) {
+	if (k_volume(&unit) < 0) {
 		k_add(col, k_label("There is no mixer: no sound device was found.", 0), 0);
 		return col;
 	}
@@ -465,8 +461,9 @@ sound_pane(void)
 		k_add(col, labelled("Output device:", output), 0);
 		k_add(col, labelled("", k_label("Changing the device asks for doas in Barrel.", KSMALL | KDIM)), 0);
 	}
+	was = -1;
 	sound_read();
-	refresh(1500, sound_read);
+	refresh(100, sound_read);
 	return col;
 }
 

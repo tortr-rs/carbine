@@ -161,6 +161,17 @@ k_unpopup(void)
 		f(closedarg);
 }
 
+int k_popup_sliding(void) { return slide != NULL; }
+
+void
+k_popup_dirty(void)
+{
+	struct menu *m;
+
+	for (m = root; m; m = m->sub)
+		surf_dirty(m->s, look.menushadow, look.menushadow, m->w, m->h);
+}
+
 static void menu_gone(struct ksurf *s) { k_unpopup(); }
 
 static struct menu *

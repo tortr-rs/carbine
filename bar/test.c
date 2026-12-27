@@ -16,6 +16,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "media.h"
 #include "netrun.h"
 #include "wpa.h"
 
@@ -126,6 +127,20 @@ net_run(void)
 	    !strcmp(w[1].ssid, "$(x)\"") && w[1].kind == W_OPEN && w[1].id == -1 && w[2].kind == W_OTHER);
 }
 
+/* a title comes from anybody's web page */
+static void
+texts(void)
+{
+	char b[8];
+
+	media_text(b, sizeof b, "a\nb\tc");
+	is("a title is one line", strcmp(b, "a b c") == 0);
+	media_text(b, sizeof b, "abcde\xc3\xa9\xc3\xa9");
+	is("a title is cut between letters", strcmp(b, "abcde\xc3\xa9") == 0);
+	media_text(b, sizeof b, "abcdef\xc3\xa9");
+	is("and not inside one", strcmp(b, "abcdef") == 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -172,6 +187,7 @@ main(int argc, char **argv)
 	is("a known one needs nothing", wpa_join(&v[0], NULL) == 0 && wpa_joined(0));
 
 	net_run();
+	texts();
 
 	kill(pid, SIGTERM);
 	waitpid(pid, NULL, 0);
