@@ -4,7 +4,7 @@
 # so that there is never a shell below it.  Where Carbine cannot run or cannot lock, login asks as ever.
 bin=${CARBINE_BIN:-/usr/local/bin} lib=${CARBINE_LIBEXEC:-/usr/local/libexec} login=${CARBINE_LOGIN:-/usr/bin/login}
 log=${XDG_STATE_HOME:-$HOME/.local/state}/carbine
-trap '' INT QUIT TSTP HUP
+trap : INT QUIT TSTP HUP	# not '': what we start would ignore them too
 export GTK_THEME=${GTK_THEME:-Carbine} LANG=${LANG:-C.UTF-8} WLD_DRM_DUMB=${WLD_DRM_DUMB-1}
 mkdir -p "$log"
 bad=0
