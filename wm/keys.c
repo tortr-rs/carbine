@@ -4,6 +4,7 @@
  * Copyright (c) 2026 The Chamesle Project
  */
 
+#include <dev/evdev/input-event-codes.h>
 #include <string.h>
 #include <xkbcommon/xkbcommon.h>
 
@@ -194,9 +195,9 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 		return true;
 	}
 
-	if (mods == (SWC_MOD_SHIFT | SWC_MOD_LOGO) && (sym == XKB_KEY_3 || sym == XKB_KEY_4)) {
-		switched(0);
-		if (sym == XKB_KEY_3)
+	if (mods == (SWC_MOD_SHIFT | SWC_MOD_LOGO) && (code == KEY_3 || code == KEY_4)) {
+		switched(0);	/* by key: in French a 3 is typed with Shift */
+		if (code == KEY_3)
 			shot_screen();
 		else
 			shot_choose();
