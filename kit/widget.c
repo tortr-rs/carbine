@@ -73,6 +73,8 @@ reap_kids(struct kw *w)
 	clip_forget(w);
 	if (w->win && w->win->focus == w)
 		w->win->focus = NULL;
+	if (w->win && w->win->was == w)
+		w->win->was = NULL;
 	if (w->free)
 		w->free(w);
 	free(w);

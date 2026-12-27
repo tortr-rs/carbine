@@ -227,7 +227,7 @@ struct kwin {
 	int	scale;
 	int	active;
 	struct kw *root;
-	struct kw *focus;
+	struct kw *focus, *was;		/* was: before the sheet came */
 	void	(*close)(struct kwin *);	/* NULL: k_close() */
 	int	(*key)(struct kwin *, struct kev *);	/* what no widget used */
 	void	(*fit)(struct kwin *, int *w, int *h);	/* change a size it is about to get, as to whole lines */
