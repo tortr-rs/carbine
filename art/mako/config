@@ -1,0 +1,24 @@
+# notifications: a dark glass bubble under the menu bar; ~/.config/mako/config is used instead if there is one
+font=Go 10
+anchor=top-right
+layer=overlay
+width=320
+height=140
+outer-margin=24,8,8,8
+margin=6
+padding=12
+border-size=1
+border-radius=10
+border-color=#ffffff55
+background-color=#1a1a1ae0
+text-color=#ffffff
+progress-color=over #3875d7aa
+icons=1
+max-icon-size=48
+default-timeout=6000
+max-visible=4
+format=<b>%s</b>\n%b
+
+[urgency=critical]
+border-color=#ff5250
+default-timeout=0

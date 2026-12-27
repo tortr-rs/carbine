@@ -325,6 +325,14 @@ static const struct swc_manager manager = {
 	.cursor = client_cursor,
 };
 
+/* What the bus starts must find us too.  $1 is our directory. */
+static const char notifier[] =
+    "dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP\n"
+    "[ -e \"${XDG_CONFIG_HOME:-$HOME/.config}/mako/config\" ] && exec mako\n"
+    "for f in \"$1/../share/carbine/mako\" \"$1/../art/mako/config\"; do\n"
+    "	[ -e \"$f\" ] && exec mako -c \"$f\"\n"
+    "done\n";
+
 int
 main(int argc, char *argv[])
 {
@@ -370,6 +378,11 @@ main(int argc, char *argv[])
 	}
 	if (lockit)
 		lock();
+	if (getenv("DBUS_SESSION_BUS_ADDRESS") && fork() == 0) {
+		child();
+		execl("/bin/sh", "sh", "-c", notifier, "sh", here, NULL);
+		_exit(127);
+	}
 	if (argc > 1 && fork() == 0) {
 		child();
 		execvp(argv[1], argv + 1);
