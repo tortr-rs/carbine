@@ -131,6 +131,10 @@ drag_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
 	return true;
 }
 
+static bool
+drag_button(struct pointer_handler *handler, uint32_t time,
+            struct button *button, uint32_t state);
+
 static void
 drag_end(bool drop)
 {
@@ -160,6 +164,8 @@ drag_end(bool drop)
 	}
 	wl_list_remove(&drag.handler.link);
 	memset(&drag, 0, sizeof(drag));
+	/* the button that is still down lets go here: the program may be gone first */
+	drag.handler.button = &drag_button;
 }
 
 static bool

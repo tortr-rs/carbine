@@ -80,6 +80,21 @@ is 'Cmd+Q quits' ''
 say 'key tap XF86Tools' >/dev/null; sleep 1.5
 if [ -n "$(top)" ]; then echo 'ok	the Settings key'; else echo 'NOT	the Settings key'; bad=1; fi
 say 'key down Super_L' 'key tap q' 'key up Super_L' >/dev/null
+if [ -x "$out/files/carbine-files" ]; then	# a program that dies in the middle of a drag
+	mkdir -p $dir/drag; echo a >$dir/drag/a.txt
+	export WAYLAND_DISPLAY=$(cd $dir && ls -d wayland-? | head -1)
+	"$out/files/carbine-files" $dir/drag >/dev/null 2>&1 &
+	files=$!
+	sleep 2
+	set -- $(top)
+	x=$(($1 + 242)) y=$(($2 + 75))
+	say "move $x $y" 'button down' "move $((x + 20)) $((y + 40))" "move $((x + 90)) $((y + 90))" >/dev/null
+	[ "$SHOT" ] && say "shot $SHOT" >/dev/null
+	kill -9 $files; sleep .3
+	say 'button up' >/dev/null; sleep .3
+	if kill -0 $pid 2>/dev/null; then echo 'ok	a program may die while something is dragged'; else echo 'NOT	a dying drag took carbine along'; bad=1; fi
+	unset WAYLAND_DISPLAY
+fi
 kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }
 
 # The lock, in the build that takes a checker which is not setuid.
