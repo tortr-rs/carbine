@@ -119,9 +119,9 @@ handle_parent_view_resize(struct view_handler *handler, uint32_t old_width,
 	handle_parent_view_change(handler);
 }
 
+/* no .move: the compositor moves a view's children along */
 static const struct view_handler_impl parent_view_handler_impl = {
     .attach = handle_parent_view_change,
-    .move = handle_parent_view_change,
     .resize = handle_parent_view_resize,
 };
 
