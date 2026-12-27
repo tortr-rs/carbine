@@ -75,10 +75,10 @@ command(char *line, char *reply, size_t size)
 	struct pointer *pointer = swc.seat->pointer;
 	struct swc_frame_stats stats;
 	uint32_t time = get_time(), n;
-	char a[16] = "", b[1000] = "", c[16] = "";
+	char a[16] = "", b[1000] = "", c[32] = "";
 	bool down, up;
 
-	sscanf(line, "%15s %999s %15s", a, b, c);
+	sscanf(line, "%15s %999s %31s", a, b, c);
 	down = strcmp(b, "up") != 0;
 	up = strcmp(b, "down") != 0;
 

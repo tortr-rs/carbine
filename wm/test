@@ -7,6 +7,12 @@ unset DISPLAY WAYLAND_DISPLAY SWC_SOCKET
 export XDG_DATA_HOME=$dir/data
 mkdir -p $dir/data/applications
 printf '[Desktop Entry]\nName=Two Zebras\nExec=touch %s/ran\n' $dir >$dir/data/applications/zebras.desktop
+mkdir $dir/fake
+for c in mixer backlight; do
+	printf '#!/bin/sh\necho %s "$@" >>%s/media\necho 12\n' $c $dir >$dir/fake/$c
+	chmod +x $dir/fake/$c
+done
+PATH=$dir/fake:$PATH
 "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf $dir' EXIT
@@ -62,8 +68,18 @@ say 'key tap z' 'key tap e' 'key tap b' 'key tap Return' >/dev/null
 sleep .5
 if [ -e $dir/ran ]; then echo 'ok	Cmd+Space finds a program and starts it'; else
 	echo 'NOT	the launcher started nothing'; bad=1; fi
+for k in AudioMute AudioLowerVolume AudioRaiseVolume AudioMicMute MonBrightnessDown MonBrightnessUp; do
+	say "key tap XF86$k" >/dev/null; sleep .2
+done
+printf '%s\n' 'mixer vol.mute=^' 'mixer vol.volume=-5%' 'mixer vol.mute=off vol.volume=+5%' 'mixer rec.mute=^' \
+    'backlight -q' 'backlight 5' 'backlight incr 10' >$dir/want
+if cmp -s $dir/media $dir/want; then echo 'ok	sound and brightness keys'; else
+	echo 'NOT	sound and brightness keys:'; cat $dir/media; bad=1; fi
 say 'key down Super_L' 'key tap q' 'key up Super_L' >/dev/null
 is 'Cmd+Q quits' ''
+say 'key tap XF86Tools' >/dev/null; sleep 1.5
+if [ -n "$(top)" ]; then echo 'ok	the Settings key'; else echo 'NOT	the Settings key'; bad=1; fi
+say 'key down Super_L' 'key tap q' 'key up Super_L' >/dev/null
 kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }
 
 # The lock, in the build that takes a checker which is not setuid.

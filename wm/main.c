@@ -116,6 +116,25 @@ can_lock(void)
 #endif
 }
 
+void
+start_part(const char *name)
+{
+	if (fork() == 0) {
+		child();
+		run(name);
+	}
+}
+
+void
+start_command(const char *cmd)
+{
+	if (fork() == 0) {
+		child();
+		execl("/bin/sh", "sh", "-c", cmd, NULL);
+		_exit(127);
+	}
+}
+
 static pid_t finder;
 
 void

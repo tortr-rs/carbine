@@ -114,6 +114,39 @@ sees_cmd(struct wl_client *c)
 	return is_shell(c);
 }
 
+/* The keys with pictures on them. */
+static int
+media(uint32_t sym)
+{
+	static const struct { uint32_t sym; const char *cmd; } v[] = {
+		{ XKB_KEY_XF86AudioMute, "mixer vol.mute=^" },
+		{ XKB_KEY_XF86AudioLowerVolume, "mixer vol.volume=-5%" },
+		{ XKB_KEY_XF86AudioRaiseVolume, "mixer vol.mute=off vol.volume=+5%" },
+		{ XKB_KEY_XF86AudioMicMute, "mixer rec.mute=^" },
+		/* never so dark that nobody finds the way back */
+		{ XKB_KEY_XF86MonBrightnessDown, "b=$(backlight -q) && backlight $((b > 15 ? b - 10 : 5))" },
+		{ XKB_KEY_XF86MonBrightnessUp, "backlight incr 10" },
+	};
+	struct app *a;
+	size_t i;
+
+	if (sym == XKB_KEY_XF86Tools) {
+		wl_list_for_each(a, &apps, link)
+			if (strcmp(a->app_id, "carbine-settings") == 0) {
+				app_activate(a);
+				return 1;
+			}
+		start_part("settings");
+		return 1;
+	}
+	for (i = 0; i < nitems(v); i++)
+		if (v[i].sym == sym) {
+			start_command(v[i].cmd);
+			return 1;
+		}
+	return 0;
+}
+
 bool
 key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 {
@@ -130,6 +163,8 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 		return true;
 	}
 	if (sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R)
+		return true;
+	if (media(sym))
 		return true;
 	if (sym == XKB_KEY_F3 && !mods) {
 		spread(-1);

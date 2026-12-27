@@ -72,6 +72,8 @@ extern struct wl_display *server;
 extern struct swc_screen *screen;
 extern char here[];			/* directory of this program */
 int	is_shell(const struct wl_client *);
+void	start_part(const char *);	/* carbine-NAME */
+void	start_command(const char *);	/* for sh */
 void	launcher(void);			/* the launcher, open or shut */
 void	cursor(const char *);
 int	can_lock(void);
