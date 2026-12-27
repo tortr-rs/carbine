@@ -121,6 +121,7 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
 test: all ${O}/locktest/carbine
 	cd kit && ${MAKE} ../${O}/kit/conftest && ../${O}/kit/conftest
 	sh wm/test ${O}
+	cd bar && ${MAKE} test
 	cd term && ${MAKE} test
 	cd files && ${MAKE} test
 
