@@ -8,6 +8,7 @@
 #include <string.h>
 #include <xkbcommon/xkbcommon.h>
 
+#include "kit.h"
 #include "carbine.h"
 #include "desk-server-protocol.h"
 
@@ -164,9 +165,13 @@ bool
 key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 {
 	static uint32_t sent, sentmods;	/* a key given to the client changed */
+	static int lone;		/* right Control, and nothing else yet */
+	const char *cmd = alone ? NULL : k_conf("key.rightctrl");
 	uint32_t add;
 
 	if (!state) {
+		if (sym == XKB_KEY_Control_R && lone && cmd && *cmd)
+			start_command(cmd);
 		if (sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R)
 			switched(1);
 		if (sent == code + 1) {
@@ -175,7 +180,8 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 		}
 		return true;
 	}
-	if (sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R)
+	lone = sym == XKB_KEY_Control_R && !mods;
+	if (sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R || (sym == XKB_KEY_Control_R && cmd && *cmd))
 		return true;
 	if (alone && (sym == XKB_KEY_XF86Tools || mods & SWC_MOD_LOGO))
 		return true;

@@ -526,6 +526,16 @@ if [ -x "$out/locktest/carbine" ]; then
 	ok 'the focus comes back' '[ "$(cat $dir/typed 2>/dev/null)" = hi ]'
 	kill $pid; wait $pid 2>/dev/null
 
+	# right Control alone runs a command; with another key it is only Control
+	echo "key.rightctrl echo x >>$dir/ctrl" >>$dir/conf/carbine/settings
+	$dir/bin/carbine >$dir/log 2>&1 &
+	pid=$!
+	sleep 2
+	say 'key down Control_R' 'key tap c' 'key up Control_R' >/dev/null; sleep .5
+	ok 'right Control with a key runs nothing' '[ ! -e $dir/ctrl ]'
+	say 'key tap Control_R' >/dev/null; sleep .5
+	ok 'right Control alone runs its command' '[ "$(cat $dir/ctrl)" = x ]'
+	kill $pid; wait $pid 2>/dev/null
 	# nobody there: it sleeps, locked; not while a film plays
 	printf '#!/bin/sh\necho "$@" >>%s/slept\n' $dir >$dir/fake/acpiconf; chmod +x $dir/fake/acpiconf
 	CARBINE_IDLE=2 $dir/bin/carbine >$dir/log 2>&1 &
