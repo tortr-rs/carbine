@@ -7,7 +7,9 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-struct wl_resource;
+struct gpu_contents;
+struct gpu_screen;
+struct swc_rectangle;
 struct wld_buffer;
 
 /* as linux-dmabuf's table has them */
@@ -46,5 +48,41 @@ gpu_changed(struct wld_buffer *buffer);
 /* get what the GPU has into the buffer's memory */
 void
 gpu_sync(struct wld_buffer *buffer);
+
+/* What a surface shows, kept as a texture. The damage is the buffer's, NULL is
+ * all of it. */
+void
+gpu_contents_damage(struct gpu_contents **contents,
+                    const pixman_region32_t *damage);
+/* the image is of the buffer's memory */
+void
+gpu_contents_use(struct gpu_contents **contents, struct wld_buffer *buffer,
+                 pixman_image_t *image);
+void
+gpu_contents_free(struct gpu_contents **contents);
+
+/* A frame for the screen that the image is of: until gpu_end() the calls in
+ * paint.h on the image go there. The damage grows by what else has to be
+ * painted, at most by whole. If the GPU is not used this does nothing. */
+void
+gpu_begin(struct gpu_screen **screen, pixman_image_t *image,
+          pixman_region32_t *damage, const struct swc_rectangle *whole);
+/* false: it went wrong, paint once more, from gpu_begin() on. The framebuffer
+ * is 0 if pixman has painted or there is no screen. */
+bool
+gpu_end(struct gpu_screen *screen, uint32_t *framebuffer);
+/* the last frame is on the screen, or will never be */
+void
+gpu_shown(struct gpu_screen *screen);
+void
+gpu_not_shown(struct gpu_screen *screen);
+/* Get the last frame into the image's memory. False if pixman has painted it. */
+bool
+gpu_read(struct gpu_screen *screen);
+/* for tests: the next frame goes wrong */
+void
+gpu_break(void);
+void
+gpu_screen_free(struct gpu_screen *screen);
 
 #endif

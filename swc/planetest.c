@@ -16,7 +16,7 @@
 
 enum { W = 64, H = 40, ROOM = 1 << 16 };
 
-static uint32_t handles, shown;
+static uint32_t handles, shown, sets;
 
 int
 drmIoctl(int fd, unsigned long request, void *arg)
@@ -49,6 +49,7 @@ int
 drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y,
                uint32_t *connectors, int count, drmModeModeInfoPtr mode)
 {
+	++sets;
 	shown = fb;
 	return 0;
 }
@@ -110,5 +111,21 @@ main(void)
 		}
 	}
 	puts("ok	a screen buffer that the kernel has emptied is painted again");
+
+	/* two frames of the GPU, two copies */
+	assert(sets == 1);
+	for (frame = 0; frame < 4; ++frame) {
+		plane.gpu_frame = frame < 2 ? 77 : 0;
+		assert(primary_plane_flip(&plane, picture, &damage) == 0);
+		assert(sets == (frame < 2 ? 2 : 3));
+		assert(frame < 2 ? shown == 77 && !plane.next
+		                 : shown != 77 && plane.next);
+		if (frame % 2 == 0) {
+			wl_event_loop_dispatch_idle(swc.event_loop);
+		} else {
+			plane.drm_handler.page_flip(&plane.drm_handler, 0);
+		}
+	}
+	puts("ok	the GPU's frames are shown, and copies after them");
 	return 0;
 }

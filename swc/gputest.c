@@ -1,5 +1,6 @@
-/* gputest show shm|MODIFIER [FRAMES]	a window with a pattern; MODIFIER as in the
- *	formats' table, or "any"
+/* gputest show shm|MODIFIER [FRAMES [crop|wide]]	a window with a pattern; MODIFIER
+ *	as in the formats' table, or "any"; crop: a part of it, stretched; wide: more
+ *	than a texture can be
  * gputest bad	buffers that are none, each of which may only end its own client
  * gputest same A.png B.png MOST X Y WIDTH HEIGHT	no channel there differs by more
  * gputest	the modifiers there are */
@@ -21,6 +22,7 @@
 #include <xf86drm.h>
 
 #include "linux-dmabuf-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
 enum { W = 301, H = 203 };
@@ -33,6 +35,7 @@ struct format {
 static struct wl_display *display;
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
+static struct wp_viewporter *viewporter;
 static struct xdg_wm_base *wm;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct format *formats;
@@ -123,6 +126,8 @@ global(void *data, struct wl_registry *r, uint32_t name, const char *interface,
 		compositor = wl_registry_bind(r, name, &wl_compositor_interface, 4);
 	} else if (strcmp(interface, "wl_shm") == 0) {
 		shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
+	} else if (strcmp(interface, "wp_viewporter") == 0) {
+		viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
 	} else if (strcmp(interface, "xdg_wm_base") == 0) {
 		wm = wl_registry_bind(r, name, &xdg_wm_base_interface, 1);
 		xdg_wm_base_add_listener(wm, &wm_listener, NULL);
@@ -174,19 +179,19 @@ pixel(int x, int y, int n)
 }
 
 static struct wl_buffer *
-draw_shm(int n)
+draw_shm(int w, int n)
 {
 	int fd = memfd_create("pattern", MFD_CLOEXEC), i;
 	struct wl_shm_pool *pool;
 	uint32_t *p;
 
-	ftruncate(fd, W * H * 4);
-	p = mmap(NULL, W * H * 4, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	for (i = 0; i < W * H; ++i) {
-		p[i] = pixel(i % W, i / W, n);
+	ftruncate(fd, w * H * 4);
+	p = mmap(NULL, w * H * 4, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	for (i = 0; i < w * H; ++i) {
+		p[i] = pixel(i % w, i / w, n);
 	}
-	pool = wl_shm_create_pool(shm, fd, W * H * 4);
-	return wl_shm_pool_create_buffer(pool, 0, W, H, W * 4,
+	pool = wl_shm_create_pool(shm, fd, w * H * 4);
+	return wl_shm_pool_create_buffer(pool, 0, w, H, w * 4,
 	                                 WL_SHM_FORMAT_XRGB8888);
 }
 
@@ -228,8 +233,10 @@ draw_dmabuf(uint64_t modifier, int n)
 }
 
 static int
-show(const char *how, int frames)
+show(const char *how, int frames, const char *special)
 {
+	int width = strcmp(special, "wide") == 0 ? 20000 : W;
+	struct wp_viewport *viewport;
 	struct wl_surface *s;
 	struct xdg_surface *xdg;
 	struct xdg_toplevel *top;
@@ -245,10 +252,18 @@ show(const char *how, int frames)
 		return 1;
 	}
 	for (i = 0; i < 4; ++i) {
-		b[i] = strcmp(how, "shm") == 0 ? draw_shm(i) : draw_dmabuf(modifier, i);
+		b[i] = strcmp(how, "shm") == 0 ? draw_shm(width, i)
+		                                : draw_dmabuf(modifier, i);
 		wl_buffer_add_listener(b[i], &buffer_listener, &busy[i]);
 	}
 	s = wl_compositor_create_surface(compositor);
+	if (strcmp(special, "crop") == 0) {
+		viewport = wp_viewporter_get_viewport(viewporter, s);
+		wp_viewport_set_source(viewport, wl_fixed_from_double(20.5),
+		                       wl_fixed_from_int(30), wl_fixed_from_int(100),
+		                       wl_fixed_from_double(77.25));
+		wp_viewport_set_destination(viewport, 260, 190);
+	}
 	xdg = xdg_wm_base_get_xdg_surface(wm, s);
 	xdg_surface_add_listener(xdg, &surface_listener, NULL);
 	top = xdg_surface_get_toplevel(xdg);
@@ -268,7 +283,7 @@ show(const char *how, int frames)
 		most = i > most ? i : most;
 		busy[i] = true;
 		wl_surface_attach(s, b[i], 0, 0);
-		wl_surface_damage_buffer(s, 0, 0, W, H);
+		wl_surface_damage_buffer(s, 0, 0, width, H);
 		wl_callback_add_listener(wl_surface_frame(s), &frame_listener, NULL);
 		wl_surface_commit(s);
 		framed = false;
@@ -430,7 +445,8 @@ main(int argc, char **argv)
 	}
 
 	if (argc > 2 && strcmp(argv[1], "show") == 0) {
-		return show(argv[2], argc > 3 ? atoi(argv[3]) : 1);
+		return show(argv[2], argc > 3 ? atoi(argv[3]) : 1,
+		            argc > 4 ? argv[4] : "");
 	}
 	if (argc > 1 && strcmp(argv[1], "bad") == 0) {
 		return bad();

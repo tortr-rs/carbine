@@ -2,7 +2,9 @@
 #include "gpu.h"
 #include "drm.h"
 #include "internal.h"
+#include "paint.h"
 #include "shm.h"
+#include "swc.h"
 #include "util.h"
 
 #include <EGL/egl.h>
@@ -17,6 +19,15 @@
 #include <unistd.h>
 #include <wld/wld.h>
 #include <xf86drm.h>
+#include <xf86drmMode.h>
+
+/* here they are pixman's own */
+#undef pixman_image_composite32
+#undef pixman_image_fill_boxes
+#undef pixman_image_set_clip_region32
+#undef pixman_image_set_source_clipping
+#undef pixman_image_set_transform
+#undef pixman_image_set_repeat
 
 enum { GPU_OBJECT_IMPORT = WLD_USER_ID + 1 };
 
@@ -33,6 +44,37 @@ struct import {
 	void *memory;
 	size_t size;
 	bool stale; /* the memory is */
+};
+
+struct gpu_contents {
+	struct gpu_texture texture;
+	pixman_region32_t damage;
+	bool all;
+};
+
+/* what is known of an image that is painted from */
+struct picture {
+	struct gpu_texture texture; /* if it is not a surface's */
+	struct gpu_contents **contents;
+	struct wld_buffer *buffer;
+	double x, y, dx, dy;
+	bool turned, repeats, clips;
+	pixman_region32_t clip;
+};
+
+struct frame {
+	struct gbm_bo *bo;
+	struct gpu_texture texture;
+	GLuint framebuffer;
+	uint32_t id;             /* for KMS */
+	pixman_region32_t lacks; /* what the others were given since */
+};
+
+struct gpu_screen {
+	struct wl_list link;
+	pixman_image_t *image;
+	struct frame frames[3], *drawn, *next, *shown;
+	int failures;
 };
 
 struct vertex {
@@ -54,20 +96,27 @@ static struct {
 	EGLDisplay display;
 	EGLContext context;
 	bool modifiers;
+	bool paints; /* the screens too */
+	bool lost;
 	GLint most; /* pixels, across or down */
 	struct gpu_format *formats;
 	size_t formats_count;
 
-	GLint screen, texel, bounds, colour, opaque;
+	GLint size, texel, bounds, colour, opaque;
 	struct pen pen;
 	struct vertex quads[6 * 256];
 	int count;
 	pixman_region32_t clip;
+
+	struct wl_list screens;
+	struct gpu_screen *screen; /* that is painted now */
+	struct gpu_texture white;
 } gpu = {.fd = -1};
 
 static PFNEGLCREATEIMAGEKHRPROC create_image;
 static PFNEGLDESTROYIMAGEKHRPROC destroy_image;
 static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_texture;
+static PFNGLGETGRAPHICSRESETSTATUSEXTPROC reset_status;
 
 static const struct {
 	uint32_t format;
@@ -140,7 +189,7 @@ start_drawing(void)
 		return false;
 	}
 	glUseProgram(program);
-	gpu.screen = glGetUniformLocation(program, "screen");
+	gpu.size = glGetUniformLocation(program, "screen");
 	gpu.texel = glGetUniformLocation(program, "texel");
 	gpu.bounds = glGetUniformLocation(program, "bounds");
 	gpu.colour = glGetUniformLocation(program, "colour");
@@ -152,6 +201,7 @@ start_drawing(void)
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	pixman_region32_init(&gpu.clip);
+	wl_list_init(&gpu.screens);
 	return glGetError() == GL_NO_ERROR;
 }
 
@@ -182,7 +232,7 @@ set_target(GLuint framebuffer, uint32_t width, uint32_t height)
 	flush();
 	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
 	glViewport(0, 0, width, height);
-	glUniform2f(gpu.screen, 2.f / width, 2.f / height);
+	glUniform2f(gpu.size, 2.f / width, 2.f / height);
 }
 
 /* The part of the texture from u, v on, stretched by du, dv texels a pixel, to
@@ -360,8 +410,8 @@ gpu_import(const struct gpu_plane *planes, int count, uint32_t width,
 	struct wld_buffer *buffer;
 	union wld_object object;
 
-	if (width > (uint32_t)gpu.most || height > (uint32_t)gpu.most ||
-	    !(import = calloc(1, sizeof(*import)))) {
+	if (gpu.lost || width > (uint32_t)gpu.most ||
+	    height > (uint32_t)gpu.most || !(import = calloc(1, sizeof(*import)))) {
 		return NULL;
 	}
 	/* only touched if it is read */
@@ -411,7 +461,7 @@ gpu_sync(struct wld_buffer *buffer)
 	struct pen pen = {.colour = {1, 1, 1, 1}, .filter = GL_NEAREST};
 	GLuint copy, framebuffer;
 
-	if (!import || !import->stale || !gpu.context) {
+	if (!import || !import->stale || !gpu.context || gpu.lost) {
 		return;
 	}
 	import->stale = false;
@@ -435,6 +485,679 @@ gpu_sync(struct wld_buffer *buffer)
 	             GL_UNSIGNED_BYTE, import->memory);
 	glDeleteFramebuffers(1, &framebuffer);
 	glDeleteTextures(1, &copy);
+}
+
+/* }}} */
+
+/* Textures from memory {{{ */
+
+static void
+texture_free(struct gpu_texture *texture)
+{
+	if (texture->name && gpu.context) {
+		flush(); /* it may be painted from yet */
+		glDeleteTextures(1, &texture->name);
+	}
+	texture->name = 0;
+}
+
+static void
+texture_new(struct gpu_texture *texture, uint32_t width, uint32_t height,
+            bool opaque)
+{
+	texture_free(texture);
+	*texture = (struct gpu_texture){0, width, height, opaque};
+	glGenTextures(1, &texture->name);
+	glBindTexture(GL_TEXTURE_2D, texture->name);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, width, height, 0, GL_BGRA_EXT,
+	             GL_UNSIGNED_BYTE, NULL);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
+/* pitch is in bytes, and whole pixels */
+static void
+texture_write(struct gpu_texture *texture, const void *data, uint32_t pitch,
+              const pixman_box32_t *box)
+{
+	const uint8_t *p = data;
+
+	flush(); /* that may be of the old one */
+	glBindTexture(GL_TEXTURE_2D, texture->name);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, pitch / 4);
+	glTexSubImage2D(GL_TEXTURE_2D, 0, box->x1, box->y1, box->x2 - box->x1,
+	                box->y2 - box->y1, GL_BGRA_EXT, GL_UNSIGNED_BYTE,
+	                p + (size_t)box->y1 * pitch + (size_t)box->x1 * 4);
+}
+
+static void
+picture_free(pixman_image_t *image, void *data)
+{
+	struct picture *picture = data;
+
+	texture_free(&picture->texture);
+	pixman_region32_fini(&picture->clip);
+	free(picture);
+}
+
+/* NULL without a GPU, which nobody minds */
+static struct picture *
+picture_of(pixman_image_t *image)
+{
+	struct picture *picture = pixman_image_get_destroy_data(image);
+
+	if (!picture && gpu.context && (picture = calloc(1, sizeof(*picture)))) {
+		pixman_region32_init(&picture->clip);
+		pixman_image_set_destroy_function(image, &picture_free, picture);
+	}
+	return picture;
+}
+
+void
+gpu_contents_damage(struct gpu_contents **contents,
+                    const pixman_region32_t *damage)
+{
+	struct gpu_contents *c = *contents;
+
+	if (!c) { /* it is all new when it is painted */
+		return;
+	}
+	if (damage) {
+		pixman_region32_union(&c->damage, &c->damage, damage);
+	} else {
+		c->all = true;
+	}
+}
+
+void
+gpu_contents_use(struct gpu_contents **contents, struct wld_buffer *buffer,
+                 pixman_image_t *image)
+{
+	struct picture *picture = picture_of(image);
+
+	if (picture) {
+		picture->contents = contents;
+		picture->buffer = buffer;
+	}
+}
+
+void
+gpu_contents_free(struct gpu_contents **contents)
+{
+	if (*contents) {
+		texture_free(&(*contents)->texture);
+		pixman_region32_fini(&(*contents)->damage);
+		free(*contents);
+		*contents = NULL;
+	}
+}
+
+static const struct gpu_texture *
+contents_texture(struct gpu_contents **contents, struct wld_buffer *b)
+{
+	struct import *import = import_of(b);
+	struct gpu_contents *c = *contents;
+	bool opaque = b->format != WLD_FORMAT_ARGB8888;
+	const pixman_box32_t *box;
+	int n;
+
+	if (import) {
+		gpu_contents_free(contents);
+		return &import->texture;
+	}
+	if (!c) {
+		if (!(c = *contents = calloc(1, sizeof(*c)))) {
+			return NULL;
+		}
+		pixman_region32_init(&c->damage);
+	}
+	if (!c->texture.name || c->texture.width != b->width ||
+	    c->texture.height != b->height) {
+		texture_new(&c->texture, b->width, b->height, opaque);
+		c->all = true;
+	}
+	c->texture.opaque = opaque;
+	if (c->all) {
+		pixman_region32_reset(&c->damage, &(pixman_box32_t){0, 0, b->width,
+		                                                    b->height});
+	}
+	pixman_region32_intersect_rect(&c->damage, &c->damage, 0, 0, b->width,
+	                               b->height);
+	box = pixman_region32_rectangles(&c->damage, &n);
+	if (n > 16) {
+		box = pixman_region32_extents(&c->damage);
+		n = 1;
+	}
+	for (; n--; ++box) {
+		texture_write(&c->texture, b->map, b->pitch, box);
+	}
+	pixman_region32_clear(&c->damage);
+	c->all = false;
+	return &c->texture;
+}
+
+/* All of an image that does not change any more. Masks become white. */
+static bool
+picture_upload(struct picture *picture, pixman_image_t *image)
+{
+	pixman_format_code_t format = pixman_image_get_format(image);
+	int w = pixman_image_get_width(image), h = pixman_image_get_height(image);
+	pixman_image_t *white = NULL, *copy = NULL;
+
+	if (PIXMAN_FORMAT_BPP(format) != 32) {
+		white = pixman_image_create_solid_fill(
+		    &(pixman_color_t){0xffff, 0xffff, 0xffff, 0xffff});
+		copy = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, NULL, 0);
+		if (white && copy) {
+			pixman_image_composite32(PIXMAN_OP_SRC, white, image, copy, 0, 0, 0,
+			                         0, 0, 0, w, h);
+			image = copy;
+		}
+	}
+	if (PIXMAN_FORMAT_BPP(pixman_image_get_format(image)) == 32) {
+		texture_new(&picture->texture, w, h, format == PIXMAN_x8r8g8b8);
+		texture_write(&picture->texture, pixman_image_get_data(image),
+		              pixman_image_get_stride(image),
+		              &(pixman_box32_t){0, 0, w, h});
+	}
+	if (white) {
+		pixman_image_unref(white);
+	}
+	if (copy) {
+		pixman_image_unref(copy);
+	}
+	return picture->texture.name;
+}
+
+/* The texture that has the image at x, y. */
+static const struct gpu_texture *
+texture_of(pixman_image_t *image, double *x, double *y)
+{
+	struct picture *picture;
+	struct gpu_screen *screen;
+	ptrdiff_t at;
+
+	*x = *y = 0;
+	wl_list_for_each(screen, &gpu.screens, link)
+	{
+		if (screen->image == image) {
+			return screen->drawn ? &screen->drawn->texture : NULL;
+		}
+	}
+	if (!(picture = picture_of(image))) {
+		return NULL;
+	}
+	if (picture->contents) {
+		if (picture->buffer->width > (uint32_t)gpu.most ||
+		    picture->buffer->height > (uint32_t)gpu.most) {
+			return NULL;
+		}
+		at = (uint8_t *)pixman_image_get_data(image) -
+		     (uint8_t *)picture->buffer->map;
+		*x = at % picture->buffer->pitch / 4;
+		*y = at / picture->buffer->pitch;
+		return contents_texture(picture->contents, picture->buffer);
+	}
+	if (!picture->texture.name &&
+	    (pixman_image_get_width(image) > gpu.most ||
+	     pixman_image_get_height(image) > gpu.most ||
+	     !picture_upload(picture, image))) {
+		return NULL;
+	}
+	return &picture->texture;
+}
+
+/* }}} */
+
+/* Pixman's calls {{{ */
+
+static bool
+painting(pixman_image_t *dst)
+{
+	return gpu.screen && gpu.screen->image == dst;
+}
+
+/* the colour of an image that is nothing else */
+static uint32_t
+solid(pixman_image_t *image)
+{
+	uint32_t argb = 0;
+	pixman_image_t *one =
+	    pixman_image_create_bits_no_clear(PIXMAN_a8r8g8b8, 1, 1, &argb, 4);
+
+	if (one) {
+		pixman_image_composite32(PIXMAN_OP_SRC, image, NULL, one, 0, 0, 0, 0, 0,
+		                         0, 1, 1);
+		pixman_image_unref(one);
+	}
+	return argb;
+}
+
+static void
+set_colour(struct pen *pen, uint32_t argb)
+{
+	pen->colour[0] = (argb >> 16 & 0xff) / 255.f;
+	pen->colour[1] = (argb >> 8 & 0xff) / 255.f;
+	pen->colour[2] = (argb & 0xff) / 255.f;
+	pen->colour[3] = (argb >> 24) / 255.f;
+}
+
+static void
+fill(uint32_t argb, bool blend, int x, int y, int width, int height)
+{
+	struct pen pen = {
+	    .texture = &gpu.white, .filter = GL_NEAREST, .blend = blend};
+
+	set_colour(&pen, argb);
+	set_bounds(&pen, 0, 0, 1, 1);
+	draw(&pen, 0, 0, 0, 0, x, y, width, height);
+}
+
+/* What the GPU cannot hold comes from pixman, as big as it is on the screen. */
+static void
+composite_large(pixman_op_t op, pixman_image_t *src, pixman_image_t *mask,
+                int32_t src_x, int32_t src_y, int32_t mask_x, int32_t mask_y,
+                int32_t x, int32_t y, int32_t width, int32_t height)
+{
+	pixman_image_t *dst = gpu.screen->image, *part;
+	int x1 = MAX(x, 0), x2 = MIN(x + width, pixman_image_get_width(dst));
+	int y1 = MAX(y, 0), y2 = MIN(y + height, pixman_image_get_height(dst));
+
+	if (x1 >= x2 || y1 >= y2 ||
+	    !(part = pixman_image_create_bits(PIXMAN_a8r8g8b8, x2 - x1, y2 - y1,
+	                                      NULL, 0))) {
+		return;
+	}
+	x -= x1;
+	y -= y1;
+	pixman_image_composite32(PIXMAN_OP_SRC, src, mask, part, src_x - x,
+	                         src_y - y, mask_x - x, mask_y - y, 0, 0, x2 - x1,
+	                         y2 - y1);
+	paint_composite(op, part, NULL, dst, 0, 0, 0, 0, x1, y1, x2 - x1, y2 - y1);
+	pixman_image_unref(part);
+}
+
+void
+paint_composite(pixman_op_t op, pixman_image_t *src, pixman_image_t *mask,
+                pixman_image_t *dst, int32_t src_x, int32_t src_y,
+                int32_t mask_x, int32_t mask_y, int32_t x, int32_t y,
+                int32_t width, int32_t height)
+{
+	struct pen pen = {.colour = {1, 1, 1, 1},
+	                  .filter = GL_NEAREST,
+	                  .blend = op != PIXMAN_OP_SRC};
+	struct picture *picture = pixman_image_get_destroy_data(src);
+	pixman_image_t *image = src;
+	pixman_region32_t clip;
+	double u, v, dx = 1, dy = 1, at_x, at_y;
+	int w, h;
+
+	if (!painting(dst)) {
+		if (picture) {
+			gpu_sync(picture->buffer);
+		}
+		pixman_image_composite32(op, src, mask, dst, src_x, src_y, mask_x,
+		                         mask_y, x, y, width, height);
+		return;
+	}
+	if (!pixman_image_get_data(src)) { /* a colour through a mask */
+		set_colour(&pen, solid(src));
+		if (!(image = mask)) {
+			fill(solid(src), pen.blend, x, y, width, height);
+			return;
+		}
+		picture = pixman_image_get_destroy_data(image);
+		src_x = mask_x;
+		src_y = mask_y;
+	} else if (mask) { /* it is an alpha for all */
+		set_colour(&pen, (solid(mask) >> 24) * 0x01010101u);
+	}
+	if (!(pen.texture = texture_of(image, &at_x, &at_y))) {
+		composite_large(op, src, mask, src_x, src_y, mask_x, mask_y, x, y,
+		                width, height);
+		return;
+	}
+	w = pixman_image_get_width(image);
+	h = pixman_image_get_height(image);
+	set_bounds(&pen, at_x, at_y, w, h);
+	u = src_x;
+	v = src_y;
+	if (picture && picture->turned) {
+		dx = picture->dx;
+		dy = picture->dy;
+		u = u * dx + picture->x;
+		v = v * dy + picture->y;
+		pen.filter = GL_LINEAR;
+	} else if (!picture || !picture->repeats) {
+		if (op == PIXMAN_OP_SRC && (width > w - src_x || height > h - src_y)) {
+			fill(0xff000000, false, x, y, width, height);
+		}
+		width = MIN(width, w - src_x);
+		height = MIN(height, h - src_y);
+	}
+	if (picture && picture->clips) {
+		pixman_region32_init(&clip);
+		pixman_region32_copy(&clip, &gpu.clip);
+		pixman_region32_translate(&picture->clip, x - src_x, y - src_y);
+		pixman_region32_intersect(&gpu.clip, &gpu.clip, &picture->clip);
+		pixman_region32_translate(&picture->clip, src_x - x, src_y - y);
+	}
+	draw(&pen, at_x + u, at_y + v, dx, dy, x, y, width, height);
+	if (picture && picture->clips) {
+		pixman_region32_copy(&gpu.clip, &clip);
+		pixman_region32_fini(&clip);
+	}
+}
+
+pixman_bool_t
+paint_boxes(pixman_op_t op, pixman_image_t *dst, const pixman_color_t *color,
+            int count, const pixman_box32_t *boxes)
+{
+	uint32_t argb = (uint32_t)(color->alpha >> 8) << 24 |
+	                (color->red >> 8) << 16 | (color->green >> 8) << 8 |
+	                color->blue >> 8;
+
+	if (!painting(dst)) {
+		return pixman_image_fill_boxes(op, dst, color, count, boxes);
+	}
+	for (; count--; ++boxes) {
+		fill(argb, op != PIXMAN_OP_SRC, boxes->x1, boxes->y1,
+		     boxes->x2 - boxes->x1, boxes->y2 - boxes->y1);
+	}
+	return true;
+}
+
+pixman_bool_t
+paint_set_clip(pixman_image_t *image, const pixman_region32_t *clip)
+{
+	pixman_box32_t all = {0, 0, pixman_image_get_width(image),
+	                      pixman_image_get_height(image)};
+	struct picture *picture;
+
+	if (painting(image)) {
+		pixman_region32_reset(&gpu.clip, &all);
+		return !clip || pixman_region32_intersect(&gpu.clip, &gpu.clip, clip);
+	}
+	if (clip && (picture = picture_of(image))) {
+		pixman_region32_copy(&picture->clip, clip);
+	}
+	return pixman_image_set_clip_region32(image, clip);
+}
+
+void
+paint_set_source_clipping(pixman_image_t *image, pixman_bool_t on)
+{
+	struct picture *picture = picture_of(image);
+
+	if (picture) {
+		picture->clips = on;
+	}
+	pixman_image_set_source_clipping(image, on);
+}
+
+/* It may move and stretch, nothing else. */
+pixman_bool_t
+paint_set_transform(pixman_image_t *image, const pixman_transform_t *t)
+{
+	struct picture *picture = picture_of(image);
+
+	if (picture && (picture->turned = t != NULL)) {
+		picture->dx = pixman_fixed_to_double(t->matrix[0][0]);
+		picture->dy = pixman_fixed_to_double(t->matrix[1][1]);
+		picture->x = pixman_fixed_to_double(t->matrix[0][2]);
+		picture->y = pixman_fixed_to_double(t->matrix[1][2]);
+	}
+	return pixman_image_set_transform(image, t);
+}
+
+void
+paint_set_repeat(pixman_image_t *image, pixman_repeat_t repeat)
+{
+	struct picture *picture = picture_of(image);
+
+	if (picture) {
+		picture->repeats = repeat != PIXMAN_REPEAT_NONE;
+	}
+	pixman_image_set_repeat(image, repeat);
+}
+
+/* }}} */
+
+/* Screens {{{ */
+
+static void
+frame_free(struct frame *frame)
+{
+	if (frame->id) {
+		drmModeRmFB(swc.drm->fd, frame->id);
+	}
+	if (frame->framebuffer && gpu.context) {
+		glDeleteFramebuffers(1, &frame->framebuffer);
+	}
+	texture_free(&frame->texture);
+	if (frame->bo) {
+		gbm_bo_destroy(frame->bo);
+		pixman_region32_fini(&frame->lacks);
+	}
+	memset(frame, 0, sizeof(*frame));
+}
+
+static bool
+frame_new(struct frame *frame, uint32_t width, uint32_t height)
+{
+	bool kms = gpu.fd < 0;
+	struct gpu_plane planes[4];
+	uint32_t handles[4] = {0}, strides[4] = {0}, offsets[4] = {0};
+	uint64_t modifiers[4] = {0}, modifier, can = 0;
+	int count, i;
+
+	frame->bo = gbm_bo_create(gpu.gbm, width, height, GBM_FORMAT_XRGB8888,
+	                          GBM_BO_USE_RENDERING |
+	                              (kms ? GBM_BO_USE_SCANOUT : 0));
+	if (!frame->bo) {
+		return false;
+	}
+	pixman_region32_init(&frame->lacks);
+	count = MIN(gbm_bo_get_plane_count(frame->bo), 4);
+	modifier = gbm_bo_get_modifier(frame->bo);
+	for (i = 0; i < count; ++i) {
+		offsets[i] = gbm_bo_get_offset(frame->bo, i);
+		strides[i] = gbm_bo_get_stride_for_plane(frame->bo, i);
+		planes[i] = (struct gpu_plane){gbm_bo_get_fd_for_plane(frame->bo, i),
+		                               offsets[i], strides[i]};
+		handles[i] = gbm_bo_get_handle_for_plane(frame->bo, i).u32;
+		modifiers[i] = modifier;
+	}
+	frame->texture = (struct gpu_texture){
+	    import_texture(planes, count, width, height, DRM_FORMAT_XRGB8888,
+	                   gpu.modifiers ? modifier : DRM_FORMAT_MOD_INVALID),
+	    width, height, true};
+	for (i = 0; i < count; ++i) {
+		if (planes[i].fd >= 0) {
+			close(planes[i].fd);
+		}
+	}
+	if (!frame->texture.name) {
+		return false;
+	}
+	glGenFramebuffers(1, &frame->framebuffer);
+	set_target(frame->framebuffer, width, height);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+	                       frame->texture.name, 0);
+	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+		return false;
+	}
+	if (!kms) {
+		return true;
+	}
+	drmGetCap(swc.drm->fd, DRM_CAP_ADDFB2_MODIFIERS, &can);
+	if (can && modifier != DRM_FORMAT_MOD_INVALID &&
+	    drmModeAddFB2WithModifiers(swc.drm->fd, width, height,
+	                               DRM_FORMAT_XRGB8888, handles, strides,
+	                               offsets, modifiers, &frame->id,
+	                               DRM_MODE_FB_MODIFIERS) == 0) {
+		return true;
+	}
+	/* the kernel knows the tiling, or there is none */
+	return drmModeAddFB2(swc.drm->fd, width, height, DRM_FORMAT_XRGB8888,
+	                     handles, strides, offsets, &frame->id, 0) == 0;
+}
+
+static void
+frames_free(struct gpu_screen *screen)
+{
+	size_t i;
+
+	for (i = 0; i < ARRAY_LENGTH(screen->frames); ++i) {
+		frame_free(&screen->frames[i]);
+	}
+	screen->drawn = screen->next = screen->shown = NULL;
+}
+
+static void
+stop_painting(const char *why)
+{
+	WARNING("The GPU does not paint any more: %s\n", why);
+	gpu.paints = false;
+	gpu.screen = NULL;
+	gpu.count = 0;
+}
+
+void
+gpu_begin(struct gpu_screen **where, pixman_image_t *image,
+          pixman_region32_t *damage, const struct swc_rectangle *whole)
+{
+	uint32_t width = pixman_image_get_width(image);
+	uint32_t height = pixman_image_get_height(image);
+	struct gpu_screen *screen = *where;
+	struct frame *frame;
+	size_t i;
+
+	if (screen && (!gpu.paints || screen->image != image ||
+	               (screen->drawn && (screen->drawn->texture.width != width ||
+	                                  screen->drawn->texture.height != height)))) {
+		gpu_screen_free(screen);
+		screen = *where = NULL;
+		pixman_region32_union_rect(damage, damage, whole->x, whole->y,
+		                           whole->width, whole->height);
+	}
+	if (!gpu.paints) {
+		return;
+	}
+	if (!screen) {
+		if (!(screen = *where = calloc(1, sizeof(*screen)))) {
+			return;
+		}
+		screen->image = image;
+		wl_list_insert(&gpu.screens, &screen->link);
+	}
+	for (frame = screen->frames;
+	     frame == screen->shown || frame == screen->next; ++frame) {
+	}
+	if (!frame->bo) {
+		if (width > (uint32_t)gpu.most || height > (uint32_t)gpu.most ||
+		    !frame_new(frame, width, height)) {
+			stop_painting("no buffers for the screen");
+			gpu_screen_free(screen);
+			*where = NULL;
+			pixman_region32_union_rect(damage, damage, whole->x, whole->y,
+			                           whole->width, whole->height);
+			return;
+		}
+		pixman_region32_union_rect(&frame->lacks, &frame->lacks, whole->x,
+		                           whole->y, whole->width, whole->height);
+	}
+	for (i = 0; i < ARRAY_LENGTH(screen->frames); ++i) {
+		if (screen->frames[i].bo) {
+			pixman_region32_union(&screen->frames[i].lacks,
+			                      &screen->frames[i].lacks, damage);
+		}
+	}
+	pixman_region32_copy(damage, &frame->lacks);
+	pixman_region32_clear(&frame->lacks);
+	screen->drawn = frame;
+	gpu.screen = screen;
+	set_target(frame->framebuffer, width, height);
+}
+
+bool
+gpu_end(struct gpu_screen *screen, uint32_t *framebuffer)
+{
+	*framebuffer = 0;
+	if (!screen) {
+		return true;
+	}
+	flush();
+	glFlush();
+	gpu.screen = NULL;
+	if (glGetError() != GL_NO_ERROR) {
+		stop_painting("an error");
+		return false;
+	}
+	if (reset_status && reset_status() != GL_NO_ERROR) {
+		/* shortcut: programs' buffers stay as they are, until they are started
+		 * again; a new context and imports if this ever happens */
+		stop_painting("it was reset");
+		gpu.lost = true;
+		return false;
+	}
+	screen->next = screen->drawn;
+	*framebuffer = screen->next->id;
+	return true;
+}
+
+void
+gpu_shown(struct gpu_screen *screen)
+{
+	if (screen && screen->next) {
+		screen->shown = screen->next;
+		screen->next = NULL;
+		screen->failures = 0;
+	}
+}
+
+void
+gpu_not_shown(struct gpu_screen *screen)
+{
+	if (screen) {
+		screen->next = NULL;
+		if (++screen->failures == 3) {
+			stop_painting("its frames cannot be shown");
+		}
+	}
+}
+
+bool
+gpu_read(struct gpu_screen *screen)
+{
+	const struct gpu_texture *t;
+
+	if (!screen || !screen->drawn) {
+		return false;
+	}
+	t = &screen->drawn->texture;
+	set_target(screen->drawn->framebuffer, t->width, t->height);
+	glReadPixels(0, 0, t->width, t->height, GL_BGRA_EXT, GL_UNSIGNED_BYTE,
+	             pixman_image_get_data(screen->image));
+	return true;
+}
+
+void
+gpu_break(void)
+{
+	if (gpu.context) {
+		glEnable(GL_INVALID_ENUM);
+	}
+}
+
+void
+gpu_screen_free(struct gpu_screen *screen)
+{
+	if (screen) {
+		frames_free(screen);
+		wl_list_remove(&screen->link);
+		free(screen);
+	}
 }
 
 /* }}} */
@@ -520,10 +1243,10 @@ render_node(int fd, char *path, size_t size)
 }
 
 static const char *
-start(int fd, bool any)
+start(int fd, bool any, bool programs)
 {
 	const char *extensions, *renderer;
-	EGLint attributes[] = {EGL_CONTEXT_MAJOR_VERSION, 2, EGL_NONE};
+	EGLint attributes[] = {EGL_CONTEXT_MAJOR_VERSION, 2, EGL_NONE, 0, EGL_NONE};
 
 	if (!(gpu.gbm = gbm_create_device(fd))) {
 		return "no GBM";
@@ -542,6 +1265,10 @@ start(int fd, bool any)
 		return "EGL cannot share buffers";
 	}
 	gpu.modifiers = has(extensions, "EGL_EXT_image_dma_buf_import_modifiers");
+	if (has(extensions, "EGL_EXT_create_context_robustness")) {
+		attributes[2] = EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT;
+		attributes[3] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
+	}
 	eglBindAPI(EGL_OPENGL_ES_API);
 	gpu.context = eglCreateContext(gpu.display, EGL_NO_CONFIG_KHR,
 	                               EGL_NO_CONTEXT, attributes);
@@ -565,9 +1292,17 @@ start(int fd, bool any)
 	    !destroy_image || !image_texture || !start_drawing()) {
 		return "GLES 2 lacks something";
 	}
+	if (has(extensions, "GL_EXT_robustness")) {
+		reset_status = (void *)eglGetProcAddress("glGetGraphicsResetStatusEXT");
+	}
 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &gpu.most);
+	texture_new(&gpu.white, 1, 1, true);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 1, 1, 0, GL_BGRA_EXT,
+	             GL_UNSIGNED_BYTE, "\xff\xff\xff\xff");
+	gpu.paints = !programs && has(extensions, "GL_EXT_unpack_subimage");
 	find_formats();
-	fprintf(stderr, "GPU: %s\n", renderer);
+	fprintf(stderr, "GPU: %s%s\n", renderer,
+	        gpu.paints ? "" : ", for programs");
 	return NULL;
 }
 
@@ -588,7 +1323,9 @@ gpu_initialize(void)
 	}
 	error = fd < 0                                     ? "no device"
 	        : !render_node(fd, path, sizeof(path))     ? "an odd device"
-	                                                   : start(fd, forced);
+	                                                   : start(fd, forced,
+	                                                         strcmp(wish ? wish : "",
+	                                                                "programs") == 0);
 	if (error) {
 		WARNING("The GPU is not used: %s\n", error);
 		gpu_finalize();

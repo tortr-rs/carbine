@@ -122,9 +122,10 @@ ${O}/planetest: swc/planetest.c ${O}/libswc.a ${O}/libwld.a
 	${CC} ${CFLAGS} -Iswc/libswc -I${O}/include ${WCF} -o ${.TARGET} swc/planetest.c \
 	    ${O}/libswc.a ${O}/libwld.a ${WLIB} -lm
 
-${O}/gputest: swc/gputest.c ${HDRS} ${O}/proto/linux-dmabuf-v1.o ${O}/proto/xdg-shell.o
+GPUTEST = linux-dmabuf-v1 viewporter xdg-shell
+${O}/gputest: swc/gputest.c ${HDRS} ${GPUTEST:S,^,${O}/proto/,:S,$,.o,}
 	${CC} ${CFLAGS} `${P} --cflags wayland-client libdrm gbm cairo` -o ${.TARGET} swc/gputest.c \
-	    ${O}/proto/linux-dmabuf-v1.o ${O}/proto/xdg-shell.o `${P} --libs wayland-client libdrm gbm cairo`
+	    ${GPUTEST:S,^,${O}/proto/,:S,$,.o,} `${P} --libs wayland-client libdrm gbm cairo`
 
 # in memory, with a few windows of kit's demo
 test: all ${O}/locktest/carbine ${O}/planetest ${O}/gputest
