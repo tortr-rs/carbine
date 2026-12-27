@@ -148,8 +148,8 @@ k_confset(const char *key, const char *value)
 	return 0;
 }
 
-static int
-builtin(const char *name)
+int
+k_screenbuiltin(const char *name)
 {
 	return strncmp(name, "eDP", 3) == 0 || strncmp(name, "LVDS", 4) == 0 ||
 	    strncmp(name, "DSI", 3) == 0;
@@ -174,7 +174,7 @@ k_screenorder(const char *const names[], int n, int order[])
 		if (s && strcmp(names[i], s) == 0)
 			main = i;
 	for (i = 0; i < n && main < 0; i++)
-		if (builtin(names[i]))
+		if (k_screenbuiltin(names[i]))
 			main = i;
 	for (i = 1, j = 0; i < n; i++)
 		if (strcmp(names[i], names[j]) < 0)

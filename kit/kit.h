@@ -303,6 +303,7 @@ const char *k_conf(const char *key);		/* NULL: not set */
 int	k_confnum(const char *key, int def, int min, int max);
 int	k_confset(const char *key, const char *value);
 /* order: which of names is where, left to right; the return value: which is the main one */
+int	k_screenbuiltin(const char *name);	/* the panel of a laptop */
 int	k_screenorder(const char *const names[], int n, int order[]);
 enum { KBOLD = 1, KSMALL = 2, KLARGE = 4, KMONO = 8, KCENTER = 16, KRIGHT = 32,
 	KWRAP = 64, KDIM = 128, KMEDIUM = 256 };

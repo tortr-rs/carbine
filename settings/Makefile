@@ -1,5 +1,5 @@
 PROG=	carbine-settings
-SRCS=	main.c panes.c printers.c cups.c bluetooth.c bt.c
+SRCS=	main.c panes.c displays.c printers.c cups.c bluetooth.c bt.c
 .include "../kit/kit.mk"
 
 ${O}/test: test.c cups.c cups.h bt.c bt.h
