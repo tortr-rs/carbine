@@ -57,7 +57,7 @@ static struct kitem logomenu[] = {
 static struct kitem soundmenu[] = { { "sound", NULL, volume, &slider, .flags = KSLIDER }, { "-" }, { "Mute", NULL, mute }, {0} };
 static struct kitem clockmenu[] = { { datetext, .flags = KOFF }, {0} };
 static struct kitem batmenu[] = { { batline, .flags = KOFF }, {0} };
-static struct kitem netmenu[10];
+static struct kitem netmenu[36];
 
 static struct { const char *title, *text, *verb; } ends[] = {
 	{ "Log out of Carbine?", "Programs are asked to quit first, and can still save.", "Log Out" },
@@ -252,6 +252,7 @@ pull(int i)
 			netmenu[n] = (struct kitem){ st.nets[n], .flags = KOFF };
 		if (n == 0)
 			netmenu[0] = (struct kitem){ "Not connected", .flags = KOFF };
+		wifi_menu(netmenu, 34);
 	} else if (spots[i].menu == logomenu)
 		logomenu[4].flags = sh_lockable ? 0 : KOFF;
 	k_popup(bar, spots[i].x, look.menubar, spots[i].menu, closed, NULL);

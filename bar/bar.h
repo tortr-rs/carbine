@@ -19,3 +19,4 @@ void	status_volume(int volume, int mute);
 
 void	about_computer(void);
 void	about_app(const char *name, const char *icon);
+void	wifi_menu(struct kitem *, int max);

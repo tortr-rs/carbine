@@ -211,6 +211,7 @@ static struct kw *bigger;
 
 static void dock_size(struct kw *w) { setnum("dock.size", k_value(w)); }
 static void dock_big(struct kw *w) { setnum("dock.big", k_value(w)); }
+static void dock_hide(struct kw *w) { setnum("dock.hide", k_checked(w)); }
 
 static void
 dock_magnify(struct kw *w)
@@ -230,6 +231,8 @@ dock_pane(void)
 	bigger = k_slider(64, 160, k_confnum("dock.big", 108, 64, 160), dock_big, NULL);
 	k_off(bigger, !on);
 	k_add(col, labelled("Magnified size:", bigger), 0);
+	k_add(col, labelled("", k_check("Automatically hide and show the Dock",
+	    k_confnum("dock.hide", 0, 0, 1), dock_hide, NULL)), 0);
 	return col;
 }
 

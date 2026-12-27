@@ -34,6 +34,7 @@ struct kitem {
 	struct kitem *sub;
 	int	flags;
 	uint32_t id;			/* 0, or KI_ */
+	const char *mark[2];		/* symbols at the right, the last one outermost */
 };
 
 extern struct kitem k_editmenu[];	/* Undo to Select All, for the focused widget */
