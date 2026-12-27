@@ -11,7 +11,7 @@ WP=	${PREFIX}/share/wayland-protocols
 .MAIN: all
 
 # on kit, each with a Makefile of its own
-.for d in kit bar dock find lock term files edit
+.for d in kit bar dock find lock term settings files edit
 .if exists(${d}/Makefile)
 PARTS+=	${d}
 .endif
@@ -118,6 +118,7 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
 
 # in memory, with a few windows of kit's demo
 test: all ${O}/locktest/carbine
+	cd kit && ${MAKE} ../${O}/kit/conftest && ../${O}/kit/conftest
 	sh wm/test ${O}
 	cd term && ${MAKE} test
 
@@ -132,9 +133,9 @@ install: all
 	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${O}/find/carbine-find ${LIBEXEC}
 	install -s ${O}/lock/carbine-lock ${LIBEXEC}
 	install -s -m 4555 ${O}/lock/carbine-check ${LIBEXEC}	# root's, or no locking
-	install -s ${O}/term/barrel ${BIN}
+	install -s ${O}/term/barrel ${O}/settings/carbine-settings ${BIN}
 	mkdir -p ${APPS}
-	install -m 644 term/org.chamesle.barrel.desktop ${APPS}
+	install -m 644 term/org.chamesle.barrel.desktop settings/carbine-settings.desktop ${APPS}
 	cp -R kit/share/. ${DATA}
 	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
 	mkdir -p ${DATA}/wallpapers

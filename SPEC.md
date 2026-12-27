@@ -19,11 +19,13 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 | kit/ | the toolkit: window, menu, button, text field, list, dialog, icons, drawn with cairo and pango on shm | a C library |
 | bar/ dock/ | layer-shell clients on kit | a process each |
 | files/ | the file browser, on kit | app |
+| settings/ | Settings: panes for desktop, dock, displays, input, sound, network, time, users, updates | app |
 | proto/ | desk.xml, the private protocol | |
 
 ## Protocol, proto/desk.xml (wm owns the file)
 - desk_app_v1, for apps: name the app, give its menus as a tree (title, id, shortcut, enabled, checked, separator), be told an item was chosen, be asked to quit, be asked to reopen with no windows.
-- desk_shell_v1, for bar and dock only: apps coming and going, their name, icon name, pid, window count, hidden and in front; minimised windows; the menus of the app in front; requests to activate, hide, quit, choose a menu item, restore a window, spread windows.
+- ~/.config/carbine/settings, lines "key value": written by settings, read by wm, bar, dock and lock at start and on desk_shell_v1's reload, which any program may send.
+- desk_shell_v1, for bar, dock and lock: apps coming and going, their name, icon name, pid, window count, hidden and in front; minimised windows; the menus of the app in front; requests to activate, hide, quit, choose a menu item, restore a window, spread windows.
 - An app that does not speak it is grouped by app_id (X11: class) and gets a plain menu: About, Hide, Quit, and Close, Minimise, Zoom under Window.
 
 ## Rules
