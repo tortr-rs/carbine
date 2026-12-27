@@ -22,6 +22,7 @@
  */
 
 #include "drm.h"
+#include "compositor.h"
 #include "event.h"
 #include "internal.h"
 #include "launch.h"
@@ -39,6 +40,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include <wayland-server.h>
 #include <wld/drm.h>
@@ -50,11 +53,19 @@ struct swc_drm swc_drm;
 static void
 drm_finalize(void);
 static bool
-drm_create_screens(struct wl_list *screens);
+drm_create_screens(void);
+
+#define DEVD "/var/run/devd.seqpacket.pipe"
+#define SETTLE_MS 300 /* one plug makes several events */
+#define POLL_MS 3000
 
 static struct {
-	struct wl_event_source *event_source;
-} drm;
+	struct wl_event_source *event_source, *devd_source, *timer;
+	struct wl_listener swc_listener;
+	struct wl_list planes;
+	int devd;
+	bool told; /* by devd, and not looked yet */
+} drm = {.devd = -1};
 
 static int
 select_card(const struct dirent *entry)
@@ -152,9 +163,18 @@ static void
 handle_page_flip(int fd, unsigned int sequence, unsigned int sec,
                  unsigned int usec, unsigned int crtc_id, void *data)
 {
-	struct drm_handler *handler = data;
+	struct drm_handler *handler;
+	struct screen *screen;
 
-	handler->page_flip(handler, sec * 1000 + usec / 1000);
+	/* the screen may have been unplugged since */
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		handler = &screen->planes.primary.drm_handler;
+		if (handler == data && screen->crtc == crtc_id) {
+			handler->page_flip(handler, sec * 1000 + usec / 1000);
+			break;
+		}
+	}
 }
 
 static drmEventContext event_context = {
@@ -234,88 +254,273 @@ error0:
 static void
 drm_finalize(void)
 {
+	if (drm.timer) {
+		wl_event_source_remove(drm.timer);
+	}
+	if (drm.devd_source) {
+		wl_event_source_remove(drm.devd_source);
+		close(drm.devd);
+	}
 	wl_event_source_remove(drm.event_source);
 	wld_destroy_context(swc.drm->context); /* closes the fd */
 }
 
+static struct screen *
+screen_of(uint32_t connector, struct output **output)
+{
+	struct screen *screen;
+
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		*output = screen_output(screen);
+		if ((*output)->connector == connector) {
+			return screen;
+		}
+	}
+	return NULL;
+}
+
+/* Another monitor may hang on the same connector. */
 static bool
-drm_create_screens(struct wl_list *screens)
+same_monitor(struct output *output, drmModeConnector *connector)
+{
+	struct mode mode;
+	struct mode *modes = output->modes.data;
+
+	if (!connector->count_modes) {
+		return false;
+	}
+	mode_initialize(&mode, &connector->modes[0]);
+	return output->physical_width == connector->mmWidth &&
+	       output->physical_height == connector->mmHeight &&
+	       mode_equal(&mode, &modes[0]);
+}
+
+static void
+plug(drmModeRes *resources, drmModeConnector *connector)
+{
+	struct plane *plane, *cursor_plane = NULL;
+	struct output *output;
+	struct screen *screen;
+	uint32_t taken_crtcs = 0;
+	int i, crtc_index;
+
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		for (i = 0; i < resources->count_crtcs; ++i) {
+			if (resources->crtcs[i] == screen->crtc) {
+				taken_crtcs |= 1 << i;
+			}
+		}
+	}
+	if (!find_available_crtc(resources, connector, taken_crtcs,
+	                         &crtc_index)) {
+		WARNING("Could not find CRTC for connector %u\n",
+		        connector->connector_id);
+		return;
+	}
+	wl_list_for_each(plane, &drm.planes, link)
+	{
+		if (plane->type == DRM_PLANE_TYPE_CURSOR && !plane->screen &&
+		    plane->possible_crtcs & 1 << crtc_index) {
+			cursor_plane = plane;
+			break;
+		}
+	}
+	if (!cursor_plane) {
+		WARNING("Could not find cursor plane for CRTC %d\n", crtc_index);
+	}
+	if ((output = output_new(connector)) &&
+	    !screen_new(resources->crtcs[crtc_index], output, cursor_plane)) {
+		output_destroy(output);
+	}
+}
+
+static void
+unplug(struct screen *screen)
+{
+	uint32_t crtc = screen->crtc;
+
+	if (swc.screens.next == swc.screens.prev) {
+		/* the windows need some place: it stays until there is another */
+		screen_output(screen)->lost = true;
+		return;
+	}
+	screen_remove(screen);
+	drmModeSetCrtc(swc.drm->fd, crtc, 0, 0, 0, NULL, 0, NULL);
+}
+
+/* Compare the connectors with our screens.  probe: ask the monitors, which
+ * takes a while; else only where the kernel says that something changed. */
+static bool
+scan(bool probe)
+{
+	drmModeRes *resources = drmModeGetResources(swc.drm->fd);
+	drmModeConnector *connector, *come[32];
+	struct screen *screen, *gone[32];
+	struct output *output;
+	int i, ncome = 0, ngone = 0;
+
+	if (!resources) {
+		ERROR("Could not get DRM resources\n");
+		return false;
+	}
+	for (i = 0; i < MIN(resources->count_connectors, 32); ++i) {
+		screen = screen_of(resources->connectors[i], &output);
+		if (!probe) {
+			connector = drmModeGetConnectorCurrent(swc.drm->fd,
+			                                       resources->connectors[i]);
+			if (!connector) {
+				continue;
+			}
+			bool on = connector->connection == DRM_MODE_CONNECTED;
+
+			drmModeFreeConnector(connector);
+			if (on == (screen && !output->lost)) {
+				continue;
+			}
+		}
+		connector = drmModeGetConnector(swc.drm->fd, resources->connectors[i]);
+		if (!connector) {
+			continue;
+		}
+		if (connector->connection != DRM_MODE_CONNECTED) {
+			if (screen) {
+				gone[ngone++] = screen;
+			}
+		} else if (screen && (!connector->count_modes ||
+		                      same_monitor(output, connector))) {
+			if (output->lost) {
+				output->lost = false;
+				screen->planes.primary.need_modeset = true;
+				compositor_place_screens();
+			}
+		} else if (connector->count_modes) { /* or it is not awake yet */
+			if (screen) {
+				gone[ngone++] = screen;
+			}
+			come[ncome++] = connector;
+			continue;
+		}
+		drmModeFreeConnector(connector);
+	}
+	/* first those that go, for their CRTCs; the last one after others came */
+	while (ngone > 1 || (ngone && swc.screens.next != swc.screens.prev)) {
+		unplug(gone[--ngone]);
+	}
+	for (i = 0; i < ncome; ++i) {
+		plug(resources, come[i]);
+		drmModeFreeConnector(come[i]);
+	}
+	if (ngone) {
+		unplug(gone[0]);
+	}
+	drmModeFreeResources(resources);
+	return true;
+}
+
+/* Hotplug: devd passes the kernel's word on.  Without it we look ourselves. */
+
+static int
+handle_devd(int fd, uint32_t mask, void *data)
+{
+	char event[1024];
+	ssize_t n;
+
+	while ((n = recv(fd, event, sizeof(event) - 1, MSG_DONTWAIT)) > 0) {
+		event[n] = '\0';
+		if (strstr(event, "system=DRM") && strstr(event, "type=HOTPLUG")) {
+			drm.told = true;
+			wl_event_source_timer_update(drm.timer, SETTLE_MS);
+		}
+	}
+	if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
+		wl_event_source_remove(drm.devd_source);
+		drm.devd_source = NULL;
+		close(drm.devd);
+		drm.devd = -1;
+		wl_event_source_timer_update(drm.timer, POLL_MS);
+	}
+	return 0;
+}
+
+static void
+connect_devd(void)
+{
+	struct sockaddr_un addr = {.sun_family = AF_LOCAL, .sun_path = DEVD};
+	int fd = socket(PF_LOCAL, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+
+	if (fd < 0) {
+		return;
+	}
+	if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+	    !(drm.devd_source =
+	          wl_event_loop_add_fd(swc.event_loop, fd, WL_EVENT_READABLE,
+	                               &handle_devd, NULL))) {
+		close(fd);
+		return;
+	}
+	drm.devd = fd;
+}
+
+static int
+handle_timer(void *data)
+{
+	if (!swc.active) {
+		return 0; /* it comes again when we are */
+	}
+	if (drm.devd < 0) {
+		connect_devd();
+		if (drm.devd < 0) {
+			wl_event_source_timer_update(drm.timer, POLL_MS);
+		}
+	}
+	scan(drm.told);
+	drm.told = false;
+	return 0;
+}
+
+static void
+handle_swc_event(struct wl_listener *listener, void *data)
+{
+	struct event *event = data;
+
+	if (event->type == SWC_EVENT_ACTIVATED) {
+		wl_event_source_timer_update(drm.timer, SETTLE_MS);
+	}
+}
+
+static bool
+drm_create_screens(void)
 {
 	drmModePlaneRes *plane_ids;
-	drmModeRes *resources;
-	drmModeConnector *connector;
-	struct plane *plane, *cursor_plane;
-	struct output *output;
-	uint32_t i, taken_crtcs = 0;
-	struct wl_list planes;
+	struct plane *plane;
+	uint32_t i;
 
 	plane_ids = drmModeGetPlaneResources(swc.drm->fd);
 	if (!plane_ids) {
 		ERROR("Could not get DRM plane resources\n");
 		return false;
 	}
-	wl_list_init(&planes);
+	wl_list_init(&drm.planes);
 	for (i = 0; i < plane_ids->count_planes; ++i) {
 		plane = plane_new(plane_ids->planes[i]);
 		if (plane) {
-			wl_list_insert(&planes, &plane->link);
+			wl_list_insert(&drm.planes, &plane->link);
 		}
 	}
 	drmModeFreePlaneResources(plane_ids);
 
-	resources = drmModeGetResources(swc.drm->fd);
-	if (!resources) {
-		struct plane *p, *ptmp;
-
-		wl_list_for_each_safe(p, ptmp, &planes, link)
-			plane_destroy(p);
-		ERROR("Could not get DRM resources\n");
+	drm.timer = wl_event_loop_add_timer(swc.event_loop, &handle_timer, NULL);
+	if (!drm.timer || !scan(true)) {
 		return false;
 	}
-	for (i = 0; i < resources->count_connectors;
-	     ++i, drmModeFreeConnector(connector)) {
-		connector = drmModeGetConnector(swc.drm->fd, resources->connectors[i]);
-
-		if (connector->connection == DRM_MODE_CONNECTED) {
-			int crtc_index;
-
-			if (!find_available_crtc(resources, connector, taken_crtcs,
-			                         &crtc_index)) {
-				WARNING("Could not find CRTC for connector %d\n", i);
-				continue;
-			}
-
-			cursor_plane = NULL;
-			wl_list_for_each(plane, &planes, link)
-			{
-				if (plane->type == DRM_PLANE_TYPE_CURSOR &&
-				    plane->possible_crtcs & 1 << crtc_index) {
-					wl_list_remove(&plane->link);
-					cursor_plane = plane;
-					break;
-				}
-			}
-			if (!cursor_plane) {
-				WARNING("Could not find cursor plane for CRTC %d\n",
-				        crtc_index);
-			}
-
-			if (!(output = output_new(connector))) {
-				continue;
-			}
-
-			if (!(output->screen = screen_new(resources->crtcs[crtc_index], output, cursor_plane))) {
-				output_destroy(output);
-				continue;
-			}
-			output->screen->id = crtc_index;
-			taken_crtcs |= 1 << crtc_index;
-
-			wl_list_insert(screens, &output->screen->link);
-		}
+	drm.swc_listener.notify = &handle_swc_event;
+	wl_signal_add(&swc.event_signal, &drm.swc_listener);
+	connect_devd();
+	if (drm.devd < 0) {
+		wl_event_source_timer_update(drm.timer, POLL_MS);
 	}
-	drmModeFreeResources(resources);
-
 	return true;
 }
 

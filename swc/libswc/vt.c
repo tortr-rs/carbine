@@ -26,9 +26,12 @@ static struct {
 } vt;
 
 static bool
-create_screens(struct wl_list *screens)
+create_screens(void)
 {
-	return backend_create_screen(screens, vt.width, vt.height, "console");
+	struct mode mode = {0};
+
+	mode_initialize_simple(&mode, vt.width, vt.height, 60000);
+	return backend_create_screen(&mode, 1, 0, 0, "console") != NULL;
 }
 
 static int

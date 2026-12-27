@@ -96,6 +96,14 @@ compositor_initialize(void);
 void
 compositor_finalize(void);
 
+/* what screens are made and placed with, see screen.c */
+bool
+compositor_add_screen(struct screen *screen);
+void
+compositor_leave_screen(struct screen *screen);
+void
+compositor_place_screens(void);
+
 /* paint what is due now, whatever the display is doing */
 void
 compositor_flush(void);

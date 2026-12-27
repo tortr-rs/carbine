@@ -44,6 +44,7 @@ struct window {
 
 	struct compositor_view *view;
 	struct view_handler view_handler;
+	struct wl_list link;
 	bool managed;
 	bool focused;
 	uint32_t state;

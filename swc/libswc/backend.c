@@ -16,23 +16,18 @@ backend_initialize(void)
 	return (!getenv("SWC_VT") && drm_initialize()) || vt_initialize();
 }
 
-bool
-backend_create_screen(struct wl_list *screens, uint32_t width, uint32_t height,
-                      const char *name)
+struct screen *
+backend_create_screen(const struct mode *modes, size_t n, uint32_t mm_width,
+                      uint32_t mm_height, const char *name)
 {
 	struct output *output;
 	struct screen *screen;
 
-	if (!(output = output_new_fb(width, height, name)))
-		return false;
-	if (!(screen = screen_new(0, output, NULL))) {
+	if (!(output = output_new_fb(modes, n, mm_width, mm_height, name)))
+		return NULL;
+	if (!(screen = screen_new(0, output, NULL)))
 		output_destroy(output);
-		return false;
-	}
-	screen->id = 0;
-	output->screen = screen;
-	wl_list_insert(screens, &screen->link);
-	return true;
+	return screen;
 }
 
 static int

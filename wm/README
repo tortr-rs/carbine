@@ -37,6 +37,8 @@ FILES
 
 	main.c		start, bar and dock, cursors
 	win.c		apps, windows, focus, the pointer
+	screens.c	where the screens are and in which mode, from the
+			settings; the windows go along
 	frame.c		the whole look: title bars, shadows, wallpaper, the app
 			switcher, names in the spread; sizes and colours at its top
 	spread.c	animation, all windows side by side
@@ -61,7 +63,11 @@ each is answered by a line, "ok" or "error" and why, once it is done:
 	key down|up|tap NAME	xkb names without Shift: a, Tab, F3, grave,
 				Super_L, Shift_L, Control_L, Up, Return
 	swipe up|down		three fingers
-	shot FILE.png		what the screen would show now
+	shot FILE.png [SCREEN]	what the screen, or the main one, would show now
+	plug SCREEN		one more, as below
+	unplug NAME		never the last one
+	screens			for each, the main one first: NAME WxH@HZ, its mode,
+				x y width height and scale, "mirror" if it is one
 	windows			"ok" and for each window that is shown, topmost
 				first, "title" x y width height; (contents,
 				without the title bar)
@@ -70,6 +76,11 @@ each is answered by a line, "ok" or "error" and why, once it is done:
 				asked; a size is one that a client was asked for
 				while its window was resized, up to when it was drawn
 	quit
+
+SWC_HEADLESS may name several screens with their modes, the best one first, and
+their size in millimetres:
+
+	SWC_HEADLESS='eDP-1=2304x1440,1152x720:258x161 HDMI-A-1=1920x1080@60'
 
 One connection can send many lines, and one line at a time is fine as well:
 

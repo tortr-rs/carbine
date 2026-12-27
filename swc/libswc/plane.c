@@ -172,5 +172,7 @@ error0:
 void
 plane_destroy(struct plane *plane)
 {
+	wl_list_remove(&plane->swc_listener.link);
+	wl_list_remove(&plane->link);
 	free(plane);
 }

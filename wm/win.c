@@ -356,13 +356,13 @@ win_unlock(void)
 	kept = NULL;
 }
 
-static void
-fill(struct win *w)
+void
+win_fill(struct win *w)
 {
-	struct swc_rectangle r = screen->usable_geometry;
+	struct swc_rectangle r = w->on->usable_geometry;
 
 	if (w->full)
-		r = screen->geometry;
+		r = w->on->geometry;
 	else if (w->bar) {
 		r.y += TITLE;
 		r.height -= TITLE;
@@ -373,8 +373,11 @@ fill(struct win *w)
 static void
 set_size(struct win *w, int zoomed, int full)
 {
-	struct swc_rectangle *u = &screen->usable_geometry, from = win_outer(w), to;
+	struct swc_rectangle *u, from = win_outer(w), to;
 
+	if (!w->zoomed && !w->full)
+		w->on = win_screen(w);
+	u = &w->on->usable_geometry;
 	if (!w->zoomed && !w->full) {
 		swc_window_get_geometry(w->swc, &w->back);
 		w->back.width = MIN(w->back.width, u->width);
@@ -386,12 +389,12 @@ set_size(struct win *w, int zoomed, int full)
 	swc_window_set_state(w->swc, (zoomed ? SWC_WINDOW_MAXIMIZED : 0) |
 	    (full ? SWC_WINDOW_FULLSCREEN : 0));
 	if (zoomed || full)
-		fill(w);
+		win_fill(w);
 	else
 		swc_window_set_geometry(w->swc, &w->back);
 	if (!win_shown(w) || spreading)
 		return;
-	to = full ? screen->geometry : zoomed ? *u : w->back;
+	to = full ? w->on->geometry : zoomed ? *u : w->back;
 	if (!full && !zoomed && w->bar) {
 		to.y -= TITLE;
 		to.height += TITLE;
@@ -407,18 +410,20 @@ win_zoom(struct win *w)
 }
 
 void
-usable_changed(void *data)
+win_usable(struct swc_screen *s)
 {
 	struct swc_rectangle o;
 	struct win *w;
 
 	wl_list_for_each(w, &wins, link) {
+		if (win_screen(w) != s)
+			continue;
 		o = win_outer(w);
 		if (w->zoomed || w->full)
-			fill(w);
-		else if (o.y < screen->usable_geometry.y)	/* the bar came later */
+			win_fill(w);
+		else if (o.y < s->usable_geometry.y)	/* the bar came later */
 			swc_window_set_position(w->swc, o.x,
-			    screen->usable_geometry.y + (w->bar ? TITLE : 0));
+			    s->usable_geometry.y + (w->bar ? TITLE : 0));
 	}
 }
 
@@ -511,10 +516,12 @@ static void
 w_moving(void *data, int32_t *x, int32_t *y)
 {
 	struct win *w = data;
-	struct swc_rectangle o = win_outer(w), *u = &screen->usable_geometry;
+	struct swc_rectangle o = win_outer(w), *u = &pointer_screen()->usable_geometry;
+	int x1, x2;
 
+	screens_box(&x1, &x2);
 	*y = MAX(MIN(*y, u->y + (int)u->height - 4), u->y + (w->bar ? TITLE : 0));
-	*x = MAX(MIN(*x, u->x + (int)u->width - 60), u->x + 60 - (int)o.width);
+	*x = MAX(MIN(*x, x2 - 60), x1 + 60 - (int)o.width);
 	w->zoomed = 0;
 }
 
@@ -571,16 +578,17 @@ static void
 place(struct win *w)
 {
 	static int step;
-	struct swc_rectangle o = win_outer(w), p, *u = &screen->usable_geometry;
-	struct win *parent;
+	struct swc_rectangle o = win_outer(w), p, *u;
+	struct win *parent = w->swc->parent ? win_of(w->swc->parent) : NULL;
 	int x, y, top = w->bar ? TITLE : 0;
 
+	u = &(parent ? win_screen(parent) : pointer_screen())->usable_geometry;
 	if (o.width > u->width || o.height > u->height) {
 		o.width = MIN(o.width, u->width);
 		o.height = MIN(o.height, u->height);
 		swc_window_set_size(w->swc, o.width, o.height - top);
 	}
-	if (w->swc->parent && (parent = win_of(w->swc->parent))) {
+	if (parent) {
 		p = win_outer(parent);
 		x = p.x + ((int)p.width - (int)o.width) / 2;
 		y = p.y + MIN(((int)p.height - (int)o.height) / 3, 80);
@@ -602,6 +610,7 @@ win_new(struct swc_window *s)
 
 	w->swc = s;
 	w->id = ++lastid;
+	w->on = screen;
 	wl_list_insert(&wins, &w->link);
 	join(w, app_find(s));
 	swc_window_set_handler(s, &handler, w);

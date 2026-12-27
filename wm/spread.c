@@ -116,9 +116,9 @@ by_x(const void *a, const void *b)
 /* As big as they go in equal cells, in the order they lie on the screen; those
  * of a row stand on one line. */
 static double
-arrange(struct win **v, int n, int rows)
+arrange(struct win **v, int n, int rows, const struct swc_rectangle *u)
 {
-	struct swc_rectangle *u = &screen->usable_geometry, o;
+	struct swc_rectangle o;
 	int cols = (n + rows - 1) / rows, cw = u->width / cols, ch = u->height / rows;
 	int r, i, k, m, tall;
 	double s, sum = 0;
@@ -147,13 +147,35 @@ arrange(struct win **v, int n, int rows)
 	return sum;
 }
 
+static void
+spread_on(struct swc_screen *s)
+{
+	struct win *w, **v = calloc(wl_list_length(&wins), sizeof(*v));
+	double sum, most = 0;
+	int n = 0, rows, best = 1;
+
+	if (!v)
+		abort();
+	wl_list_for_each(w, &wins, link)
+		if (win_shown(w) && win_screen(w) == s)
+			v[n++] = w;
+	for (rows = 1; rows <= n; rows++)
+		if ((sum = arrange(v, n, rows, &s->usable_geometry)) > most) {
+			most = sum;
+			best = rows;
+		}
+	if (n > 0)
+		arrange(v, n, best, &s->usable_geometry);
+	free(v);
+}
+
 void
 spread(int on)
 {
 	struct swc_rectangle from;
-	struct win *w, **v;
-	double sum, most = 0;
-	int n = 0, rows, best = 1;
+	struct win *w;
+	struct scr *s;
+	int n = 0;
 
 	if (on == -1)
 		on = !spreading;
@@ -170,20 +192,10 @@ spread(int on)
 	dimfrom = dim;
 	dim += on ? 1 : -1;
 	swc_set_dim(dim);
-	if (on) {
-		v = calloc(n, sizeof(*v));
-		n = 0;
-		wl_list_for_each(w, &wins, link)
-			if (win_shown(w))
-				v[n++] = w;
-		for (rows = 1; rows <= n; rows++)
-			if ((sum = arrange(v, n, rows)) > most) {
-				most = sum;
-				best = rows;
-			}
-		arrange(v, n, best);
-		free(v);
-	}
+	if (on)
+		wl_list_for_each(s, &screens, link)
+			if (!s->mirror)
+				spread_on(s->swc);
 	wl_list_for_each(w, &wins, link) {
 		if (!win_shown(w))
 			continue;

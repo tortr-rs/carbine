@@ -33,11 +33,34 @@ static const struct zxdg_output_v1_interface output_impl = {
 };
 
 static void
+send_place(struct output *output, struct wl_resource *resource)
+{
+	struct swc_rectangle *geom = &output->screen->base.geometry;
+
+	zxdg_output_v1_send_logical_position(resource, geom->x, geom->y);
+	zxdg_output_v1_send_logical_size(resource, geom->width, geom->height);
+}
+
+/* wl_output.done follows. */
+void
+xdg_output_changed(struct output *output)
+{
+	struct wl_resource *resource;
+
+	wl_resource_for_each(resource, &output->xdg_resources)
+	{
+		send_place(output, resource);
+		if (wl_resource_get_version(resource) < 3) {
+			zxdg_output_v1_send_done(resource);
+		}
+	}
+}
+
+static void
 get_output(struct wl_client *client, struct wl_resource *resource, uint32_t id, struct wl_resource *output_resource)
 {
 	struct output *output =
 	    wl_resource_get_user_data(output_resource);
-	struct swc_rectangle *geom = &output->screen->base.geometry;
 	struct wl_resource *wl_output_resource;
 
 	resource = wl_resource_create(client, &zxdg_output_v1_interface, wl_resource_get_version(resource), id);
@@ -46,9 +69,14 @@ get_output(struct wl_client *client, struct wl_resource *resource, uint32_t id, 
 		return;
 	}
 
-	wl_resource_set_implementation(resource, &output_impl, NULL, NULL);
-	zxdg_output_v1_send_logical_position(resource, geom->x, geom->y);
-	zxdg_output_v1_send_logical_size(resource, geom->width, geom->height);
+	wl_resource_set_implementation(resource, &output_impl, output,
+	                               &remove_resource);
+	wl_list_init(wl_resource_get_link(resource));
+	if (!output) {
+		return;
+	}
+	wl_list_insert(&output->xdg_resources, wl_resource_get_link(resource));
+	send_place(output, resource);
 	if (wl_resource_get_version(resource) >= 2) {
 		zxdg_output_v1_send_name(resource, output->name);
 		zxdg_output_v1_send_description(resource, output->name);

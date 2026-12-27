@@ -23,7 +23,6 @@
 #include "carbine.h"
 
 struct wl_display *server;
-struct swc_screen *screen;
 
 /* The bar, the dock and, while locked, the lock: started again if they end. */
 static struct part {
@@ -304,19 +303,6 @@ client_cursor(const char *name)
 	swc_set_cursor(load(name));
 }
 
-static void
-new_screen(struct swc_screen *s)
-{
-	static const struct swc_screen_handler h = {
-		.usable_geometry_changed = usable_changed,
-	};
-
-	if (!screen)			/* shortcut: windows, bar and dock use the
-					   first screen only, until there are two */
-		screen = s;
-	swc_screen_set_handler(s, &h, NULL);
-}
-
 /* every input device, to apply the settings again */
 static struct libinput_device **devices;
 static size_t ndevices;
@@ -382,7 +368,7 @@ settings_reload(void)
 	keyboard();
 	for (i = 0; i < ndevices; i++)
 		configure(devices[i]);
-	wallpaper();
+	screens_reload();
 	shell_reload();
 }
 
@@ -393,7 +379,7 @@ swipe(int direction)
 }
 
 static const struct swc_manager manager = {
-	.new_screen = new_screen,
+	.new_screen = screen_come,
 	.new_window = win_new,
 	.new_device = new_device,
 	.remove_device = remove_device,
@@ -454,6 +440,7 @@ main(int argc, char *argv[])
 	    getenv("DISPLAY") ? getenv("DISPLAY") : "");
 	swc_set_default_cursor(load("default"));
 	look_init();
+	screens_reload();
 	for (i = 0; i < nitems(parts); i++) {
 		parts[i].timer = wl_event_loop_add_timer(loop, start, &parts[i]);
 		start(&parts[i]);

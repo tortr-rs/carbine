@@ -58,6 +58,8 @@ struct screen {
 		struct plane *cursor;
 	} planes;
 
+	bool mirror; /* of the first screen */
+
 	struct wl_list outputs;
 	struct wl_list modifiers;
 	struct wl_list link;
@@ -68,10 +70,19 @@ screens_initialize(void);
 void
 screens_finalize(void);
 
+/* It joins swc.screens, to the right of the others, and owns the output. */
 struct screen *
 screen_new(uint32_t crtc, struct output *output, struct plane *cursor_plane);
+/* It was unplugged; there must be another one. The cursor plane is given up. */
 void
-screen_destroy(struct screen *screen);
+screen_remove(struct screen *screen);
+
+struct output *
+screen_output(struct screen *screen);
+
+/* The plane that shows the cursor there, or NULL if it is painted. */
+struct plane *
+screen_cursor_plane(struct screen *screen);
 
 static inline uint32_t
 screen_mask(struct screen *screen)

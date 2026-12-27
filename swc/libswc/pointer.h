@@ -83,7 +83,7 @@ pointer_finalize(struct pointer *pointer);
 void
 pointer_set_focus(struct pointer *pointer, struct compositor_view *view);
 void
-pointer_set_region(struct pointer *pointer, pixman_region32_t *region);
+pointer_place_screens(struct pointer *pointer);
 void
 pointer_set_cursor(struct pointer *pointer, uint32_t id);
 

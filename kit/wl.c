@@ -30,12 +30,13 @@ struct ktimer {
 	struct ktimer *next;
 };
 struct watch { int fd; void (*f)(int, void *); void *u; };
-struct output { struct wl_output *wl; uint32_t name; int scale, w, h; char id[32]; struct output *next; };
 
 struct wl_display *dpy;
 struct wl_compositor *compositor;
 struct desk_app_v1 *desk;
 struct seat seat;
+struct kscreen *k_screens;
+void (*k_screenschanged)(void);
 
 static struct xdg_wm_base *wmbase;
 static struct wl_shm *shm;
@@ -44,7 +45,6 @@ static struct zxdg_decoration_manager_v1 *decoman;
 static struct wp_cursor_shape_manager_v1 *shapes;
 static struct wp_cursor_shape_device_v1 *shape;
 static struct wl_data_device_manager *dataman;
-static struct output *outputs;
 static struct ksurf *surfs;
 static struct ktimer *timers;
 static struct watch *watches;
@@ -339,12 +339,12 @@ surf_setscale(struct ksurf *s, int n)
 	surf_dirty(s, 0, 0, s->w, s->h);
 }
 
-static struct output *
+static struct kscreen *
 out_find(struct wl_output *wl)
 {
-	struct output *o;
+	struct kscreen *o;
 
-	for (o = outputs; o && o->wl != wl; o = o->next)
+	for (o = k_screens; o && o->wl != wl; o = o->next)
 		;
 	return o;
 }
@@ -354,7 +354,7 @@ static void
 surf_enter(void *u, struct wl_surface *wl, struct wl_output *out)
 {
 	struct ksurf *s = u;
-	struct output *o = out_find(out);
+	struct kscreen *o = out_find(out);
 
 	s->out = out;
 	if (o && wl_surface_get_version(wl) < WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION)
@@ -375,7 +375,7 @@ surf_new(void (*draw)(struct ksurf *, cairo_t *))
 	struct ksurf *s = xmalloc(sizeof *s);
 
 	s->wl = wl_compositor_create_surface(compositor);
-	s->scale = outputs ? outputs->scale : 1;
+	s->scale = k_screens ? k_screens->scale : 1;
 	s->draw = draw;
 	s->next = surfs;
 	surfs = s;
@@ -622,12 +622,20 @@ k_resize(struct kwin *win, int w, int h)
 struct kwin *
 k_layer(const char *name, int layer, int edges, int w, int h, int zone, int keyboard)
 {
+	return k_layer_on(NULL, name, layer, edges, w, h, zone, keyboard);
+}
+
+struct kwin *
+k_layer_on(struct kscreen *on, const char *name, int layer, int edges, int w, int h, int zone,
+    int keyboard)
+{
 	struct kwin *win = win_new(w, h);
 	struct ksurf *s = win->s;
 
 	if (layershell == NULL)
 		errx(1, "the compositor has no layer shell");
-	s->layer = zwlr_layer_shell_v1_get_layer_surface(layershell, s->wl, NULL, layer, name);
+	s->layer = zwlr_layer_shell_v1_get_layer_surface(layershell, s->wl,
+	    on ? on->wl : NULL, layer, name);
 	zwlr_layer_surface_v1_add_listener(s->layer, &layer_listener, s);
 	zwlr_layer_surface_v1_set_anchor(s->layer, edges);
 	zwlr_layer_surface_v1_set_keyboard_interactivity(s->layer, keyboard);
@@ -658,21 +666,24 @@ k_input(struct kwin *win, int x, int y, int w, int h)
 const char *
 k_output(struct kwin *win)
 {
-	struct output *o = win->s->out ? out_find(win->s->out) : outputs;
+	struct kscreen *o = win->s->out ? out_find(win->s->out) : k_screens;
 
-	return o ? o->id : "";
+	return o ? o->name : "";
 }
 
 int
 k_resolution(struct kwin *win, int *w, int *h)
 {
-	struct output *o = win->s->out ? out_find(win->s->out) : outputs;
+	struct kscreen *o = win->s->out ? out_find(win->s->out) : k_screens;
+	int i;
 
-	if (!o || !o->w)
-		return 0;
-	*w = o->w;
-	*h = o->h;
-	return 1;
+	for (i = 0; o && i < o->nmodes; i++)
+		if (o->modes[i].now) {
+			*w = o->modes[i].w;
+			*h = o->modes[i].h;
+			return 1;
+		}
+	return 0;
 }
 
 void
@@ -1094,24 +1105,69 @@ static const struct wl_seat_listener seat_listener = { seat_caps, seat_name };
 
 /* globals */
 
-static void out_geom(void *u, struct wl_output *o, int32_t x, int32_t y, int32_t w, int32_t h,
-    int32_t sub, const char *make, const char *model, int32_t tr) {}
 static void
-out_mode(void *u, struct wl_output *o, uint32_t f, int32_t w, int32_t h, int32_t r)
+out_geom(void *u, struct wl_output *wl, int32_t x, int32_t y, int32_t w, int32_t h,
+    int32_t sub, const char *make, const char *model, int32_t tr)
 {
-	if (f & WL_OUTPUT_MODE_CURRENT) {
-		((struct output *)u)->w = w;
-		((struct output *)u)->h = h;
-	}
+	struct kscreen *o = u;
+
+	o->wmm = w;
+	o->hmm = h;
 }
-static void out_done(void *u, struct wl_output *o) {}
-static void out_scale(void *u, struct wl_output *o, int32_t n) { ((struct output *)u)->scale = n; }
+
+/* all of them at first, later the one it changes to */
+static void
+out_mode(void *u, struct wl_output *wl, uint32_t f, int32_t w, int32_t h, int32_t hz)
+{
+	struct kscreen *o = u;
+	struct kmode *m = NULL;
+	int i, now = (f & WL_OUTPUT_MODE_CURRENT) != 0;
+
+	for (i = 0; i < o->nmodes; i++) {
+		if (o->modes[i].w == w && o->modes[i].h == h && o->modes[i].hz == hz)
+			m = &o->modes[i];
+		if (now)
+			o->modes[i].now = 0;
+	}
+	if (m == NULL) {
+		if ((m = reallocarray(o->modes, o->nmodes + 1, sizeof *m)) == NULL)
+			err(1, NULL);
+		o->modes = m;
+		m += o->nmodes++;
+	}
+	*m = (struct kmode){ w, h, hz, (f & WL_OUTPUT_MODE_PREFERRED) != 0, now };
+}
+
+static void
+out_done(void *u, struct wl_output *wl)
+{
+	if (k_screenschanged)
+		k_screenschanged();
+}
+
+/* the surfaces on it get no new enter */
+static void
+out_scale(void *u, struct wl_output *wl, int32_t n)
+{
+	struct kscreen *o = u;
+	struct ksurf *s;
+
+	if (o->scale == n)
+		return;
+	o->scale = n;
+	for (s = surfs; s; s = s->next)
+		if (!s->dead && s->out == wl)
+			surf_enter(s, s->wl, wl);
+}
+
 static void out_desc(void *u, struct wl_output *o, const char *s) {}
 
 static void
-out_name(void *u, struct wl_output *o, const char *s)
+out_name(void *u, struct wl_output *wl, const char *s)
 {
-	strlcpy(((struct output *)u)->id, s, sizeof ((struct output *)u)->id);
+	struct kscreen *o = u;
+
+	strlcpy(o->name, s, sizeof o->name);
 }
 
 static const struct wl_output_listener out_listener = {
@@ -1129,7 +1185,7 @@ static const struct xdg_wm_base_listener wm_listener = { wm_ping };
 static void
 reg_global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uint32_t v)
 {
-	struct output *o;
+	struct kscreen *o;
 	size_t i;
 	const struct {
 		const struct wl_interface *i;
@@ -1153,10 +1209,10 @@ reg_global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uin
 	if (strcmp(iface, "wl_output") == 0) {
 		o = xmalloc(sizeof *o);
 		o->wl = wl_registry_bind(r, name, &wl_output_interface, MIN(v, 4));
-		o->name = name;
+		o->id = name;
 		o->scale = 1;
-		o->next = outputs;
-		outputs = o;
+		o->next = k_screens;
+		k_screens = o;
 		wl_output_add_listener(o->wl, &out_listener, o);
 	}
 }
@@ -1164,17 +1220,20 @@ reg_global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uin
 static void
 reg_gone(void *u, struct wl_registry *r, uint32_t name)
 {
-	struct output *o, **p;
+	struct kscreen *o, **p;
 	struct ksurf *s;
 
-	for (p = &outputs; (o = *p); p = &o->next)
-		if (o->name == name) {
+	for (p = &k_screens; (o = *p); p = &o->next)
+		if (o->id == name) {
 			for (s = surfs; s; s = s->next)
 				if (s->out == o->wl)
 					s->out = NULL;
 			*p = o->next;
 			wl_output_destroy(o->wl);
+			free(o->modes);
 			free(o);
+			if (k_screenschanged)
+				k_screenschanged();
 			return;
 		}
 }

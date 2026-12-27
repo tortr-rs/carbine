@@ -44,6 +44,16 @@ main(void)
 	assert(k_confset("last", "6") == 0 && k_confset("word", NULL) == 0);
 	k_confload();
 	assert(k_confnum("last", 0, 0, 9) == 6 && !k_conf("word") && k_conf("pic"));
+	{
+		const char *const v[] = { "HDMI-A-2", "eDP-1", "DP-1" };
+		int o[3];
+
+		assert(k_screenorder(v, 3, o) == 1 && o[0] == 1 && o[1] == 2 && o[2] == 0);
+		assert(k_screenorder(v, 1, o) == 0 && o[0] == 0);
+		assert(k_confset("screens.main", "DP-1") == 0);
+		assert(k_confset("screens.order", "HDMI-A-2 HDMI-A-1  gone DP-1 DP-1") == 0);
+		assert(k_screenorder(v, 3, o) == 2 && o[0] == 0 && o[1] == 2 && o[2] == 1);
+	}
 	unlink(file);
 	rmdir(sub);
 	assert(rmdir(dir) == 0);	/* no temporary file left */

@@ -238,6 +238,21 @@ int	k_nwins(void);
 struct kwin *k_layer(const char *name, int layer, int edges, int w, int h,
 	    int zone, int keyboard);
 void	k_layer_size(struct kwin *, int w, int h, int zone);
+
+struct kmode { int w, h, hz, best, now; };	/* hz: of a thousandth, as 59940 */
+struct kscreen {
+	char	name[32];		/* "eDP-1" */
+	int	scale, wmm, hmm, nmodes;	/* wmm hmm: 0 if it does not say */
+	struct kmode *modes;
+	struct kscreen *next;
+	struct wl_output *wl;
+	uint32_t id;
+};
+extern struct kscreen *k_screens;	/* in no order, see k_screenorder() */
+extern void (*k_screenschanged)(void);	/* one came, went or changed */
+/* a layer that goes when its screen does; the others move to another one */
+struct kwin *k_layer_on(struct kscreen *, const char *name, int layer, int edges,
+	    int w, int h, int zone, int keyboard);
 void	k_input(struct kwin *, int x, int y, int w, int h);	/* rest lets clicks through */
 const char *k_output(struct kwin *);	/* "eDP-1"; "" if unknown */
 int	k_resolution(struct kwin *, int *w, int *h);	/* of its screen; 0: unknown */
@@ -284,6 +299,8 @@ void	k_confload(void);
 const char *k_conf(const char *key);		/* NULL: not set */
 int	k_confnum(const char *key, int def, int min, int max);
 int	k_confset(const char *key, const char *value);
+/* order: which of names is where, left to right; the return value: which is the main one */
+int	k_screenorder(const char *const names[], int n, int order[]);
 enum { KBOLD = 1, KSMALL = 2, KLARGE = 4, KMONO = 8, KCENTER = 16, KRIGHT = 32,
 	KWRAP = 64, KDIM = 128, KMEDIUM = 256 };
 enum kcolor { KC_BG, KC_BASE, KC_SIDE, KC_LINE, KC_TEXT, KC_DIM, KC_ACCENT,

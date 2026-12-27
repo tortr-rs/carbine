@@ -112,6 +112,52 @@ if [ -x "$out/term/barrel" ]; then	# it keeps to whole cells, so many sizes chan
 fi
 kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }
 
+# More than one screen.
+kill $pid; wait $pid 2>/dev/null
+export XDG_CONFIG_HOME=$dir/conf
+unset CARBINE_SETTINGS
+up() {
+	i=0
+	until [ -n "$(top 2>/dev/null)" ]; do
+		i=$((i + 1)); [ $i -gt 50 ] && break; sleep .1
+	done
+	sleep 1.5
+}
+ask() { echo "$1" | nc -NU $dir/swc-test | sed 's/^ok //; s/; $//'; }
+isnow() {
+	sleep .5
+	if [ "$2" = "$3" ]; then echo "ok	$1"; else echo "NOT	$1: \"$2\", not \"$3\""; bad=1; fi
+}
+SWC_HEADLESS='HDMI-A-1=1280x1024 eDP-1=1366x768:310x174' "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
+pid=$!
+up
+isnow 'two screens, the panel first' "$(ask screens)" \
+    'eDP-1 1366x768@60 0 0 1366 768 1; HDMI-A-1 1280x1024@60 1366 0 1280 1024 1'
+set -- $(top); y=$2 w=$3 h=$4
+say "move $(($1 + 200)) $(($2 - 11))" 'button down' 'move 900 100' 'move 1700 300' 'button up' >/dev/null
+is 'a window goes to the other screen' "1500 311 $w $h"
+say 'move 1557 300' 'button click' >/dev/null; sleep .7
+set -- $(top)
+isnow 'and zooms there' "$1 $3 $(($2 + $4))" '1366 1280 1024'
+say 'plug DP-1=1920x1080' >/dev/null; sleep .7
+isnow 'a screen comes, by its name' "$(ask screens)" \
+    'eDP-1 1366x768@60 0 0 1366 768 1; DP-1 1920x1080@60 1366 0 1920 1080 1; HDMI-A-1 1280x1024@60 3286 0 1280 1024 1'
+set -- $(top)
+isnow 'the zoomed window goes along with its own' "$1 $3 $(($2 + $4))" '3286 1280 1024'
+say 'unplug HDMI-A-1' >/dev/null; sleep .7
+set -- $(top)
+if [ "$1 $3" = '0 1366' ] && [ $(($2 + $4)) -lt 768 ]; then echo 'ok	its screen goes: it fills the main one'; else
+	echo "NOT	its screen goes: $*"; bad=1; fi
+say 'move 57 34' 'button click' >/dev/null; sleep .7
+set -- $(top)
+if [ $1 -ge 0 ] && [ $(($1 + $3)) -le 1366 ] && [ $3 = $w ]; then echo 'ok	and gets its size back there'; else
+	echo "NOT	unzoomed: $*"; bad=1; fi
+say 'unplug eDP-1' >/dev/null; sleep .7
+set -- $(top)
+if [ $2 -gt 40 ] && [ "$3 $4" = "$w $h" ]; then echo 'ok	the main one goes, bar and all come over'; else
+	echo "NOT	the main one goes: $*"; bad=1; fi
+isnow 'the last one stays' "$(ask 'unplug DP-1')" 'error that is the only one'
+
 # The lock, in the build that takes a checker which is not setuid.
 if [ -x "$out/locktest/carbine" ]; then
 	kill $pid; wait $pid 2>/dev/null
@@ -123,13 +169,6 @@ if [ -x "$out/locktest/carbine" ]; then
 	rm $dir/ran
 	ok() {
 		if eval "$2"; then echo "ok	$1"; else echo "NOT	$1"; bad=1; fi
-	}
-	up() {
-		i=0
-		until [ -n "$(top 2>/dev/null)" ]; do
-			i=$((i + 1)); [ $i -gt 50 ] && break; sleep .1
-		done
-		sleep 1.5
 	}
 	type() {
 		for c; do say "key tap $c" >/dev/null; done
@@ -177,10 +216,14 @@ if [ -x "$out/locktest/carbine" ]; then
 		$dir/bin/carbine -l $p >$dir/log 2>&1 &
 		pid=$!
 		sleep 3
-		say "shot $dir/$(basename $p).png" >/dev/null
+		say "shot $dir/$(basename $p).png" 'plug DP-9=1440x900' >/dev/null
+		sleep .7
+		say "shot $dir/$(basename $p)9.png DP-9" >/dev/null
 		l=$(child sleep)
 		kill $pid $l; wait $pid 2>/dev/null
 	done
 	ok 'no window contents are shown' 'cmp -s $dir/demo.png $dir/true.png'
+	ok 'nor on a screen plugged in while locked' \
+	    'cmp -s $dir/demo9.png $dir/true9.png && cmp -s $dir/demo9.png $dir/true.png'
 fi
 exit $bad

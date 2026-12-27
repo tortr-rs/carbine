@@ -54,6 +54,9 @@ bool
 primary_plane_initialize(struct primary_plane *plane, uint32_t crtc,
                          struct mode *mode, uint32_t *connectors,
                          uint32_t num_connectors);
+/* From the next frame on, which must be a whole one. */
+bool
+primary_plane_set_mode(struct primary_plane *plane, const struct mode *mode);
 void
 primary_plane_finalize(struct primary_plane *plane);
 int

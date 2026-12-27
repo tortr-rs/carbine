@@ -42,6 +42,7 @@
 
 static const struct swc_window_handler null_handler;
 static struct window *focused;
+static struct wl_list windows = {&windows, &windows};
 static struct {
 	struct compositor_view *view;
 	struct wl_listener destroy_listener;
@@ -108,15 +109,22 @@ window_override_focus(unsigned kind, struct compositor_view *view)
 	update_keyboard_focus();
 }
 
-/* A fullscreen window is above the panels while it has the focus. */
+/* A fullscreen window is above the panels until another one on its screen, or
+ * none at all, has the focus. */
 static void
-update_layer(struct window *window)
+update_layers(void)
 {
-	if (window) {
-		compositor_view_set_stack_layer(
-		    window->view, window == focused && window->state & SWC_WINDOW_FULLSCREEN
-		                      ? STACK_LAYER_OVERLAY
-		                      : STACK_LAYER_NORMAL);
+	struct window *window;
+
+	wl_list_for_each(window, &windows, link)
+	{
+		if (window == focused && window->state & SWC_WINDOW_FULLSCREEN) {
+			compositor_view_set_stack_layer(window->view,
+			                                STACK_LAYER_OVERLAY);
+		} else if (!(window->state & SWC_WINDOW_FULLSCREEN) || !focused ||
+		           focused->view->base.screens & window->view->base.screens) {
+			compositor_view_set_stack_layer(window->view, STACK_LAYER_NORMAL);
+		}
 	}
 }
 
@@ -129,8 +137,7 @@ swc_window_focus(struct swc_window *base)
 		return;
 	}
 	focused = window;
-	update_layer(old);
-	update_layer(window);
+	update_layers();
 	/* The new one first: if both are X11 windows, the X focus must not go
 	 * through none. */
 	if (window) {
@@ -533,7 +540,7 @@ swc_window_set_state(struct swc_window *base, uint32_t state)
 
 	if (window->state != state) {
 		window->state = state;
-		update_layer(window);
+		update_layers();
 		if (window->impl->set_state) {
 			window->impl->set_state(window);
 		}
@@ -573,6 +580,7 @@ window_initialize(struct window *window, const struct window_impl *impl,
 	    .button = handle_button,
 	};
 	wl_list_insert(&window->view->base.handlers, &window->view_handler.link);
+	wl_list_insert(&windows, &window->link);
 
 	return true;
 }
@@ -584,6 +592,7 @@ window_finalize(struct window *window)
 	end_interaction(&window->move.interaction, NULL);
 	end_interaction(&window->resize.interaction, NULL);
 	wl_list_remove(&window->view_handler.link);
+	wl_list_remove(&window->link);
 	window->view->window = NULL;
 	compositor_view_destroy(window->view);
 	free(window->base.title);
