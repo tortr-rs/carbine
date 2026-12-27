@@ -111,6 +111,25 @@ handle_data_device_event(struct wl_listener *listener, void *data)
 	}
 }
 
+/* shortcut: a second keyboard's lights follow at its own next key; keep a list
+ * of keyboards here if that is ever seen */
+static void
+update_leds(struct libinput_device *device, struct xkb_state *state)
+{
+	enum libinput_led leds = 0;
+
+	if (xkb_state_led_name_is_active(state, XKB_LED_NAME_CAPS) > 0) {
+		leds |= LIBINPUT_LED_CAPS_LOCK;
+	}
+	if (xkb_state_led_name_is_active(state, XKB_LED_NAME_NUM) > 0) {
+		leds |= LIBINPUT_LED_NUM_LOCK;
+	}
+	if (xkb_state_led_name_is_active(state, XKB_LED_NAME_SCROLL) > 0) {
+		leds |= LIBINPUT_LED_SCROLL_LOCK;
+	}
+	libinput_device_led_update(device, leds);
+}
+
 static int
 handle_libinput_data(int fd, uint32_t mask, void *data);
 
@@ -305,6 +324,8 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 			key = libinput_event_keyboard_get_key(event.k);
 			state = libinput_event_keyboard_get_key_state(event.k);
 			keyboard_handle_key(seat->base.keyboard, time, key, state);
+			update_leds(libinput_event_get_device(generic_event),
+			            seat->base.keyboard->xkb.state);
 			break;
 		case LIBINPUT_EVENT_POINTER_MOTION:
 			event.p = libinput_event_get_pointer_event(generic_event);
