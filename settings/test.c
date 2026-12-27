@@ -50,6 +50,15 @@ bluetooth(void)
 	    "[ $(grep -c bdaddr h) = 1 ] && grep -q 9999 h && grep -q keep h && grep -q $a d && "
 	    "sh -c \"$F\" x $a '' h d >/dev/null && [ \"$(cat h)\" = keep ] && [ ! -s d ]");
 	is("pairing writes one entry, forgetting takes it away", system(line) == 0);
+	/* with sysrc and without: stand-ins only, on a PATH where the real ones are not */
+	setenv("C", cups_start, 1);
+	snprintf(line, sizeof line, "cd $T || exit; rm sysrc; for c in service svc; do "
+	    "printf '#!/bin/sh\\necho ${0##*/} $* >>log\\n' >$c; chmod +x $c; done; "
+	    "PATH=$T:/bin:/usr/bin; sh -c \"$C\" && sh -c \"$S\" x 00:11:22:33:44:55 1234 h d >/dev/null; "
+	    "grep -qx 'svc enable cupsd' log && grep -qx 'service cupsd start' log && "
+	    "grep -qx 'svc enable hcsecd bthidd' log && rm log && "
+	    "cp svc sysrc && sh -c \"$C\" && grep -qx 'sysrc cupsd_enable=YES' log && ! grep -q ^svc log");
+	is("services, with sysrc and with svc", system(line) == 0);
 	snprintf(line, sizeof line, "rm -r %s", dir);
 	system(line);
 }

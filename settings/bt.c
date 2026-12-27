@@ -15,13 +15,19 @@
 		"cat \"$1.new\" >\"$1\" && rm \"$1.new\"; }\n"
 #define RESTART	"service hcsecd restart\nservice bthidd restart\n"
 
+/* Chamesle has no sysrc; its service is svc, which takes its own enable */
+const char cups_start[] =
+    "if command -v sysrc >/dev/null; then sysrc cupsd_enable=YES; else svc enable cupsd; fi && "
+    "service cupsd start";
+
 const char bt_pair[] =
     "a=$1 pin=$2 h=$3 d=$4\n"
     DROP
     "drop \"$h\"\n"
     "printf '# carbine %s\\ndevice {\\n\\tbdaddr\\t%s;\\n\\tname\\t\"carbine\";\\n\\tkey\\tnokey;\\n"
     "\\tpin\\t\"%s\";\\n}\\n# end %s\\n' \"$a\" \"$a\" \"$pin\" \"$a\" >>\"$h\" || exit 1\n"
-    "sysrc hcsecd_enable=YES bthidd_enable=YES\n"
+    "if command -v sysrc >/dev/null; then sysrc hcsecd_enable=YES bthidd_enable=YES; "
+    "else svc enable hcsecd bthidd; fi\n"
     "service hcsecd restart\n"
     "if ! q=$(bthidcontrol -a \"$a\" query) || [ -z \"$q\" ]; then\n"
     "	echo 'The device did not answer.  Is it still waiting to be paired?' >&2\n"

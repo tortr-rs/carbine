@@ -25,3 +25,6 @@ int	bt_known(char *, struct btdev *, int max);
  * fixed; what comes from outside is in the arguments, checked.
  */
 extern const char bt_pair[], bt_forget[];
+
+/* run by root to have CUPS on from now */
+extern const char cups_start[];
