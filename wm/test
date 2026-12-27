@@ -264,6 +264,39 @@ sleep .5; set -- $(top)
 if [ "$(($2 + $4))" = 900 ]; then echo 'ok	a hidden dock takes no room'; else echo "NOT	a hidden dock takes no room: $*"; bad=1; fi
 rm -r $dir/home/.config
 
+# carbine -i: the installer alone, and nothing that leads out of it
+if [ -x "$out/install/carbine-install" ]; then
+	kill $pid; wait $pid 2>/dev/null
+	rm -f $dir/ran; : >$dir/media
+	mkdir $dir/stand; printf 'ada0\t500107862016\tDisk\t\n' >$dir/stand/disks; printf 'online\n' >$dir/stand/network
+	STAND=$dir/stand CARBINE_INSTALLER=$out/../install/stand-in DBUS_SESSION_BUS_ADDRESS=x \
+	    "$out/carbine" -i sh -c "touch $dir/shell" >$dir/log 2>&1 &
+	pid=$!
+	sleep 3
+	kids() { ps -ax -o ppid= -o comm= | awk -v p=$pid '$1 == p && $2 != "Xwayland" { printf "%s ", $2 }'; }
+	was=$(top); set -- $was
+	if [ "$(kids)" = 'carbine-install ' ] && [ "$1" = $(((1440 - $3) / 2)) ]; then echo 'ok	-i: only the installer, in the middle'; else
+		echo "NOT	-i: only the installer: $(kids)$was"; bad=1; fi
+	for k in space Tab q w h m n t grave comma Return; do say 'key down Super_L' "key tap $k" 'key up Super_L' >/dev/null; done
+	say 'key down Super_L' 'key down Control_L' 'key tap q' 'key up Control_L' 'key up Super_L' >/dev/null
+	shift3 3; shift3 4; say 'key tap Escape' >/dev/null
+	say 'key tap XF86Tools' 'key tap F3' 'key down Control_L' 'key tap Up' 'key up Control_L' 'swipe up' >/dev/null
+	say "move $(($1 + 36)) $(($2 - 11))" 'button click' "move $(($1 + 57)) $(($2 - 11))" 'button click' >/dev/null
+	say "move $(($1 + 300)) $(($2 - 11))" 'button click' 'button click' >/dev/null
+	say "move $(($1 + $3 + 1)) $(($2 + 100))" 'button down' "move $(($1 + $3 + 90)) $(($2 + 100))" 'button up' >/dev/null
+	say 'move 5 5' 'button click' 'button click right' 'move 720 895' 'button click' >/dev/null
+	is '-i: no key or click takes the window away' "$was"
+	if [ "$(kids)" = 'carbine-install ' ] && [ ! -e $dir/ran ] && [ ! -e $dir/shell ] && [ $(shots) = 0 ]; then
+		echo 'ok	-i: nothing else can be started'; else echo "NOT	-i: something else was started: $(kids)"; bad=1; fi
+	for i in 1 2 3 4; do
+		kill -9 $(ps -ax -o pid= -o ppid= -o comm= | awk -v p=$pid '$2 == p && $3 == "carbine-install" { print $1 }') 2>/dev/null
+		sleep $((i + 1))
+	done
+	wait $pid; r=$?
+	if [ $r = 1 ]; then echo 'ok	-i: an installer that keeps dying ends it'; else echo "NOT	-i: an installer that keeps dying: $r"; bad=1; fi
+	true & pid=$!
+fi
+
 # More than one screen.
 kill $pid; wait $pid 2>/dev/null
 export XDG_CONFIG_HOME=$dir/conf

@@ -1,0 +1,66 @@
+#!/bin/sh
+# stand-in : chamesle-install for the tests; it touches nothing. $STAND is a directory:
+# disks, network: what `list` prints; how: what `run` does; it leaves answers, ran and restarted there.
+S=${STAND:-/nonexistent}
+t=$(printf '\t')
+say() { while IFS='|' read -r a b c d e; do printf '%s\n' "$a$t$b$t$c$t$d$t$e"; done; }
+case "$1 $2" in
+'list keyboards') say <<L
+us|English (US)|us|
+gb|English (UK)|gb|
+fr|French|fr|
+de|German|de|
+es|Spanish|es|
+ara|Arabic|ara|
+us-dvorak|English (Dvorak)|us|dvorak
+ch-fr|Swiss French|ch|fr
+it|Italian|it|
+pl|Polish|pl|
+pt|Portuguese|pt|
+be|Belgian|be|
+ru|Russian|us,ru|
+L
+;;
+'list filesystems') say <<L
+ufs|UFS|Simple and light, good on any machine.
+zfs|ZFS|Snapshots, checksums and compression; 2 GB of memory or more.
+ext4|ext4|Linux writes it too; no journal, slower to start.
+L
+;;
+'list zones') echo UTC; [ -r /usr/share/zoneinfo/tzdata.zi ] && z=$(awk '$1 == "Z" && $2 ~ "/" { print $2 }' /usr/share/zoneinfo/tzdata.zi | sort)
+	printf '%s\n' ${z:-Africa/Casablanca America/Argentina/Ushuaia America/New_York Asia/Tokyo Europe/Paris Europe/Warsaw};;
+'list desktops') say <<L
+full|Carbine desktop with apps (recommended)|The desktop, a browser, mail, office, music and video.|1600000000|7500000000
+carbine|Carbine only|The desktop; you add the programs you want.|450000000|2800000000
+none|No desktop, just the console|Text only, nothing to download.|0|0
+L
+;;
+'list disks') cat "$S/disks";;
+'list network') cat "$S/network";;
+'restart ') echo yes >>"$S/restarted";;
+'run ')
+	how=$(cat "$S/how" 2>/dev/null)
+	: >"$S/answers"
+	while IFS= read -r l; do printf '%s\n' "$l" >>"$S/answers"; [ "$l" = . ] && break; done
+	echo $$ >"$S/ran"
+	log=${CARBINE_INSTALL_LOG:-$S/log}
+	trap 'echo error Stopped, as you asked; echo stopped >>"$S/stopped"; exit 1' TERM
+	: >"$log"
+	step() { echo "step $1"; echo "progress $2"; echo "==> $1" >>"$log"; i=0; while [ $i -lt ${STAND_SLOW:-3} ]; do sleep .1; i=$((i + 1)); done; }
+	step 'Looking at the disk' 1
+	case $how in early) echo 'error The disk is too small: Chamesle wants 4 GB'; exit 1;; wait) while :; do sleep .1; done;; mute) kill -9 $$;; esac
+	trap '' TERM
+	echo erasing
+	step 'Making room on the disk' 4
+	step 'Copying Chamesle' 11
+	case $how in
+	late) echo "dd: /dev/ada0p2: Input/output error" >>"$log"; echo 'error The disk gave an error while Chamesle was copied to it'; exit 1;;
+	dies) printf 'progress 1'; exit 0;;
+	esac
+	for p in 20 34 48 62; do step 'Copying Chamesle' $p; done
+	step 'Fetching the desktop' 70
+	[ "$how" = warn ] && echo 'warn The desktop could not be fetched. Chamesle starts to a console; there, with a network, this finishes it: doas chamesle-desktop'
+	step 'Setting up your account' 92
+	echo 'progress 100'; echo done;;
+*) exit 64;;
+esac

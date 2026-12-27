@@ -20,6 +20,7 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, B
 | bar/ dock/ | layer-shell clients on kit | a process each |
 | files/ | the file browser, on kit | app |
 | settings/ | Settings: panes for desktop, dock, displays, input, sound, network, time, users, updates | app |
+| install/ | the installer's window; `carbine -i` runs it alone, chamesle-install does the work | from the stick |
 | proto/ | desk.xml, the private protocol | |
 
 ## Protocol, proto/desk.xml (wm owns the file)

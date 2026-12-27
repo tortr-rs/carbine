@@ -32,9 +32,11 @@ static struct part {
 	struct wl_listener gone;
 	struct wl_event_source *timer;
 	int fails;
-} parts[] = { { "bar" }, { "dock" }, { "lock" } };
-enum { LOCK = 2 };
+} parts[] = { { "bar" }, { "dock" }, { "lock" }, { "install" } };
+enum { LOCK = 2, INSTALL };
 static int locked;
+int alone;				/* -i: the installer and nothing else */
+static int status;
 
 char here[PATH_MAX];		/* where our own program is */
 
@@ -268,6 +270,12 @@ reap(int sig, void *data)
 			p->pid = 0;
 			if (i == LOCK && !locked)
 				continue;
+			/* it says how it wants to go on, or does not work here */
+			if (i == INSTALL && ((WIFEXITED(st) && WEXITSTATUS(st) >= 10) || p->fails == 3)) {
+				status = WIFEXITED(st) && WEXITSTATUS(st) >= 10 ? WEXITSTATUS(st) : 1;
+				wl_display_terminate(server);
+				return 0;
+			}
 			if (WIFEXITED(st) && WEXITSTATUS(st) == 127) {
 				fprintf(stderr, "carbine: no %s\n", p->name);
 				if (i != LOCK)	/* the screen waits for it */
@@ -276,7 +284,8 @@ reap(int sig, void *data)
 			fprintf(stderr, "carbine: the %s ended, starting it again\n",
 			    p->name);
 			/* 0.2 s, and longer if it keeps failing */
-			wl_event_source_timer_update(p->timer, 200 << MIN(p->fails++, i == LOCK ? 3 : 6));
+			wl_event_source_timer_update(p->timer, 200 << MIN(p->fails, i == LOCK ? 3 : 6));
+			p->fails++;
 		}
 	}
 	return 0;
@@ -394,12 +403,15 @@ remove_device(struct libinput_device *d)
 static void
 keyboard(void)
 {
-	const char *layout = k_conf("kbd.layout");
+	const char *layout = k_conf("kbd.layout"), *variant = k_conf("kbd.variant");
 
 	if (layout && (strlen(layout) > 16 ||
-	    layout[strspn(layout, "abcdefghijklmnopqrstuvwxyz0123456789_")]))
+	    layout[strspn(layout, "abcdefghijklmnopqrstuvwxyz0123456789_,")]))
 		layout = NULL;
-	swc_set_keyboard(layout, k_confnum("kbd.rate", 40, 1, 80),
+	if (variant && (strlen(variant) > 32 ||
+	    variant[strspn(variant, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-,")]))
+		variant = NULL;
+	swc_set_keyboard(layout, variant, k_confnum("kbd.rate", 40, 1, 80),
 	    k_confnum("kbd.delay", 500, 150, 2000));
 }
 
@@ -419,7 +431,8 @@ settings_reload(void)
 static void
 swipe(int direction)
 {
-	spread(direction > 0);
+	if (!alone)
+		spread(direction > 0);
 }
 
 static const struct swc_manager manager = {
@@ -444,6 +457,25 @@ static const char notifier[] =
     "	[ -e \"$f\" ] && exec mako -c \"$f\"\n"
     "done\n";
 
+/* Settings of its own, and the breeze behind it. */
+static void
+install_only(void)
+{
+	static const char *const files[] = { "../share/carbine/breeze.svg", "../install/breeze.svg" };
+	char path[PATH_MAX + 64];
+	size_t i;
+
+	alone = 1;
+	setenv("XDG_CONFIG_HOME", getenv("XDG_RUNTIME_DIR"), 1);
+	for (i = 0; i < nitems(files); i++) {
+		snprintf(path, sizeof(path), "%s/%s", here, files[i]);
+		if (access(path, R_OK) == 0) {
+			setenv("CARBINE_BACKGROUND", path, 1);
+			break;
+		}
+	}
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -461,6 +493,10 @@ main(int argc, char *argv[])
 	if (!getenv("XDG_RUNTIME_DIR")) {
 		fprintf(stderr, "carbine: XDG_RUNTIME_DIR is not set\n");
 		return 1;
+	}
+	if (argc > 1 && strcmp(argv[1], "-i") == 0) {
+		install_only();
+		argc = 1;
 	}
 	server = wl_display_create();
 	loop = wl_display_get_event_loop(server);
@@ -487,11 +523,12 @@ main(int argc, char *argv[])
 	screens_reload();
 	for (i = 0; i < nitems(parts); i++) {
 		parts[i].timer = wl_event_loop_add_timer(loop, start, &parts[i]);
-		start(&parts[i]);
+		if (alone == (i == INSTALL))
+			start(&parts[i]);
 	}
 	if (lockit)
 		lock();
-	if (getenv("DBUS_SESSION_BUS_ADDRESS") && fork() == 0) {
+	if (!alone && getenv("DBUS_SESSION_BUS_ADDRESS") && fork() == 0) {
 		child();
 		execl("/bin/sh", "sh", "-c", notifier, "sh", here, NULL);
 		_exit(127);
@@ -506,5 +543,5 @@ main(int argc, char *argv[])
 	wl_display_destroy_clients(server);
 	swc_finalize();
 	wl_display_destroy(server);
-	return 0;
+	return status;
 }

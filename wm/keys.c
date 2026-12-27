@@ -177,12 +177,16 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 	}
 	if (sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R)
 		return true;
+	if (alone && (sym == XKB_KEY_XF86Tools || mods & SWC_MOD_LOGO))
+		return true;
 	if (shooting) {
 		shot_key(sym);
 		return true;
 	}
 	if (media(sym))
 		return true;
+	if (alone)
+		return false;
 	if (sym == XKB_KEY_F3 && !mods) {
 		spread(-1);
 		return true;

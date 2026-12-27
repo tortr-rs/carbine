@@ -305,7 +305,7 @@ win_outer(struct win *w)
 void
 win_minimise(struct win *w)
 {
-	if (w->minimised)
+	if (w->minimised || alone)
 		return;
 	w->minimised = 1;
 	w->anim.on = 0;
@@ -375,6 +375,8 @@ set_size(struct win *w, int zoomed, int full)
 {
 	struct swc_rectangle *u, from = win_outer(w), to;
 
+	if (alone)
+		return;
 	if (!w->zoomed && !w->full)
 		w->on = win_screen(w);
 	u = &w->on->usable_geometry;
@@ -595,6 +597,9 @@ place(struct win *w)
 		p = win_outer(parent);
 		x = p.x + ((int)p.width - (int)o.width) / 2;
 		y = p.y + MIN(((int)p.height - (int)o.height) / 3, 80);
+	} else if (alone) {
+		x = u->x + ((int)u->width - (int)o.width) / 2;
+		y = u->y + ((int)u->height - (int)o.height) / 2;
 	} else {
 		x = u->x + 40 + step * 24;
 		y = u->y + 24 + step * 24;
@@ -641,6 +646,8 @@ edges(struct win *w, enum swc_part part, int x, int y)
 	int side = x < o.x || x >= x2, corner;
 	uint32_t e = 0;
 
+	if (alone)
+		return 0;
 	if (part == SWC_PART_FRAME && y >= o.y + 3)
 		return 0;
 	if (y < o.y + (side ? 12 : 3))
@@ -819,7 +826,7 @@ button(uint32_t time, uint32_t which, uint32_t state)
 			win_focus(w);
 		return false;
 	}
-	if (which == BTN_LEFT)
+	if (which == BTN_LEFT && (!alone || part == SWC_PART_FRAME))
 		press(w, time, x, y, part);
 	return true;
 }
