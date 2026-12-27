@@ -137,6 +137,8 @@ swc_window_of(struct wl_resource *surface);
 /* Time spent painting since the last call. */
 struct swc_frame_stats {
 	uint32_t frames, total_us, max_us;
+	/* sizes asked of windows, and how long the clients took to draw them */
+	uint32_t sizes, sizes_ms, max_size_ms;
 };
 
 void

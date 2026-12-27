@@ -1694,6 +1694,14 @@ swc_window_of(struct wl_resource *resource)
 	return view && view->window ? &view->window->base : NULL;
 }
 
+void
+compositor_count_size(uint32_t ms)
+{
+	++compositor.stats.sizes;
+	compositor.stats.sizes_ms += ms;
+	compositor.stats.max_size_ms = MAX(compositor.stats.max_size_ms, ms);
+}
+
 EXPORT void
 swc_get_frame_stats(struct swc_frame_stats *stats)
 {

@@ -439,6 +439,8 @@ xdg_configure(void *u, struct xdg_surface *xdg, uint32_t serial)
 	if (!s->ready)
 		surf_resize(s, s->w, s->h);
 	s->ready = 1;
+	if (!s->need)		/* or the compositor waits for the answer */
+		wl_surface_commit(s->wl);
 }
 
 static const struct xdg_surface_listener xdg_listener = { xdg_configure };

@@ -65,8 +65,10 @@ each is answered by a line, "ok" or "error" and why, once it is done:
 	windows			"ok" and for each window that is shown, topmost
 				first, "title" x y width height; (contents,
 				without the title bar)
-	stats			"ok N frames, M us each, K us at most", since the
-				last time it was asked
+	stats			"ok N frames, M us each, K us at most; N sizes, M ms
+				each, K ms at most", since the last time it was
+				asked; a size is one that a client was asked for
+				while its window was resized, up to when it was drawn
 	quit
 
 One connection can send many lines, and one line at a time is fine as well:

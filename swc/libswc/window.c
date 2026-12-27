@@ -184,8 +184,11 @@ flush_move(struct window *window)
 static void
 configure(struct window *window, uint32_t width, uint32_t height)
 {
-	window->configure.pending = true;
 	window->configure.time = get_time();
+	if (!window->configure.pending) {
+		window->configure.since = window->configure.time;
+	}
+	window->configure.pending = true;
 	window->impl->configure(window, width, height);
 }
 
@@ -240,19 +243,34 @@ swc_window_get_geometry(const struct swc_window *base,
 	return true;
 }
 
+/* A commit after the ack answers, also one with nothing new to show: the size
+ * may be what the client had, as with a terminal that keeps to whole cells. */
+void
+window_answered(struct window *window)
+{
+	const struct swc_rectangle *g = &window->view->base.geometry;
+
+	if (window->configure.pending && window->configure.acknowledged) {
+		window->configure.pending = false;
+		compositor_count_size(get_time() - window->configure.since);
+		flush_move(window);
+		if (window->resize.wanted) {
+			window->resize.wanted = false;
+			if (window->resize.width != g->width ||
+			    window->resize.height != g->height) {
+				configure(window, window->resize.width,
+				          window->resize.height);
+			}
+		}
+	}
+}
+
 static void
 handle_attach(struct view_handler *handler)
 {
 	struct window *window = wl_container_of(handler, window, view_handler);
 
-	if (window->configure.pending && window->configure.acknowledged) {
-		window->configure.pending = false;
-		flush_move(window);
-		if (window->resize.wanted) {
-			window->resize.wanted = false;
-			configure(window, window->resize.width, window->resize.height);
-		}
-	}
+	window_answered(window);
 }
 
 static void

@@ -119,9 +119,12 @@ command(char *line, char *reply, size_t size)
 		return shot(b);
 	} else if (strcmp(a, "stats") == 0) {
 		swc_get_frame_stats(&stats);
-		snprintf(reply, size, "%u frames, %u us each, %u us at most",
+		snprintf(reply, size, "%u frames, %u us each, %u us at most; "
+		         "%u sizes, %u ms each, %u ms at most",
 		         stats.frames, stats.frames ? stats.total_us / stats.frames : 0,
-		         stats.max_us);
+		         stats.max_us, stats.sizes,
+		         stats.sizes ? stats.sizes_ms / stats.sizes : 0,
+		         stats.max_size_ms);
 		return NULL;
 	} else if (strcmp(a, "windows") == 0) {
 		compositor_list(reply, size);

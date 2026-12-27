@@ -100,6 +100,8 @@ compositor_finalize(void);
 void
 compositor_flush(void);
 void
+compositor_count_size(uint32_t ms);
+void
 compositor_damage_cursor(void);
 struct wld_buffer *
 compositor_get_buffer(struct screen *screen);

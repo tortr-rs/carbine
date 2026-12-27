@@ -67,7 +67,7 @@ struct window {
 
 	struct {
 		bool pending, acknowledged;
-		uint32_t time, width, height;
+		uint32_t time, since, width, height;
 	} configure;
 };
 
@@ -87,6 +87,8 @@ window_initialize(struct window *window, const struct window_impl *impl,
                   struct surface *surface);
 void
 window_finalize(struct window *window);
+void
+window_answered(struct window *window);
 void
 window_manage(struct window *window);
 void
