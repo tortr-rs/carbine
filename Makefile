@@ -121,6 +121,7 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
 test: all ${O}/locktest/carbine
 	sh wm/test ${O}
 	cd term && ${MAKE} test
+	cd files && ${MAKE} test
 
 BIN=	${DESTDIR}${PREFIX}/bin
 LIBEXEC=	${DESTDIR}${PREFIX}/libexec
@@ -134,8 +135,10 @@ install: all
 	install -s ${O}/lock/carbine-lock ${LIBEXEC}
 	install -s -m 4555 ${O}/lock/carbine-check ${LIBEXEC}	# root's, or no locking
 	install -s ${O}/term/barrel ${BIN}
+	install -s ${O}/files/carbine-files ${BIN}
 	mkdir -p ${APPS}
 	install -m 644 term/org.chamesle.barrel.desktop ${APPS}
+	install -m 644 files/carbine-files.desktop ${APPS}
 	cp -R kit/share/. ${DATA}
 	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
 	cp art/mako/config ${DATA}/mako

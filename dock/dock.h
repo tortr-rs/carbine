@@ -5,7 +5,7 @@
 #include "../kit/shell.h"
 
 struct entry {			/* a .desktop file */
-	char	*id, *name, *generic, *icon, *exec, *class;
+	char	*id, *name, *generic, *icon, *exec, *class, *mime;
 	int	term, hide;
 	struct entry *next;
 };
