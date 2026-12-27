@@ -9,7 +9,11 @@ mkdir -p $dir/data/applications
 printf '[Desktop Entry]\nName=Two Zebras\nExec=touch %s/ran\n' $dir >$dir/data/applications/zebras.desktop
 mkdir $dir/fake
 for c in mixer backlight; do
-	printf '#!/bin/sh\necho %s "$@" >>%s/media\necho 12\n' $c $dir >$dir/fake/$c
+	cat >$dir/fake/$c <<FAKE
+#!/bin/sh
+echo $c "\$@" >>$dir/media
+case \$1 in -o) printf 'vol.volume=0.50:0.50\nvol.mute=off\n';; *) echo 12;; esac
+FAKE
 	chmod +x $dir/fake/$c
 done
 PATH=$dir/fake:$PATH
@@ -71,8 +75,10 @@ if [ -e $dir/ran ]; then echo 'ok	Cmd+Space finds a program and starts it'; else
 for k in AudioMute AudioLowerVolume AudioRaiseVolume AudioMicMute MonBrightnessDown MonBrightnessUp; do
 	say "key tap XF86$k" >/dev/null; sleep .2
 done
-printf '%s\n' 'mixer vol.mute=^' 'mixer vol.volume=-5%' 'mixer vol.mute=off vol.volume=+5%' 'mixer rec.mute=^' \
-    'backlight -q' 'backlight 5' 'backlight incr 10' >$dir/want
+o='mixer -o vol.volume vol.mute'
+printf '%s\n' 'mixer vol.mute=^' "$o" 'mixer vol.volume=-5%' "$o" 'mixer vol.mute=off vol.volume=+5%' "$o" \
+    'mixer rec.mute=^' 'mixer -o rec.volume rec.mute' 'backlight -q' 'backlight 5' 'backlight -q' \
+    'backlight incr 10' 'backlight -q' >$dir/want
 if cmp -s $dir/media $dir/want; then echo 'ok	sound and brightness keys'; else
 	echo 'NOT	sound and brightness keys:'; cat $dir/media; bad=1; fi
 say 'key down Super_L' 'key tap q' 'key up Super_L' >/dev/null

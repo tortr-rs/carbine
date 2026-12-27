@@ -114,18 +114,21 @@ sees_cmd(struct wl_client *c)
 	return is_shell(c);
 }
 
-/* The keys with pictures on them. */
+/* The keys with pictures on them; each then says how it is now. */
+#define VOL	" >/dev/null; mixer -o vol.volume vol.mute"
 static int
 media(uint32_t sym)
 {
-	static const struct { uint32_t sym; const char *cmd; } v[] = {
-		{ XKB_KEY_XF86AudioMute, "mixer vol.mute=^" },
-		{ XKB_KEY_XF86AudioLowerVolume, "mixer vol.volume=-5%" },
-		{ XKB_KEY_XF86AudioRaiseVolume, "mixer vol.mute=off vol.volume=+5%" },
-		{ XKB_KEY_XF86AudioMicMute, "mixer rec.mute=^" },
+	static const struct { uint32_t sym; int osd; const char *cmd; } v[] = {
+		{ XKB_KEY_XF86AudioMute, OSD_SOUND, "mixer vol.mute=^" VOL },
+		{ XKB_KEY_XF86AudioLowerVolume, OSD_SOUND, "mixer vol.volume=-5%" VOL },
+		{ XKB_KEY_XF86AudioRaiseVolume, OSD_SOUND, "mixer vol.mute=off vol.volume=+5%" VOL },
+		{ XKB_KEY_XF86AudioMicMute, OSD_MIC,
+		    "mixer rec.mute=^ >/dev/null; mixer -o rec.volume rec.mute" },
 		/* never so dark that nobody finds the way back */
-		{ XKB_KEY_XF86MonBrightnessDown, "b=$(backlight -q) && backlight $((b > 15 ? b - 10 : 5))" },
-		{ XKB_KEY_XF86MonBrightnessUp, "backlight incr 10" },
+		{ XKB_KEY_XF86MonBrightnessDown, OSD_BRIGHT,
+		    "b=$(backlight -q) && backlight $((b > 15 ? b - 10 : 5)) && backlight -q" },
+		{ XKB_KEY_XF86MonBrightnessUp, OSD_BRIGHT, "backlight incr 10 && backlight -q" },
 	};
 	struct app *a;
 	size_t i;
@@ -141,7 +144,7 @@ media(uint32_t sym)
 	}
 	for (i = 0; i < nitems(v); i++)
 		if (v[i].sym == sym) {
-			start_command(v[i].cmd);
+			osd_run(v[i].cmd, v[i].osd);
 			return 1;
 		}
 	return 0;

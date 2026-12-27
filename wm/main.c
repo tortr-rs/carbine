@@ -135,6 +135,24 @@ start_command(const char *cmd)
 	}
 }
 
+/* The same, with what it prints to be read from the descriptor. */
+int
+start_reading(const char *cmd)
+{
+	int p[2];
+
+	if (pipe2(p, O_CLOEXEC) < 0)
+		return -1;
+	if (fork() == 0) {
+		child();
+		dup2(p[1], 1);
+		execl("/bin/sh", "sh", "-c", cmd, NULL);
+		_exit(127);
+	}
+	close(p[1]);
+	return p[0];
+}
+
 static pid_t finder;
 
 void

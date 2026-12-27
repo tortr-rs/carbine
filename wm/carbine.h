@@ -74,6 +74,7 @@ extern char here[];			/* directory of this program */
 int	is_shell(const struct wl_client *);
 void	start_part(const char *);	/* carbine-NAME */
 void	start_command(const char *);	/* for sh */
+int	start_reading(const char *);	/* and its output */
 void	launcher(void);			/* the launcher, open or shut */
 void	cursor(const char *);
 int	can_lock(void);
@@ -122,6 +123,11 @@ int	frame_hit(struct win *, int, int);
 void	names(struct win *);
 void	switcher(struct app *);
 void	overlay_clear(void);
+void	osd_draw(const char *, int, double);	/* symbol, steps of 16, alpha; NULL: away */
+
+/* osd.c */
+enum { OSD_SOUND, OSD_MIC, OSD_BRIGHT };
+void	osd_run(const char *, int);
 
 /* spread.c */
 extern int spreading;

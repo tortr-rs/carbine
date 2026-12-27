@@ -68,6 +68,7 @@ const int DIM = 120;			/* of what is behind the spread, 0 to 255 */
 static cairo_surface_t *over;
 static struct swc_picture overpic;
 static struct swc_shadow *shadow[2];
+static int osd;				/* the overlay is the level */
 
 static void
 colour(cairo_t *cr, uint32_t c, double a)
@@ -392,6 +393,7 @@ rounded(cairo_t *cr, double x, double y, double w, double h, double r)
 void
 overlay_clear(void)
 {
+	osd = 0;
 	if (over) {
 		swc_set_overlay(NULL, 0, 0);
 		cairo_surface_destroy(over);
@@ -499,4 +501,40 @@ switcher(struct app *chosen)
 	picture(over, &overpic);
 	swc_set_overlay(&overpic, g->x + ((int)g->width - w) / 2,
 	    g->y + ((int)g->height - h) / 2);
+}
+
+/* The level after a key for sound or light; NULL to take it away. */
+void
+osd_draw(const char *name, int steps, double a)
+{
+	enum { SIDE = 200, UP = 140, ICON = 104 };
+	struct swc_rectangle *g = &screen->geometry;
+	cairo_t *cr;
+	int i;
+
+	if (over && !osd)		/* the switcher or the spread has it */
+		return;
+	if (!name) {
+		overlay_clear();
+		return;
+	}
+	cr = overlay(SIDE, SIDE);
+	osd = 1;
+	cairo_push_group(cr);
+	rounded(cr, 0, 0, SIDE, SIDE, 22);
+	colour(cr, 0, .55);
+	cairo_fill(cr);
+	colour(cr, 0xffffff, .92);
+	k_symbol(cr, name, (SIDE - ICON) / 2, 36, ICON);
+	for (i = 0; i < 16; i++) {
+		colour(cr, i < steps ? 0xffffff : 0, i < steps ? .92 : .5);
+		cairo_rectangle(cr, 13 + i * 11, SIDE - 30, 9, 9);
+		cairo_fill(cr);
+	}
+	cairo_pop_group_to_source(cr);
+	cairo_paint_with_alpha(cr, a);
+	cairo_destroy(cr);
+	picture(over, &overpic);
+	swc_set_overlay(&overpic, g->x + ((int)g->width - SIDE) / 2,
+	    g->y + (int)g->height - SIDE - UP);
 }
