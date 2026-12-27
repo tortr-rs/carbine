@@ -27,6 +27,7 @@ static struct spot spots[48];
 static int nspots, open = -1, slider, sun, watching;
 static char trackname[100], tracktitle[128], trackby[200], clocktext[64], datetext[64], battext[16], batline[64];
 static int ending, tries, talks;
+static struct ktimer *telling;
 
 static void about(struct kitem *i) { about_computer(); }
 
@@ -367,6 +368,46 @@ changed(void)
 	k_dirty(bar);
 }
 
+/* title and artist may come one after the other */
+static int
+tell_track(void *u)
+{
+	const struct track *t = media_now();
+
+	telling = NULL;
+	if (t && t->playing && t->title[0])
+		notice(N_TRACK, "audacious", t->title, t->artist[0] ? t->artist : t->player, 0);
+	return 0;
+}
+
+static void
+news(void)
+{
+	static char was[96];
+	char now[96] = "", text[160];
+	const char *end;
+	int n;
+
+	if (st.nnets && (end = strstr(st.nets[0], "   ")))
+		snprintf(now, sizeof now, "%.*s", (int)(end - st.nets[0]), st.nets[0]);
+	if ((n = net_news(now, was, sizeof was, 3))) {
+		snprintf(text, sizeof text, n > 0 ? "Connected to %s" : "%s is gone", was);
+		notice(N_NET, "network-wireless", n > 0 ? "Network" : "No network", text, 0);
+		if (n < 0)
+			was[0] = 0;
+	}
+	if ((n = battery_warn(st.battery, st.plugged))) {
+		const char *when = n == 5 ? "now, or save your work" : "soon";
+
+		if (st.minutes > 0)
+			snprintf(text, sizeof text, "About %d minutes left. Plug the computer in %s.", st.minutes, when);
+		else
+			snprintf(text, sizeof text, "Plug the computer in %s.", when);
+		notice(N_BATTERY, n == 5 ? "battery-low" : "battery-caution", n == 5 ? "The battery is almost empty" :
+		    "The battery is low", text, n == 5);
+	}
+}
+
 static void
 played(void)
 {
@@ -382,6 +423,8 @@ played(void)
 			k_unpopup();
 		strcpy(tracktitle, title);
 		strcpy(trackby, by);
+		if (t && t->playing && !telling)
+			telling = k_timer(500, tell_track, NULL);
 		media_text(trackname, 40, title);
 		if (strlen(title) > strlen(trackname))
 			strlcat(trackname, "…", sizeof trackname);
@@ -411,7 +454,7 @@ tick(void *u)
 	char s[64];
 	time_t t = time(NULL);
 	struct tm *tm = localtime(&t);
-	int new = 0;
+	int new = 0, unread;
 
 	strftime(s, sizeof s, k_confnum("clock.24h", 1, 0, 1) ?
 	    (k_confnum("clock.seconds", 0, 0, 1) ? "%a %e %b  %H:%M:%S" : "%a %e %b  %H:%M") :
@@ -423,7 +466,7 @@ tick(void *u)
 	}
 	media_poll();
 	new |= status_levels();
-	if (n++ % 4 == 0 && status_read()) {
+	if (n % 4 == 0 && (unread = status_read(), news(), unread)) {
 		snprintf(battext, sizeof battext, "%d%%", st.battery);
 		if (st.plugged)
 			snprintf(batline, sizeof batline, st.battery > 98 ? "Charged" : "%d%%, plugged in", st.battery);
@@ -433,6 +476,7 @@ tick(void *u)
 			snprintf(batline, sizeof batline, "%d%%, on battery", st.battery);
 		new = 1;
 	}
+	n++;
 	if (new)
 		changed();
 	return 1;

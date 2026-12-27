@@ -328,6 +328,7 @@ void	k_textsize(const char *, int style, int wrap, int *w, int *h);
 PangoLayout *k_layout(int style);			/* unref it */
 void	k_icon(cairo_t *, const char *name, double x, double y, double size);
 void	k_symbol(cairo_t *, const char *name, double x, double y, double size);	/* in the current colour */
+int	k_iconpath(const char *name, int size, char *path, size_t n);	/* 0: none */
 cairo_surface_t *k_iconimg(const char *name, int size, int scale);	/* cached; NULL: none */
 
 #endif
