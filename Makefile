@@ -155,7 +155,6 @@ install: all
 	install -m 644 term/org.chamesle.barrel.desktop files/carbine-files.desktop \
 	    settings/carbine-settings.desktop ${APPS}
 	cp -R kit/share/. ${DATA}
-	cp art/wallpaper/arches-2560x1600.png ${DATA}/wallpaper.png
 	cp art/mako/config ${DATA}/mako
 	mkdir -p ${DATA}/wallpapers
 	cp art/wallpaper/arches-2560x1600.png art/wallpaper/*.jpg art/wallpaper/CREDITS.md ${DATA}/wallpapers/

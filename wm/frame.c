@@ -48,7 +48,7 @@ static const struct ball {
 	{ { 0x929292, 0xb1b1b1, 0xc8c8c8 }, { 0xb4b4b4, 0xd4d4d4, 0xe4e4e4 }, .7, .3, 0 };
 
 static const char *const wallpapers[] = {	/* installed, or in the source tree */
-	"../share/carbine/wallpaper.png", "../art/wallpaper/arches-2560x1600.png"
+	"../share/carbine/wallpapers/crete-coast.jpg", "../art/wallpaper/crete-coast.jpg"
 };
 #define BACK_TOP 0x3c5a8c		/* with no picture */
 #define BACK_BOTTOM 0x8fa9cc
