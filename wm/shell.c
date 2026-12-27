@@ -62,7 +62,7 @@ find(struct menu *m, uint32_t id)
 static int
 has_tabs(struct app *a)
 {
-	static const char *const ids[] = { "firefox", "librewolf", "chrom",
+	static const char *const ids[] = { "firefox", "icecat", "librewolf", "chrom",
 	    "google-chrome", "brave", "thunar", "nautilus" };
 	size_t i;
 

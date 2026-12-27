@@ -727,7 +727,7 @@ drag_on(void *u)
 static void
 open_url(const char *url)
 {
-	const char *const try[] = { getenv("BROWSER"), "xdg-open", "firefox", "chromium", "chrome", "falkon" };
+	const char *const try[] = { getenv("BROWSER"), "xdg-open", "icecat", "firefox", "chromium", "chrome", "falkon" };
 	size_t i;
 
 	for (i = 0; i < LEN(try); i++)
