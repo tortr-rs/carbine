@@ -121,6 +121,7 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
 test: all ${O}/locktest/carbine
 	cd kit && ${MAKE} ../${O}/kit/conftest && ../${O}/kit/conftest
 	sh wm/test ${O}
+	sh wm/test-session
 	cd bar && ${MAKE} test
 	cd settings && ${MAKE} test
 	cd term && ${MAKE} test
@@ -135,6 +136,7 @@ APPS=	${DESTDIR}${PREFIX}/share/applications
 install: all
 	mkdir -p ${BIN} ${LIBEXEC} ${DATA}
 	install -s ${O}/carbine ${O}/swc-launch ${BIN}
+	install wm/carbine-session ${BIN}
 	install -s ${O}/bar/carbine-bar ${O}/dock/carbine-dock ${O}/find/carbine-find ${LIBEXEC}
 	install -s ${O}/lock/carbine-lock ${LIBEXEC}
 	install -s -m 4555 ${O}/lock/carbine-check ${LIBEXEC}	# root's, or no locking
