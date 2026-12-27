@@ -1703,6 +1703,24 @@ swc_get_frame_stats(struct swc_frame_stats *stats)
 	memset(&compositor.stats, 0, sizeof(compositor.stats));
 }
 
+EXPORT bool
+swc_screen_picture(struct swc_picture *p)
+{
+	struct wld_buffer *b;
+	struct screen *screen;
+
+	if (compositor.locked || wl_list_empty(&swc.screens)) {
+		return false;
+	}
+	screen = wl_container_of(swc.screens.next, screen, link);
+	compositor_flush();
+	if (!(b = compositor_get_buffer(screen)) || !b->map) {
+		return false;
+	}
+	*p = (struct swc_picture){b->width, b->height, b->pitch, b->map};
+	return true;
+}
+
 /* }}} */
 
 /* Input {{{ */

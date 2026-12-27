@@ -218,9 +218,11 @@ default_app(const char *mime)
 		return e;
 	for (e = apps(); e; e = e->next)
 		if (handles(e, mime)) {
-			if (!e->hide)
+			/* Draw takes a PDF to pieces: a reader is wanted, hidden or not */
+			if (!e->hide && strcmp(e->id, "libreoffice-draw"))
 				return e;
-			hidden = e;
+			if (!hidden || strcmp(e->id, "libreoffice-draw"))
+				hidden = e;
 		}
 	if (hidden)
 		return hidden;
