@@ -533,10 +533,16 @@ side_eject(struct kw *l, int row)
 static int
 plugged(void *u)
 {
+	static char tried[24];
 	char disk[24];
 
-	if (stick_gone(disk, sizeof disk))
+	/* once: if it will not go, do not ask every two seconds */
+	if (!stick_gone(disk, sizeof disk))
+		tried[0] = 0;
+	else if (strcmp(disk, tried) != 0) {
+		strlcpy(tried, disk, sizeof tried);
 		stick_eject(disk, ejected, NULL);
+	}
 	if (sticks_read())
 		sides_fill();
 	return 1;
@@ -943,7 +949,7 @@ win_new(const char *dir)
 	k_content(w->win, col);
 	w->up = wins;
 	wins = front = w;
-	k_list_rows(w->side, nplaces);
+	sides_fill();
 	k_list_sorted(w->list, 0, 0);
 	win_view(w, w->view);
 	win_go(w, dir, 0);

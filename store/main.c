@@ -121,7 +121,7 @@ reload_all(void)
 {
 	char *v[] = { MAG, "search", "", NULL };
 
-	if (!reading && job_run(v, got_all, NULL))
+	if (job_run(v, got_all, NULL))		/* again if one runs: it may be old */
 		reading = 1;
 	idle();
 }
@@ -143,7 +143,7 @@ reload_have(void)
 {
 	char *v[] = { MAG, "list", NULL };
 
-	if (!listing && job_run(v, got_have, NULL))
+	if (job_run(v, got_have, NULL))
 		listing = 1;
 }
 
