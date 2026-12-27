@@ -379,6 +379,12 @@ s_unlock(struct wl_client *c, struct wl_resource *r)
 	unlock(c);
 }
 
+static void
+s_reload(struct wl_client *c, struct wl_resource *r)
+{
+	settings_reload();
+}
+
 static const struct desk_shell_v1_interface shell_impl = {
 	.destroy = destroy,
 	.activate = s_activate,
@@ -390,7 +396,38 @@ static const struct desk_shell_v1_interface shell_impl = {
 	.place = s_place,
 	.lock = s_lock,
 	.unlock = s_unlock,
+	.reload = s_reload,
 };
+
+/* what any other program gets: it may tell us of new settings, no more */
+static void no_app(struct wl_client *c, struct wl_resource *r, uint32_t id) {}
+static void no_item(struct wl_client *c, struct wl_resource *r, uint32_t id, uint32_t item) {}
+static void no_arg(struct wl_client *c, struct wl_resource *r) {}
+static void no_place(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t x, int32_t up, int32_t size) {}
+
+static const struct desk_shell_v1_interface other_impl = {
+	.destroy = destroy,
+	.activate = no_app,
+	.hide = no_app,
+	.quit = no_app,
+	.choose = no_item,
+	.restore = no_app,
+	.spread = no_arg,
+	.place = no_place,
+	.lock = no_arg,
+	.unlock = no_arg,
+	.reload = s_reload,
+};
+
+void
+shell_reload(void)
+{
+	struct wl_resource *r;
+
+	wl_resource_for_each(r, &shells)
+		if (wl_resource_get_version(r) >= DESK_SHELL_V1_RELOAD_SINCE_VERSION)
+			desk_shell_v1_send_reload(r);
+}
 
 static void
 unlink_shell(struct wl_resource *r)
@@ -407,6 +444,10 @@ bind_shell(struct wl_client *c, void *data, uint32_t version, uint32_t id)
 
 	if (!(r = wl_resource_create(c, &desk_shell_v1_interface, version, id))) {
 		wl_client_post_no_memory(c);
+		return;
+	}
+	if (!is_shell(c)) {
+		wl_resource_set_implementation(r, &other_impl, NULL, NULL);
 		return;
 	}
 	wl_resource_set_implementation(r, &shell_impl, NULL, unlink_shell);
@@ -532,17 +573,10 @@ bind_app(struct wl_client *c, void *data, uint32_t version, uint32_t id)
 	win_adopt(a);
 }
 
-static bool
-allowed(const struct wl_client *c, const struct wl_global *g, void *data)
-{
-	return wl_global_get_interface(g) != &desk_shell_v1_interface || is_shell(c);
-}
-
 void
 shell_init(void)
 {
 	wl_list_init(&shells);
-	wl_display_set_global_filter(server, allowed, NULL);
 	wl_global_create(server, &desk_app_v1_interface, 2, NULL, bind_app);
-	wl_global_create(server, &desk_shell_v1_interface, 3, NULL, bind_shell);
+	wl_global_create(server, &desk_shell_v1_interface, 4, NULL, bind_shell);
 }

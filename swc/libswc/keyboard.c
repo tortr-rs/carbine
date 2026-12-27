@@ -281,6 +281,82 @@ error0:
 	return false;
 }
 
+static struct xkb_keymap *
+compile(struct xkb_context *context, const char *layout)
+{
+	struct xkb_rule_names names = {.layout = layout, .variant = ""};
+	struct xkb_keymap *map;
+	const xkb_keysym_t *syms;
+	char both[64];
+
+	if (!(map = xkb_keymap_new_from_names(context, &names, 0))) {
+		return NULL;
+	}
+	if (xkb_keymap_key_get_syms_by_level(map, XKB_KEY(KEY_A), 0, 0, &syms) > 0 &&
+	    syms[0] >= 0x80) {
+		xkb_keymap_unref(map);
+		snprintf(both, sizeof(both), "%s,us", layout);
+		names.layout = both;
+		names.variant = ",";
+		names.options = "grp:alt_shift_toggle";
+		map = xkb_keymap_new_from_names(context, &names, 0);
+	}
+	return map;
+}
+
+EXPORT bool
+swc_set_keyboard(const char *layout, int32_t rate, int32_t delay)
+{
+	static char current[64];
+	struct keyboard *keyboard = swc.seat->keyboard;
+	struct xkb *xkb = &keyboard->xkb, new = *xkb;
+	struct wl_list *lists[] = {&keyboard->focus.active, &keyboard->focus.inactive};
+	struct wl_resource *r;
+	bool keymap = false, ok = true;
+	unsigned i;
+
+	if (layout && strcmp(layout, current) != 0) {
+		new.state = NULL;
+		if ((new.keymap.map = compile(xkb->context, layout)) &&
+		    (new.state = xkb_state_new(new.keymap.map)) && update_keymap(&new)) {
+			munmap(xkb->keymap.area, xkb->keymap.size);
+			close(xkb->keymap.fd);
+			xkb_state_unref(xkb->state);
+			xkb_keymap_unref(xkb->keymap.map);
+			*xkb = new;
+			keyboard->modifier_state = (struct keyboard_modifier_state){0};
+			keyboard->modifiers = 0;
+			snprintf(current, sizeof(current), "%s", layout);
+			keymap = true;
+		} else {
+			xkb_state_unref(new.state);
+			xkb_keymap_unref(new.keymap.map);
+			ok = false;
+		}
+	}
+	if (!keymap && rate == swc_repeat_rate && delay == swc_repeat_delay) {
+		return ok;
+	}
+	swc_repeat_rate = rate;
+	swc_repeat_delay = delay;
+	for (i = 0; i < ARRAY_LENGTH(lists); ++i) {
+		wl_resource_for_each(r, lists[i])
+		{
+			if (keymap) {
+				wl_keyboard_send_keymap(r, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1,
+				                        xkb->keymap.fd, xkb->keymap.size);
+			}
+			if (wl_resource_get_version(r) >= 4) {
+				wl_keyboard_send_repeat_info(r, rate, delay);
+			}
+		}
+	}
+	if (keymap) {
+		client_handle_modifiers(keyboard, &keyboard->modifier_state);
+	}
+	return ok;
+}
+
 struct keyboard *
 keyboard_create(struct xkb_rule_names *names)
 {

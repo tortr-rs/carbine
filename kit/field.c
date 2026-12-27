@@ -132,7 +132,7 @@ show(struct field *f)
 		f->off = x - room + 1;
 	if (x < f->off)
 		f->off = x;
-	f->off = CLAMP(f->off, 0, MAX(all - room + 1, 0));
+	f->off = room > 0 ? CLAMP(f->off, 0, MAX(all - room + 1, 0)) : 0;	/* 0: not placed yet */
 	f->blink = 0;
 	if (f->t) {
 		k_untimer(f->t);

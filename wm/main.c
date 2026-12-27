@@ -19,6 +19,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "kit.h"
 #include "carbine.h"
 
 struct wl_display *server;
@@ -297,13 +298,73 @@ new_screen(struct swc_screen *s)
 	swc_screen_set_handler(s, &h, NULL);
 }
 
+/* every input device, to apply the settings again */
+static struct libinput_device **devices;
+static size_t ndevices;
+
+static void
+configure(struct libinput_device *d)
+{
+	if (libinput_device_config_accel_is_available(d))
+		libinput_device_config_accel_set_speed(d,
+		    k_confnum("pointer.speed", 0, -100, 100) / 100.0);
+	if (libinput_device_config_tap_get_finger_count(d) > 0) {
+		libinput_device_config_tap_set_enabled(d, k_confnum("touch.tap", 1, 0, 1) ?
+		    LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
+		libinput_device_config_scroll_set_natural_scroll_enabled(d,
+		    k_confnum("touch.natural", 1, 0, 1));
+	}
+}
+
 static void
 new_device(struct libinput_device *d)
 {
-	if (libinput_device_config_tap_get_finger_count(d) > 0) {
-		libinput_device_config_tap_set_enabled(d, LIBINPUT_CONFIG_TAP_ENABLED);
-		libinput_device_config_scroll_set_natural_scroll_enabled(d, 1);
+	struct libinput_device **v = realloc(devices, (ndevices + 1) * sizeof(*v));
+
+	if (v) {
+		devices = v;
+		devices[ndevices++] = libinput_device_ref(d);
 	}
+	configure(d);
+}
+
+static void
+remove_device(struct libinput_device *d)
+{
+	size_t i;
+
+	for (i = 0; i < ndevices; i++)
+		if (devices[i] == d) {
+			libinput_device_unref(d);
+			devices[i] = devices[--ndevices];
+			return;
+		}
+}
+
+/* The keyboard: what xkb does not know stays as it was. */
+static void
+keyboard(void)
+{
+	const char *layout = k_conf("kbd.layout");
+
+	if (layout && (strlen(layout) > 16 ||
+	    layout[strspn(layout, "abcdefghijklmnopqrstuvwxyz0123456789_")]))
+		layout = NULL;
+	swc_set_keyboard(layout, k_confnum("kbd.rate", 40, 1, 80),
+	    k_confnum("kbd.delay", 500, 150, 2000));
+}
+
+void
+settings_reload(void)
+{
+	size_t i;
+
+	k_confload();
+	keyboard();
+	for (i = 0; i < ndevices; i++)
+		configure(devices[i]);
+	wallpaper();
+	shell_reload();
 }
 
 static void
@@ -316,6 +377,7 @@ static const struct swc_manager manager = {
 	.new_screen = new_screen,
 	.new_window = win_new,
 	.new_device = new_device,
+	.remove_device = remove_device,
 	.motion = motion,
 	.button = button,
 	.key = key,
@@ -363,6 +425,7 @@ main(int argc, char *argv[])
 	    !swc_initialize(server, NULL, &manager))
 		return 1;
 	shell_init();
+	keyboard();
 	setenv("WAYLAND_DISPLAY", sock, 1);
 	setenv("XDG_CURRENT_DESKTOP", "Carbine", 1);
 	/* there are no GPU buffers: keep GTK 4 from trying Vulkan */

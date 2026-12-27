@@ -34,6 +34,7 @@ extern const struct look {
 	int	rowtext, sidetext, gridstyle, menutext;		/* text styles */
 	int	menurow, menuline, menuslider, menupad, menuin, menuend, menushadow;
 	int	progress;
+	int	checkh, checktext;		/* row of a check box; its text starts */
 	int	sheet;				/* room for the shadow of a panel */
 	int	paneltitle;			/* a panel's title bar */
 	int	menubar, menubarstyle, menubarshade;	/* shade: below it */
@@ -62,6 +63,10 @@ void	look_caret(cairo_t *, double x, double y, double h);
 void	look_scroll(cairo_t *, int vert, int len, double at, double thumb, int press, int state);	/* press: 1 back, 2 on */
 void	look_progress(cairo_t *, int w, int h, int percent, double phase);	/* -1: busy */
 void	look_frame(cairo_t *, int w, int h);			/* around a list in a panel */
+void	look_check(cairo_t *, int h, const char *text, int radio, int on, int state);
+void	look_hslider(cairo_t *, int w, int h, double at, int state);	/* at: 0 to 1 */
+double	look_hslidervalue(double x, int w);			/* 0 to 1 */
+void	look_popup(cairo_t *, int w, int h, const char *text, int state);
 
 /* lists; view is KLIST, KSIDEBAR or KGRID */
 void	look_list(cairo_t *, int view, int state);

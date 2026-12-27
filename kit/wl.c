@@ -30,7 +30,7 @@ struct ktimer {
 	struct ktimer *next;
 };
 struct watch { int fd; void (*f)(int, void *); void *u; };
-struct output { struct wl_output *wl; uint32_t name; int scale; char id[32]; struct output *next; };
+struct output { struct wl_output *wl; uint32_t name; int scale, w, h; char id[32]; struct output *next; };
 
 struct wl_display *dpy;
 struct wl_compositor *compositor;
@@ -661,6 +661,18 @@ k_output(struct kwin *win)
 	return o ? o->id : "";
 }
 
+int
+k_resolution(struct kwin *win, int *w, int *h)
+{
+	struct output *o = win->s->out ? out_find(win->s->out) : outputs;
+
+	if (!o || !o->w)
+		return 0;
+	*w = o->w;
+	*h = o->h;
+	return 1;
+}
+
 void
 k_title(struct kwin *win, const char *t)
 {
@@ -1082,7 +1094,14 @@ static const struct wl_seat_listener seat_listener = { seat_caps, seat_name };
 
 static void out_geom(void *u, struct wl_output *o, int32_t x, int32_t y, int32_t w, int32_t h,
     int32_t sub, const char *make, const char *model, int32_t tr) {}
-static void out_mode(void *u, struct wl_output *o, uint32_t f, int32_t w, int32_t h, int32_t r) {}
+static void
+out_mode(void *u, struct wl_output *o, uint32_t f, int32_t w, int32_t h, int32_t r)
+{
+	if (f & WL_OUTPUT_MODE_CURRENT) {
+		((struct output *)u)->w = w;
+		((struct output *)u)->h = h;
+	}
+}
 static void out_done(void *u, struct wl_output *o) {}
 static void out_scale(void *u, struct wl_output *o, int32_t n) { ((struct output *)u)->scale = n; }
 static void out_desc(void *u, struct wl_output *o, const char *s) {}
