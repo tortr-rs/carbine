@@ -90,8 +90,9 @@ handle_keyboard_focus_event(struct wl_listener *listener, void *data)
 		struct wl_client *client =
 		    wl_resource_get_client(event_data->new->surface->resource);
 
-		/* Offer the selection to the new focus. */
-		data_device_offer_selection(seat->base.data_device, client);
+		/* Offer the selections to the new focus. */
+		data_device_offer_selection(seat->base.data_device, CLIPBOARD, client);
+		data_device_offer_selection(seat->base.data_device, PRIMARY, client);
 	}
 }
 
@@ -107,6 +108,7 @@ handle_data_device_event(struct wl_listener *listener, void *data)
 
 	if (seat->base.keyboard->focus.client) {
 		data_device_offer_selection(seat->base.data_device,
+		                            *(enum selection_kind *)ev->data,
 		                            seat->base.keyboard->focus.client);
 	}
 }

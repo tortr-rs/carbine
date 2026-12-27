@@ -26,14 +26,13 @@
 #include "data.h"
 #include "event.h"
 #include "internal.h"
+#include "keyboard.h"
 #include "pointer.h"
 #include "seat.h"
 #include "surface.h"
 #include "util.h"
 
-static struct wl_resource *
-new_offer(struct wl_resource *resource, struct wl_client *client,
-          struct wl_resource *source);
+#include "primary-selection-unstable-v1-server-protocol.h"
 
 /* Drag and drop {{{ */
 
@@ -41,7 +40,7 @@ new_offer(struct wl_resource *resource, struct wl_client *client,
 static struct {
 	struct data_device *data_device; /* NULL: none */
 	struct wl_client *client;
-	struct wl_resource *source; /* NULL: only within the client */
+	struct data *source; /* NULL: only within the client */
 	struct wl_listener source_listener;
 	struct compositor_view *icon;
 	struct wl_listener icon_listener;
@@ -54,7 +53,7 @@ static struct wl_resource *
 over_device(void)
 {
 	return drag.over ? wl_resource_find_for_client(
-	                       &drag.data_device->resources,
+	                       &drag.data_device->resources[CLIPBOARD],
 	                       wl_resource_get_client(drag.over->surface->resource))
 	                 : NULL;
 }
@@ -94,7 +93,7 @@ drag_enter(struct compositor_view *view, wl_fixed_t x, wl_fixed_t y)
 	if (!(device = over_device())) {
 		return;
 	}
-	if (drag.source && (offer = new_offer(device, client, drag.source))) {
+	if (drag.source && (offer = data_offer_new(device, drag.source))) {
 		data_enter(drag.source, offer);
 	}
 	wl_data_device_send_enter(device, wl_display_next_serial(swc.display),
@@ -138,7 +137,8 @@ drag_button(struct pointer_handler *handler, uint32_t time,
 static void
 drag_end(bool drop)
 {
-	struct wl_resource *device = over_device(), *source = drag.source;
+	struct wl_resource *device = over_device();
+	struct data *source = drag.source;
 
 	if (!drag.data_device) {
 		return;
@@ -155,7 +155,7 @@ drag_end(bool drop)
 	} else {
 		drag_leave();
 		if (source) {
-			wl_data_source_send_cancelled(source);
+			source->impl->cancelled(source);
 		}
 	}
 	if (drag.icon) {
@@ -219,10 +219,10 @@ start_drag(struct wl_client *client, struct wl_resource *resource,
 	}
 	drag.data_device = wl_resource_get_user_data(resource);
 	drag.client = client;
-	if ((drag.source = source_resource)) {
+	if (source_resource) {
+		drag.source = wl_resource_get_user_data(source_resource);
 		drag.source_listener.notify = &handle_source_destroy;
-		wl_resource_add_destroy_listener(source_resource,
-		                                 &drag.source_listener);
+		wl_signal_add(&drag.source->destroy_signal, &drag.source_listener);
 	}
 	if (icon_resource) {
 		icon = wl_resource_get_user_data(icon_resource);
@@ -248,31 +248,51 @@ start_drag(struct wl_client *client, struct wl_resource *resource,
 
 /* }}} */
 
-static void
-set_selection(struct wl_client *client, struct wl_resource *resource,
-              struct wl_resource *data_source, uint32_t serial)
+/* Selections {{{ */
+
+void
+data_device_set_selection(struct data_device *data_device,
+                          enum selection_kind kind, struct data *data)
 {
-	struct data_device *data_device = wl_resource_get_user_data(resource);
+	struct selection *selection = &data_device->selections[kind];
+	struct data *old = selection->data;
 
 	/* Check if this data source is already the current selection. */
-	if (data_source == data_device->selection) {
+	if (data == old) {
 		return;
 	}
 
-	if (data_device->selection) {
-		wl_data_source_send_cancelled(data_device->selection);
-		wl_list_remove(&data_device->selection_destroy_listener.link);
+	if (old) {
+		wl_list_remove(&selection->destroy_listener.link);
 	}
-
-	data_device->selection = data_source;
-
-	if (data_source) {
-		wl_resource_add_destroy_listener(
-		    data_source, &data_device->selection_destroy_listener);
+	selection->data = data;
+	if (data) {
+		wl_signal_add(&data->destroy_signal, &selection->destroy_listener);
+	}
+	if (old) {
+		old->impl->cancelled(old);
 	}
 
 	send_event(&data_device->event_signal, DATA_DEVICE_EVENT_SELECTION_CHANGED,
-	           NULL);
+	           &kind);
+}
+
+static void
+set_selection(struct wl_client *client, struct wl_resource *resource,
+              struct wl_resource *source, uint32_t serial)
+{
+	data_device_set_selection(wl_resource_get_user_data(resource), CLIPBOARD,
+	                          source ? wl_resource_get_user_data(source)
+	                                 : NULL);
+}
+
+static void
+set_primary_selection(struct wl_client *client, struct wl_resource *resource,
+                      struct wl_resource *source, uint32_t serial)
+{
+	data_device_set_selection(wl_resource_get_user_data(resource), PRIMARY,
+	                          source ? wl_resource_get_user_data(source)
+	                                 : NULL);
 }
 
 static const struct wl_data_device_interface data_device_impl = {
@@ -281,30 +301,45 @@ static const struct wl_data_device_interface data_device_impl = {
     .release = destroy_resource,
 };
 
+static const struct zwp_primary_selection_device_v1_interface
+    primary_device_impl = {
+        .set_selection = set_primary_selection,
+        .destroy = destroy_resource,
+};
+
 static void
 handle_selection_destroy(struct wl_listener *listener, void *data)
 {
-	struct data_device *data_device =
-	    wl_container_of(listener, data_device, selection_destroy_listener);
+	struct selection *selection =
+	    wl_container_of(listener, selection, destroy_listener);
+	struct data_device *data_device = selection->data_device;
+	enum selection_kind kind = selection - data_device->selections;
 
-	data_device->selection = NULL;
+	wl_list_remove(&listener->link);
+	selection->data = NULL;
 	send_event(&data_device->event_signal, DATA_DEVICE_EVENT_SELECTION_CHANGED,
-	           NULL);
+	           &kind);
 }
+
+/* }}} */
 
 struct data_device *
 data_device_create(void)
 {
 	struct data_device *data_device;
+	unsigned i;
 
-	data_device = malloc(sizeof(*data_device));
+	data_device = calloc(1, sizeof(*data_device));
 	if (!data_device) {
 		return NULL;
 	}
-	data_device->selection = NULL;
-	data_device->selection_destroy_listener.notify = &handle_selection_destroy;
 	wl_signal_init(&data_device->event_signal);
-	wl_list_init(&data_device->resources);
+	for (i = 0; i < SELECTIONS; ++i) {
+		data_device->selections[i].data_device = data_device;
+		data_device->selections[i].destroy_listener.notify =
+		    &handle_selection_destroy;
+		wl_list_init(&data_device->resources[i]);
+	}
 
 	return data_device;
 }
@@ -313,65 +348,68 @@ void
 data_device_destroy(struct data_device *data_device)
 {
 	struct wl_resource *resource, *tmp;
+	unsigned i;
 
-	wl_list_for_each_safe(resource, tmp, &data_device->resources, link)
-	    wl_resource_destroy(resource);
+	for (i = 0; i < SELECTIONS; ++i) {
+		wl_list_for_each_safe(resource, tmp, &data_device->resources[i], link)
+		    wl_resource_destroy(resource);
+	}
 	free(data_device);
 }
 
+static void
+send_selection(struct data_device *data_device, enum selection_kind kind,
+               struct wl_resource *resource)
+{
+	/* nothing is pasted into the lock */
+	struct data *data =
+	    compositor_locked() ? NULL : data_device->selections[kind].data;
+
+	if (kind == PRIMARY) {
+		zwp_primary_selection_device_v1_send_selection(
+		    resource, primary_offer_new(resource, data));
+	} else {
+		wl_data_device_send_selection(resource, data_offer_new(resource, data));
+	}
+}
+
 struct wl_resource *
-data_device_bind(struct data_device *data_device, struct wl_client *client,
-                 uint32_t version, uint32_t id)
+data_device_bind(struct data_device *data_device, enum selection_kind kind,
+                 struct wl_client *client, uint32_t version, uint32_t id)
 {
 	struct wl_resource *resource;
 
-	resource =
-	    wl_resource_create(client, &wl_data_device_interface, version, id);
+	resource = wl_resource_create(
+	    client,
+	    kind == PRIMARY ? &zwp_primary_selection_device_v1_interface
+	                    : &wl_data_device_interface,
+	    version, id);
 	if (!resource) {
 		return NULL;
 	}
-	wl_resource_set_implementation(resource, &data_device_impl, data_device,
-	                               &remove_resource);
-	wl_list_insert(&data_device->resources, &resource->link);
+	wl_resource_set_implementation(resource,
+	                               kind == PRIMARY
+	                                   ? (const void *)&primary_device_impl
+	                                   : &data_device_impl,
+	                               data_device, &remove_resource);
+	wl_list_insert(&data_device->resources[kind], &resource->link);
+	if (swc.seat->keyboard->focus.client == client) {
+		send_selection(data_device, kind, resource);
+	}
 
 	return resource;
 }
 
-static struct wl_resource *
-new_offer(struct wl_resource *resource, struct wl_client *client,
-          struct wl_resource *source)
-{
-	struct wl_resource *offer;
-
-	offer = data_offer_new(client, source, wl_resource_get_version(resource));
-	if (!offer) {
-		return NULL;
-	}
-	wl_data_device_send_data_offer(resource, offer);
-	data_send_mime_types(source, offer);
-
-	return offer;
-}
-
 void
 data_device_offer_selection(struct data_device *data_device,
-                            struct wl_client *client)
+                            enum selection_kind kind, struct wl_client *client)
 {
 	struct wl_resource *resource;
-	struct wl_resource *offer = NULL;
 
-	/* Look for the client's data_device resource. */
-	resource = wl_resource_find_for_client(&data_device->resources, client);
-
-	/* If the client does not have a data device, there is nothing to do. */
-	if (!resource) {
-		return;
+	wl_resource_for_each(resource, &data_device->resources[kind])
+	{
+		if (wl_resource_get_client(resource) == client) {
+			send_selection(data_device, kind, resource);
+		}
 	}
-
-	/* If we have a selection, create a new offer for the client. */
-	if (data_device->selection) {
-		offer = new_offer(resource, client, data_device->selection);
-	}
-
-	wl_data_device_send_selection(resource, offer);
 }

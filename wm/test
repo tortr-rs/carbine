@@ -95,6 +95,47 @@ if [ -x "$out/files/carbine-files" ]; then	# a program that dies in the middle o
 	if kill -0 $pid 2>/dev/null; then echo 'ok	a program may die while something is dragged'; else echo 'NOT	a dying drag took carbine along'; bad=1; fi
 	unset WAYLAND_DISPLAY
 fi
+if [ -x "$out/clip" ]; then	# copy and paste, X11 (x) and Wayland (w)
+	export WAYLAND_DISPLAY=$(sed -n 's/.*WAYLAND_DISPLAY=\([^ ]*\).*/\1/p' $dir/log)
+	export DISPLAY=$(sed -n 's/.* DISPLAY=\(:[0-9]*\).*/\1/p' $dir/log)
+	clip=$out/clip png=image/png
+	dd if=/dev/random of=$dir/big bs=100k count=50 2>/dev/null
+	printf 'h\303\251llo' >$dir/utf8; printf 'h\351llo' >$dir/latin1
+	copy() { "$clip" "$@" & owner=$!; sleep .4; }
+	# is NAME FILE command: its output is FILE
+	pastes() {
+		n=$1 f=$2; shift 2
+		if timeout 20 "$clip" "$@" 2>$dir/err | cmp -s - $f; then echo "ok	$n"; else echo "NOT	$n: $(cat $dir/err)"; bad=1; fi
+	}
+	for ft in 'x w' 'w x' 'w w'; do
+		set -- $ft
+		for s in clipboard primary; do
+			copy $1 $s own $png $dir/big
+			pastes "$s, 5 MB, $1 to $2" $dir/big $2 $s get $png
+			kill $owner
+		done
+		copy $1 clipboard own $png $dir/big 2000000
+		timeout 5 "$clip" $2 clipboard get $png >/dev/null 2>&1
+		[ $? = 124 ] && { echo "NOT	$1 dies while it is pasted from: $2 hangs"; bad=1; }
+		copy $1 clipboard own $png $dir/big
+		"$clip" $2 clipboard get $png 2000000 >/dev/null
+		pastes "after $1 and $2 died in the middle" $dir/big $2 clipboard get $png
+		kill $owner
+	done
+	copy x clipboard own STRING $dir/latin1
+	pastes 'Latin-1 to UTF-8' $dir/utf8 w clipboard get 'text/plain;charset=utf-8'
+	kill $owner; copy w clipboard own 'text/plain;charset=utf-8' $dir/utf8
+	pastes 'UTF-8 to Latin-1' $dir/latin1 x clipboard get STRING
+	pastes 'UTF-8 to X11' $dir/utf8 x clipboard get UTF8_STRING
+	kill $owner; copy x clipboard own $png $dir/big -1
+	"$clip" w clipboard get $png >/dev/null & reader=$!
+	sleep .5; [ -n "$(top)" ] || { echo 'NOT	carbine waits for a program that does not answer'; bad=1; }
+	copy w primary own $png $dir/big -1
+	"$clip" x primary get $png >/dev/null 2>&1; r=$?; wait $reader
+	if [ $r = 2 ]; then echo 'ok	a program that never answers is given up'; else echo "NOT	a program that never answers: $r"; bad=1; fi
+	kill $(jobs -p | grep -v "^$pid\$") 2>/dev/null
+	unset WAYLAND_DISPLAY DISPLAY
+fi
 kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }
 
 # The lock, in the build that takes a checker which is not setuid.
@@ -167,5 +208,17 @@ if [ -x "$out/locktest/carbine" ]; then
 		kill $pid $l; wait $pid 2>/dev/null
 	done
 	ok 'no window contents are shown' 'cmp -s $dir/demo.png $dir/true.png'
+	if [ -x "$out/clip" ]; then	# even a lock program that would paste
+		echo secret >$dir/secret
+		printf '#!/bin/sh\nexec "%s" w clipboard get text/plain >%s/stolen 2>&1\n' "$out/clip" $dir >$dir/bin/carbine-lock
+		$dir/bin/carbine "$out/clip" w clipboard own text/plain $dir/secret >$dir/log 2>&1 &
+		pid=$!
+		sleep 3
+		say 'key down Super_L' 'key down Control_L' 'key tap q' 'key up Control_L' 'key up Super_L' >/dev/null
+		sleep 1
+		DISPLAY=$(sed -n 's/.* DISPLAY=\(:[0-9]*\).*/\1/p' $dir/log) "$out/clip" x clipboard get text/plain >$dir/stolenx 2>&1
+		ok 'nothing is pasted while locked' 'grep -q nothing $dir/stolen && grep -q refused $dir/stolenx'
+		kill $pid; wait $pid 2>/dev/null
+	fi
 fi
 exit $bad

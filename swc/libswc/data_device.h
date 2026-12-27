@@ -27,15 +27,22 @@
 #include <stdbool.h>
 #include <wayland-server.h>
 
-enum { DATA_DEVICE_EVENT_SELECTION_CHANGED };
+enum { DATA_DEVICE_EVENT_SELECTION_CHANGED }; /* data: its selection_kind */
+
+enum selection_kind { CLIPBOARD, PRIMARY, SELECTIONS };
+
+struct data;
+
+struct selection {
+	struct data_device *data_device;
+	struct data *data; /* NULL: none */
+	struct wl_listener destroy_listener;
+};
 
 struct data_device {
-	/* The data source corresponding to the current selection. */
-	struct wl_resource *selection;
-	struct wl_listener selection_destroy_listener;
-
+	struct selection selections[SELECTIONS];
 	struct wl_signal event_signal;
-	struct wl_list resources;
+	struct wl_list resources[SELECTIONS];
 };
 
 void
@@ -45,10 +52,14 @@ data_device_create(void);
 void
 data_device_destroy(struct data_device *data_device);
 struct wl_resource *
-data_device_bind(struct data_device *data_device, struct wl_client *client,
-                 uint32_t version, uint32_t id);
+data_device_bind(struct data_device *data_device, enum selection_kind kind,
+                 struct wl_client *client, uint32_t version, uint32_t id);
+/* the one before is told that it is over */
+void
+data_device_set_selection(struct data_device *data_device,
+                          enum selection_kind kind, struct data *data);
 void
 data_device_offer_selection(struct data_device *data_device,
-                            struct wl_client *client);
+                            enum selection_kind kind, struct wl_client *client);
 
 #endif
