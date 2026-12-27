@@ -77,6 +77,14 @@ load(const char *path, const char *file)
 	return e;
 }
 
+struct entry *
+entry_load(const char *path)
+{
+	const char *file = strrchr(path, '/');
+
+	return load(path, file ? file + 1 : path);
+}
+
 static void
 datadirs(char *s, size_t n)
 {

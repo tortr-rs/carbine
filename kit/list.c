@@ -206,7 +206,10 @@ draw_row(struct list *l, cairo_t *cr, int i, struct box b)
 		}
 		if (l->edit && l->editrow == i && j == 0)
 			continue;
-		look_rowtext(cr, c.text, l->view, tx, b.y0, x + w - tx - 6, h, cols[j].style | (c.dim ? KDIM : 0), st);
+		look_rowtext(cr, c.text, l->view, tx, b.y0, x + w - tx - (side && c.button ? 26 : 6), h,
+		    cols[j].style | (c.dim ? KDIM : 0), st);
+		if (side && c.button)
+			look_symbol(cr, c.button, x + w - 22, b.y0 + (h - 16) / 2, st);
 	}
 }
 
@@ -469,6 +472,11 @@ press(struct list *l, struct kev *e)
 	}
 	if (row >= 0 && !get(l, row, 0, &c))
 		return 1;
+	if (l->view == KSIDEBAR && row >= 0 && e->button == 1 && c.button && e->x >= l->w.w - 26) {
+		if (l->o->button)
+			l->o->button(&l->w, row);
+		return 1;
+	}
 	l->px = e->x;
 	l->py = e->y;
 	l->moved = l->slow = 0;

@@ -36,7 +36,8 @@ struct item {
 static struct kwin *win, *askwin;
 static struct kw *dock;
 static struct item *items, *hot, *held, *menuof, *dropon;
-static int base, inside, menuopen, moved, dragoff, full;
+static int base, inside, menuopen, moved, dragoff, full, hide;
+static double up = 1;		/* 0: hidden below the edge */
 static int icon, big;		/* the settings' sizes: at rest, under the pointer */
 static double mx, my, zoom, px, pw;
 static double downx, downy;
@@ -348,6 +349,12 @@ frame(uint32_t now)
 	int busy = 0, x, y, w;
 
 	last = now;
+	goal = !hide || inside || menuopen || dropon || held;
+	if (fabs(goal - up) > 0.01) {
+		up += (goal - up) * k;
+		busy = 1;
+	} else
+		up = goal;
 	goal = (inside || menuopen || dropon) && !dragoff ? 1 : 0;
 	if (fabs(goal - zoom) > 0.004) {
 		zoom += (goal - zoom) * k;
@@ -390,6 +397,8 @@ frame(uint32_t now)
 	x = px - look_shelfside(base);
 	w = pw + 2 * look_shelfside(base);
 	y = top() - (zoom > 0.02 ? MAX(big - base, 0) * zoom + 6 : 0);
+	if (hide && !inside && !menuopen && !dropon && !held)
+		y = dock->h - 2;
 	if (x != ix || w != iw || y != iy)
 		k_input(win, ix = x, iy = y, iw = w, dock->h);
 	k_dirty(dock);
@@ -455,6 +464,8 @@ draw(struct kw *w, cairo_t *cr)
 	uint32_t now = k_now();
 	struct item *i;
 
+	/* clear of the shelf, the lights and the mirror */
+	cairo_translate(cr, 0, round((1 - up) * (dock->h - top() + 16)));
 	look_shelf(cr, round(px), round(pw), dock->h, base);
 	look_mirror(cr, dock->h, base);
 	for (i = items; i; i = i->next)
@@ -571,6 +582,33 @@ context(struct item *i)
 	menuof = i;
 }
 
+/* the dock's own menu, on the line or the bare shelf */
+static void
+mi_hiding(struct kitem *k)
+{
+	k_confset("dock.hide", hide ? "0" : "1");
+	sh_reload();		/* comes back to reloaded() */
+}
+
+static void
+mi_settings(struct kitem *k)
+{
+	char *prog = (char *)k_program("settings", "carbine-settings");
+
+	if (k_spawn((char *[]){ prog, NULL }) < 0)
+		warn("%s", prog);
+}
+
+static void
+dockmenu(double x)
+{
+	memset(menu, 0, sizeof menu);
+	menu[0] = (struct kitem){ hide ? "Turn Hiding Off" : "Turn Hiding On", NULL, mi_hiding };
+	menu[1] = (struct kitem){ "Settings…", NULL, mi_settings };
+	k_popup(dock, x - 60, dock->h - look.dockfoot - MAX(big, base) - 8, menu, menuclosed, NULL);
+	menuopen = 1;
+}
+
 /* moving an icon: it takes the place it is held over, the others make room */
 
 static void
@@ -682,8 +720,11 @@ event(struct kw *w, struct kev *e)
 		wake();
 		return 1;
 	case KDOWN:
-		if ((i = at(e->x, e->y)) == NULL)
+		if ((i = at(e->x, e->y)) == NULL) {
+			if (e->button == 3)
+				dockmenu(e->x);
 			return 1;
+		}
 		if (e->button == 3)
 			context(i);
 		else if (e->button == 1) {
@@ -744,6 +785,7 @@ sizes(void)
 	big = k_confnum("dock.magnify", 1, 0, 1) ?
 	    k_confnum("dock.big", look.dockbig, 64, TALL - 50) : icon;
 	big = MAX(big, icon);
+	hide = k_confnum("dock.hide", 0, 0, 1);
 }
 
 static void
@@ -754,7 +796,7 @@ reloaded(void)
 	sizes();
 	for (i = items; i; i = i->next)
 		i->told = 0;
-	k_layer_size(win, 0, TALL, icon + look.dockfoot + 4);
+	k_layer_size(win, 0, TALL, hide ? 0 : icon + look.dockfoot + 4);
 	arrange();
 	wake();
 }
@@ -775,7 +817,8 @@ main(void)
 {
 	k_init("carbine-dock");
 	sizes();
-	win = k_layer("dock", 2, 2 | 4 | 8, 0, TALL, icon + look.dockfoot + 4, 0);
+	up = !hide;
+	win = k_layer("dock", 2, 2 | 4 | 8, 0, TALL, hide ? 0 : icon + look.dockfoot + 4, 0);
 	dock = k_new(sizeof *dock);
 	dock->w = 1000;
 	dock->h = TALL;

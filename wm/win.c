@@ -692,6 +692,10 @@ motion(uint32_t time, int32_t x, int32_t y)
 	struct win *w;
 	int b;
 
+	if (shooting) {
+		shot_motion(x, y);
+		return true;
+	}
 	if (spreading) {
 		cursor(NULL);
 		spread_hover(x, y);
@@ -786,6 +790,10 @@ button(uint32_t time, uint32_t which, uint32_t state)
 	struct win *w;
 	int32_t x, y;
 
+	if (shooting) {
+		shot_button(which, state);
+		return true;
+	}
 	if (!state) {
 		if (which == BTN_LEFT)
 			release();

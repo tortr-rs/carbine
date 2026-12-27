@@ -66,6 +66,7 @@ const int DIM = 120;			/* of what is behind the spread, 0 to 255 */
 #define PANEL_FONT "Go,Geist,sans-serif Bold 14px"
 
 static struct swc_shadow *shadow[2];
+static int osd;				/* the overlay is the level */
 
 static void
 colour(cairo_t *cr, uint32_t c, double a)
@@ -390,11 +391,14 @@ frame_hit(struct win *w, int x, int y)
 static cairo_t *
 overlay(struct scr *s, int width, int height)
 {
+	int k = s->swc->scale;
+
 	if (s->over) {
 		swc_screen_set_overlay(s->swc, NULL, 0, 0);
 		cairo_surface_destroy(s->over);
 	}
-	s->over = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+	s->over = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width * k, height * k);
+	cairo_surface_set_device_scale(s->over, k, k);
 	return cairo_create(s->over);
 }
 
@@ -405,7 +409,7 @@ overlay_show(struct scr *s, cairo_t *cr, int x, int y)
 
 	cairo_destroy(cr);
 	picture(s->over, &p);
-	swc_screen_set_overlay(s->swc, &p, x, y);
+	swc_screen_set_overlay(s->swc, &p, x * s->swc->scale, y * s->swc->scale);
 }
 
 static void
@@ -424,6 +428,7 @@ overlay_clear(void)
 {
 	struct scr *s;
 
+	osd = 0;
 	wl_list_for_each(s, &screens, link)
 		if (s->over) {
 			swc_screen_set_overlay(s->swc, NULL, 0, 0);
@@ -510,19 +515,14 @@ names(struct win *lit)
 void
 switcher(struct app *chosen)
 {
-	struct scr *s;
+	struct scr *s = screen_main();
 	struct swc_rectangle *g = &screen->geometry;
 	int n = MAX(wl_list_length(&apps), 1), i = 0;
 	int cell = MIN(CELL, ((int)g->width - 4 * PAD) / n);
 	int w = n * cell + 2 * PAD, h = cell + 53, x, y = 25;
 	struct app *a;
 	PangoLayout *l;
-	cairo_t *cr;
-
-	wl_list_for_each(s, &screens, link)
-		if (s->swc == screen)
-			break;
-	cr = overlay(s, w, h);
+	cairo_t *cr = overlay(s, w, h);
 
 	rounded(cr, 0, 0, w, h, 22);
 	colour(cr, 0, PANEL);
@@ -543,4 +543,60 @@ switcher(struct app *chosen)
 		k_icon(cr, a->icon, x + 3, y + 3, cell - 6);
 	}
 	overlay_show(s, cr, ((int)g->width - w) / 2, ((int)g->height - h) / 2);
+}
+
+/* The level after a key for sound or light; NULL to take it away. */
+void
+osd_draw(const char *name, int steps, double a)
+{
+	enum { SIDE = 200, UP = 140, ICON = 104 };
+	struct scr *s = screen_main();
+	struct swc_rectangle *g = &screen->geometry;
+	cairo_t *cr;
+	int i;
+
+	if (s->over && !osd)		/* the switcher or the spread has it */
+		return;
+	if (!name) {
+		overlay_clear();
+		return;
+	}
+	cr = overlay(s, SIDE, SIDE);
+	osd = 1;
+	cairo_push_group(cr);
+	rounded(cr, 0, 0, SIDE, SIDE, 22);
+	colour(cr, 0, .55);
+	cairo_fill(cr);
+	colour(cr, 0xffffff, .92);
+	k_symbol(cr, name, (SIDE - ICON) / 2, 36, ICON);
+	for (i = 0; i < 16; i++) {
+		colour(cr, i < steps ? 0xffffff : 0, i < steps ? .92 : .5);
+		cairo_rectangle(cr, 13 + i * 11, SIDE - 30, 9, 9);
+		cairo_fill(cr);
+	}
+	cairo_pop_group_to_source(cr);
+	cairo_paint_with_alpha(cr, a);
+	overlay_show(s, cr, ((int)g->width - SIDE) / 2, (int)g->height - SIDE - UP);
+}
+
+/* What a screenshot will take: the dragged region, or a window. */
+void
+shot_draw(const struct swc_rectangle *r, int window)
+{
+	struct swc_screen *on = screen_at(*r);
+	struct scr *s;
+	cairo_t *cr;
+
+	overlay_clear();
+	wl_list_for_each(s, &screens, link)
+		if (s->swc == on)
+			break;
+	cr = overlay(s, r->width + 2, r->height + 2);
+	rounded(cr, .5, .5, r->width + 1, r->height + 1, window ? RADIUS : 0);
+	colour(cr, window ? GLOW : 0x808080, window ? .35 : .25);
+	cairo_fill_preserve(cr);
+	colour(cr, 0xffffff, .9);
+	cairo_set_line_width(cr, 1);
+	cairo_stroke(cr);
+	overlay_show(s, cr, r->x - 1 - on->geometry.x, r->y - 1 - on->geometry.y);
 }

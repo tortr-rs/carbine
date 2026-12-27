@@ -35,6 +35,17 @@ conf(struct scr *s, const char *what)
 	return k_conf(key);
 }
 
+struct scr *
+screen_main(void)
+{
+	struct scr *s;
+
+	wl_list_for_each(s, &screens, link)
+		if (s->swc == screen)
+			break;
+	return s;
+}
+
 static void
 overlap(const struct swc_rectangle *a, const struct swc_rectangle *b, int *w, int *h)
 {

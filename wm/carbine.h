@@ -83,6 +83,7 @@ extern char here[];			/* directory of this program */
 int	is_shell(const struct wl_client *);
 void	start_part(const char *);	/* carbine-NAME */
 void	start_command(const char *);	/* for sh */
+int	start_reading(const char *);	/* and its output */
 void	launcher(void);			/* the launcher, open or shut */
 void	cursor(const char *);
 int	can_lock(void);
@@ -95,6 +96,7 @@ extern struct wl_list screens;
 extern struct swc_screen *screen;	/* the main one, with bar and dock */
 void	screen_come(struct swc_screen *);
 void	screens_reload(void);		/* from the settings */
+struct scr *screen_main(void);
 struct swc_screen *screen_at(struct swc_rectangle);
 struct swc_screen *pointer_screen(void);
 struct swc_screen *win_screen(struct win *);
@@ -143,6 +145,21 @@ int	frame_hit(struct win *, int, int);
 void	names(struct win *);
 void	switcher(struct app *);
 void	overlay_clear(void);
+void	osd_draw(const char *, int, double);	/* symbol, steps of 16, alpha; NULL: away */
+void	shot_draw(const struct swc_rectangle *, int);
+
+/* osd.c */
+enum { OSD_SOUND, OSD_MIC, OSD_BRIGHT };
+void	osd_run(const char *, int);
+
+/* shot.c */
+extern int shooting;
+void	shot_screen(void);
+void	shot_choose(void);
+void	shot_cancel(void);
+void	shot_key(uint32_t);
+void	shot_motion(int, int);
+void	shot_button(uint32_t, uint32_t);
 
 /* spread.c */
 extern int spreading;

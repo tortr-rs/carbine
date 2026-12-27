@@ -118,6 +118,11 @@ void
 swc_screen_set_overlay(struct swc_screen *screen,
                        const struct swc_picture *picture, int32_t x, int32_t y);
 
+/* What is on it now, in its pixels, XRGB8888, good until the next frame; false
+ * while locked. */
+bool
+swc_screen_picture(struct swc_screen *screen, struct swc_picture *picture);
+
 /* From the top left corner of the screen; NULL for a plain colour. */
 void
 swc_screen_set_background(struct swc_screen *screen,

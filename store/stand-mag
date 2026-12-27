@@ -1,0 +1,18 @@
+#!/bin/sh
+# mag for test.sh: a few packages in $STAND, installs and removes nothing.
+[ "$1" = -y ] && shift
+[ "$1" = -n ] && { printf 'install (1)\n  mpv  0.42  latest, was 0.41\n'; exit 0; }
+echo "mag $*" >>$STAND/log
+case $1 in
+search)	printf 'firefox 162.0  Web browser\nmpv 0.42  Video player\nvlc 3.0  Qt based multimedia player\n'
+	printf 'broken 1.0  A package that fails\nlibfoo 1  A library with vlc in its words\n\narch:\nsteam 1.0  Valve'"'"'s store\n';;
+list)	cat $STAND/list;;
+install)	echo "==> fetching $2"; sleep 2
+	[ $2 = broken ] && { echo "mag: could not fetch https://example.invalid/broken.pkg" >&2; exit 1; }
+	echo "$2 1.0" >>$STAND/list; mkdir -p $STAND/var/lib/mag/$2; : >$STAND/var/lib/mag/$2/explicit;;
+remove)	grep -v "^$2 " $STAND/list >$STAND/new; mv $STAND/new $STAND/list;;
+rdeps)	[ $2 = mpv ] && echo smplayer;;
+files)	echo $STAND/share/applications/$2.desktop;;
+update|upgrade)	echo "==> $1"; sleep 1;;
+esac
+exit 0

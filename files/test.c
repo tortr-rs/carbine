@@ -17,6 +17,7 @@
 
 #include "../kit/kit.h"
 #include "ops.h"
+#include "usb.h"
 
 static int answer;
 
@@ -160,6 +161,46 @@ tests(const char *a, const char *b)
 	assert(op_remove(at(a, "r")) == 0 && gone(at(a, "r")) && holds(at(b, "n/n/k"), "k"));
 }
 
+/* which disks are offered, from what the kernel says of them */
+static void
+disks(void)
+{
+	static const char conf[] =
+	    "0 DISK nda0 256060514304 512 hd 0 sc 0\n"
+	    "1 PART nda0p3 253911629824 512 i 3 o 2148532224 ty freebsd-zfs xs GPT xt 516e\n"
+	    "0 DISK da0 0 512 hd 0 sc 0\n"
+	    "0 DISK da1 16000000000 512 hd 255 sc 63\n"
+	    "1 PART da1s1 15999000000 512 i 1 o 1048576 ty fat32lba xs MBR xt 12\n"
+	    "2 LABEL msdosfs/MY%20STICK 15999000000 512 i 0 o 0\n"
+	    "0 DISK da2 8000000000 512 hd 255 sc 63\n"		/* no table */
+	    "1 LABEL ntfs/Work 8000000000 512 i 0 o 0\n"
+	    "0 DISK da3 500000000000 512 hd 255 sc 63\n"	/* the system is on it */
+	    "1 PART da3p1 272629760 512 i 1 o 0 ty efi xs GPT xt c12a\n"
+	    "1 PART da3p2 4000000000 512 i 2 o 0 ty freebsd-ufs xs GPT xt 516e\n"
+	    "2 LABEL ufs/root 4000000000 512 i 0 o 0\n"
+	    "0 DISK da4 500000000000 512 hd 255 sc 63\n"	/* a pool */
+	    "1 PART da4p1 4000000000 512 i 1 o 0 ty freebsd-zfs xs GPT xt 516e\n"
+	    "0 DISK da5 64000000000 512 hd 255 sc 63\n"
+	    "1 PART da5p1 200000000 512 i 1 o 0 ty efi xs GPT xt c12a\n"
+	    "1 PART da5p2 63000000000 512 i 2 o 0 ty ms-basic-data xs GPT xt ebd0\n";
+	struct stick s[NSTICK];
+	int n;
+
+	n = sticks_parse(conf, " ufs/root ", " da mmcsd ", s, NSTICK);
+	assert(n == 3);
+	assert(!strcmp(s[0].dev, "da1s1") && !strcmp(s[0].disk, "da1") &&
+	    !strcmp(s[0].name, "MY STICK") && !strcmp(s[0].fs, "msdosfs"));
+	assert(!strcmp(s[1].dev, "da2") && !strcmp(s[1].fs, "ntfs") && !strcmp(s[1].name, "Work"));
+	assert(!strcmp(s[2].dev, "da5p2") && !strcmp(s[2].name, "63.0 GB Volume") && !s[2].fs[0]);
+	assert(sticks_parse(conf, " da1s1 da3p2 ", " da ", s, NSTICK) == 2);
+	assert(sticks_parse(conf, " ", " md ", s, NSTICK) == 0);
+	assert(sticks_parse("0 MD md0 67108864 512 u 0 s 512 f 0 fs 0 l 67108864 t swap label \n"
+	    "1 LABEL ext2fs/PENGUIN 67108864 512 i 0 o 0\n", " ", " md ", s, NSTICK) == 1 &&
+	    !strcmp(s[0].dev, "md0") && !strcmp(s[0].name, "PENGUIN"));
+	assert(sticks_parse("", " ", " da ", s, NSTICK) == 0);
+	puts("disks: ok");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -174,6 +215,7 @@ main(int argc, char **argv)
 	setenv("XDG_DATA_HOME", data, 1);
 	snprintf(b, sizeof b, "%s/b", a);
 	assert(mkdir(b, 0755) == 0);
+	disks();
 	puts("one disk");
 	tests(a, b);
 	assert(op_remove(a) == 0 && mkdir(a, 0700) == 0);
