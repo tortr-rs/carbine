@@ -74,6 +74,7 @@ struct pointer {
 
 	wl_fixed_t x, y;
 	pixman_region32_t region;
+	bool touched; /* last used by a finger: there is no cursor */
 };
 
 bool
@@ -87,6 +88,10 @@ pointer_set_region(struct pointer *pointer, pixman_region32_t *region);
 void
 pointer_set_cursor(struct pointer *pointer, uint32_t id);
 
+void
+pointer_set_touched(struct pointer *pointer, bool touched);
+
+/* the one pressed with serial, which may turn a finger into it */
 struct button *
 pointer_get_button(struct pointer *pointer, uint32_t serial);
 

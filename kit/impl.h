@@ -52,6 +52,7 @@ struct seat {
 	struct wl_seat *wl;
 	struct wl_pointer *ptr;
 	struct wl_keyboard *kbd;
+	struct wl_touch *touch;
 	struct ksurf *s;		/* under the pointer */
 	struct ksurf *ks;		/* with the keyboard */
 	double	x, y;
@@ -88,6 +89,7 @@ void	win_key(struct kwin *, struct kev *);
 void	win_active(struct kwin *, int);
 void	win_frames(struct kwin *, uint32_t);
 void	win_gone(struct kwin *);
+int	win_scrolls(struct kwin *, double x, double y, int vert);
 int	win_drag(struct kwin *, struct kev *);
 int	win_toolbar(struct kwin *);
 int	send_ev(struct kw *, struct kev *);

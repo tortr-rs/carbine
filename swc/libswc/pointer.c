@@ -32,6 +32,7 @@
 #include "seat.h"
 #include "shm.h"
 #include "surface.h"
+#include "touch.h"
 #include "util.h"
 
 #include <assert.h>
@@ -274,7 +275,7 @@ show_picture(struct pointer *pointer, const uint32_t *data, uint32_t width,
 	pointer->cursor.hotspot.x = x;
 	pointer->cursor.hotspot.y = y;
 	update_cursor(pointer);
-	view_attach(&pointer->cursor.view, buffer);
+	view_attach(&pointer->cursor.view, pointer->touched ? NULL : buffer);
 }
 
 EXPORT void
@@ -307,6 +308,15 @@ pointer_set_cursor(struct pointer *pointer, uint32_t id)
 	} else {
 		show_picture(pointer, &cursor_data[c->offset], c->width, c->height,
 		             c->width * 4, c->hotspot_x, c->hotspot_y);
+	}
+}
+
+void
+pointer_set_touched(struct pointer *pointer, bool touched)
+{
+	if (pointer->touched != touched) {
+		pointer->touched = touched;
+		pointer_set_cursor(pointer, cursor_left_ptr);
 	}
 }
 
@@ -515,7 +525,7 @@ set_cursor(struct wl_client *client, struct wl_resource *resource,
 
 	(void)serial;
 
-	if (client != pointer->focus.client) {
+	if (client != pointer->focus.client || pointer->touched) {
 		return;
 	}
 
@@ -582,7 +592,7 @@ pointer_get_button(struct pointer *pointer, uint32_t serial)
 		}
 	}
 
-	return NULL;
+	return touch_take(serial);
 }
 
 void
@@ -655,6 +665,7 @@ void
 pointer_handle_relative_motion(struct pointer *pointer, uint32_t time,
                                wl_fixed_t dx, wl_fixed_t dy)
 {
+	pointer_set_touched(pointer, false);
 	pointer_handle_absolute_motion(pointer, time, pointer->x + dx,
 	                               pointer->y + dy);
 }

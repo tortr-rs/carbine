@@ -1341,6 +1341,24 @@ win_leave(struct kwin *win)
 	hover(NULL);
 }
 
+/* whether a finger on x, y that moves up or down, or else sideways, scrolls */
+int
+win_scrolls(struct kwin *win, double x, double y, int vert)
+{
+	struct kw *w;
+	struct scrollw *s;
+
+	for (w = widget_at(win->root, x, y); w; w = w->up) {
+		if (w->event == slide_event || w->event == sbar_event || w->event == grip_event)
+			return 0;
+		if (w->layout == scroll_layout) {
+			s = (struct scrollw *)w;
+			return vert ? s->always || w->kids->h > s->vh : w->kids->w > s->vw;
+		}
+	}
+	return 0;
+}
+
 static struct kw *
 modal(struct kwin *win)
 {

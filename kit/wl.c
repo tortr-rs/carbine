@@ -389,6 +389,8 @@ surf_new(void (*draw)(struct ksurf *, cairo_t *))
 }
 
 /* off the screen now, freed by the loop: a callback of its own may be running */
+static void touch_over(void);
+
 void
 surf_free(struct ksurf *s)
 {
@@ -398,6 +400,7 @@ surf_free(struct ksurf *s)
 	if (seat.s == s) {
 		seat.s = NULL;
 		seat.hover = seat.down = NULL;
+		touch_over();	/* nobody will tell of it */
 	}
 	drag_gone(s);
 	if (seat.ks == s)
@@ -719,7 +722,7 @@ set_cursor(int c)
 	struct wl_cursor *cur;
 	struct wl_cursor_image *im;
 
-	if (c == seat.cursor || seat.s == NULL)
+	if (c == seat.cursor || seat.s == NULL || seat.ptr == NULL)
 		return;
 	seat.cursor = c;
 	if (shape) {
@@ -796,6 +799,15 @@ ptr_motion(void *u, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y
 	pointer_send(&e);
 }
 
+/* one finger; more do nothing */
+static struct {
+	enum { NOWHERE, RESTS, SCROLLS, PRESSES } state;
+	int	id;
+	uint32_t serial;
+	double	x, y;
+	struct ktimer *t;
+} finger;
+
 static void
 ptr_button(void *u, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t b, uint32_t st)
 {
@@ -809,7 +821,7 @@ ptr_button(void *u, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t 
 		if (e.button == 1 && seat.mods & KCTRL)
 			e.button = 3;
 		if (last.button == e.button && last.s == seat.s && t - last.t < 400 &&
-		    fabs(last.x - seat.x) + fabs(last.y - seat.y) < 6)
+		    fabs(last.x - seat.x) + fabs(last.y - seat.y) < (finger.state ? 24 : 6))
 			last.n++;
 		else
 			last.n = 1;
@@ -924,6 +936,133 @@ static void ptr_120(void *u, struct wl_pointer *p, uint32_t axis, int32_t n) {}
 static const struct wl_pointer_listener ptr_listener = {
 	ptr_enter, ptr_leave, ptr_motion, ptr_button, ptr_axis, ptr_frame, ptr_source,
 	ptr_stop, ptr_discrete, ptr_120
+};
+
+/*
+ * touch: a tap is a click.  A finger that moves scrolls what can be scrolled that way, and is the
+ * pointer with its button held for anything else, or when it has rested first.
+ */
+
+static void
+touch_press(uint32_t t)
+{
+	k_untimer(finger.t);
+	finger.t = NULL;
+	finger.state = PRESSES;
+	ptr_motion(NULL, NULL, t, wl_fixed_from_double(finger.x), wl_fixed_from_double(finger.y));
+	ptr_button(NULL, NULL, finger.serial, t, BTN_LEFT, 1);
+}
+
+static int
+touch_rested(void *u)
+{
+	finger.t = NULL;
+	touch_press(k_now());
+	return 0;
+}
+
+static void
+touch_scroll(uint32_t t, double x, double y)
+{
+	sc.src = WL_POINTER_AXIS_SOURCE_FINGER;
+	sc.dx = finger.x - x;
+	sc.dy = finger.y - y;
+	sc.last = t;
+	finger.x = x;
+	finger.y = y;
+	ptr_frame(NULL, NULL);
+}
+
+static void
+touch_down(void *u, struct wl_touch *wl, uint32_t serial, uint32_t t, struct wl_surface *s, int32_t id,
+    wl_fixed_t x, wl_fixed_t y)
+{
+	int moving = sc.t != NULL;
+
+	if (finger.state || s == NULL)
+		return;
+	seat.s = wl_surface_get_user_data(s);
+	seat.x = finger.x = wl_fixed_to_double(x);
+	seat.y = finger.y = wl_fixed_to_double(y);
+	seat.cursor = -1;
+	finger.id = id;
+	finger.serial = serial;
+	finger.state = RESTS;
+	sc.vx = sc.vy = 0;
+	sc.prev = t;
+	if (menu_open() || seat.s->win == NULL || seat.s->layer)
+		touch_press(t);
+	else if (moving)	/* this stops it */
+		finger.state = SCROLLS;
+	else
+		finger.t = k_timer(500, touch_rested, NULL);
+}
+
+static void
+touch_over(void)
+{
+	k_untimer(finger.t);
+	finger.t = NULL;
+	finger.state = NOWHERE;
+}
+
+static void
+touch_up(void *u, struct wl_touch *wl, uint32_t serial, uint32_t t, int32_t id)
+{
+	if (!finger.state || id != finger.id)
+		return;
+	if (finger.state == SCROLLS) {
+		sc.src = WL_POINTER_AXIS_SOURCE_FINGER;
+		sc.stop = 1;
+		sc.last = t;
+		ptr_frame(NULL, NULL);
+		touch_over();
+		return;
+	}
+	if (finger.state == RESTS)
+		touch_press(t);
+	ptr_button(NULL, NULL, serial, t, BTN_LEFT, 0);
+	touch_over();
+	ptr_leave(NULL, NULL, 0, NULL);
+}
+
+static void
+touch_motion(void *u, struct wl_touch *wl, uint32_t t, int32_t id, wl_fixed_t fx, wl_fixed_t fy)
+{
+	double x = wl_fixed_to_double(fx), y = wl_fixed_to_double(fy), dx = fabs(x - finger.x), dy = fabs(y - finger.y);
+
+	if (!finger.state || id != finger.id)
+		return;
+	if (finger.state == RESTS) {
+		if (dx + dy < 10)
+			return;
+		if (seat.s && seat.s->win && win_scrolls(seat.s->win, finger.x, finger.y, dy > dx)) {
+			k_untimer(finger.t);
+			finger.t = NULL;
+			finger.state = SCROLLS;
+		} else
+			touch_press(t);
+	}
+	if (finger.state == SCROLLS)
+		touch_scroll(t, x, y);
+	else
+		ptr_motion(NULL, NULL, t, fx, fy);
+}
+
+static void
+touch_cancel(void *u, struct wl_touch *wl)
+{
+	if (finger.state)
+		ptr_leave(NULL, NULL, 0, NULL);
+	touch_over();
+}
+
+static void touch_frame(void *u, struct wl_touch *wl) {}
+static void touch_shape(void *u, struct wl_touch *wl, int32_t id, wl_fixed_t a, wl_fixed_t b) {}
+static void touch_turn(void *u, struct wl_touch *wl, int32_t id, wl_fixed_t a) {}
+
+static const struct wl_touch_listener touch_listener = {
+	touch_down, touch_up, touch_motion, touch_frame, touch_cancel, touch_shape, touch_turn
 };
 
 /* keyboard */
@@ -1085,6 +1224,10 @@ seat_caps(void *u, struct wl_seat *wl, uint32_t caps)
 		wl_pointer_add_listener(seat.ptr, &ptr_listener, NULL);
 		if (shapes)
 			shape = wp_cursor_shape_manager_v1_get_pointer(shapes, seat.ptr);
+	}
+	if (caps & WL_SEAT_CAPABILITY_TOUCH && seat.touch == NULL) {
+		seat.touch = wl_seat_get_touch(wl);
+		wl_touch_add_listener(seat.touch, &touch_listener, NULL);
 	}
 	if (caps & WL_SEAT_CAPABILITY_KEYBOARD && seat.kbd == NULL) {
 		seat.kbd = wl_seat_get_keyboard(wl);

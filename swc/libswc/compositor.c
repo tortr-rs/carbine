@@ -41,6 +41,7 @@
 #include "shm.h"
 #include "surface.h"
 #include "swc.h"
+#include "touch.h"
 #include "util.h"
 #include "view.h"
 #include "window.h"
@@ -1586,6 +1587,7 @@ swc_set_lock(bool locked, struct wl_client *client)
 	compositor.wm_pointer = false;
 	if (locked) {
 		data_device_cancel_drag();
+		touch_cancel();
 	}
 	pointer_set_focus(swc.seat->pointer, NULL);
 	if (locked) { /* a client's cursor surface can show anything */
@@ -1710,6 +1712,7 @@ handle_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
               wl_fixed_t fy)
 {
 	int32_t x = wl_fixed_to_int(fx), y = wl_fixed_to_int(fy);
+	struct compositor_view *view;
 
 	/* the pressed surface keeps the pointer */
 	if (swc.seat->pointer->buttons.size > 0 && !compositor.wm_pointer) {
@@ -1717,9 +1720,12 @@ handle_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
 	}
 	compositor.wm_pointer = !compositor.locked && swc.manager->motion &&
 	                        swc.manager->motion(time, x, y);
-	pointer_set_focus(swc.seat->pointer, compositor.wm_pointer
-	                                         ? NULL
-	                                         : compositor_view_at(x, y));
+	view = compositor.wm_pointer ? NULL : compositor_view_at(x, y);
+	/* a finger, and the program will be told of it as one */
+	if (view && swc.seat->pointer->touched && touch_wanted(view)) {
+		view = NULL;
+	}
+	pointer_set_focus(swc.seat->pointer, view);
 
 	return compositor.wm_pointer;
 }
