@@ -189,6 +189,24 @@ handle_signal(int sig)
 	write(sigfd[1], (char[]){sig}, 1);
 }
 
+/* a pad is for the games, which open it themselves */
+static bool
+device_is_gamepad(int fd)
+{
+	unsigned char keys[KEY_MAX / 8 + 1] = {0};
+	int i;
+
+	if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0) {
+		return false;
+	}
+	for (i = BTN_JOYSTICK; i < BTN_DIGI; i++) {
+		if (keys[i / 8] & 1 << i % 8) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static void
 handle_socket_data(int socket)
 {
@@ -249,7 +267,7 @@ handle_socket_data(int socket)
 			 * prevent the TTY from recieving
 			 * input from the neuswc session.
 			 */
-			if (ioctl(fd, EVIOCGRAB, (void*)1) == -1)
+			if (!device_is_gamepad(fd) && ioctl(fd, EVIOCGRAB, (void*)1) == -1)
 			  {
 			    fprintf(stderr, "EVIOCGRAB %s: %s", path, strerror(errno));
 			    goto fail;
