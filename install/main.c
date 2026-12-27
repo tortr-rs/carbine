@@ -1403,14 +1403,14 @@ ready(void)
 /* 7: the work */
 
 static const char *const calm[] = {
-	"Feel the Breeze",
+	"Feel the Libre Breeze",
 	"Chamesle: runs anything.",
 	"Programs made for other systems run here, side by side.",
 	"The kernel is called Noel.",
 	"mag looks after the system: its programs, its services, its start.",
-	"rifle is more than 150 everyday commands in one.",
+	"The everyday commands are GNU's. rifle has the rest.",
 	"The mole is called Taupi.",
-	"The code is open: use it, change it, share it.",
+	"Chamesle's code is free: use it, change it, share it.",
 };
 static int line, logging;
 static uint32_t since;			/* the first of them came */
