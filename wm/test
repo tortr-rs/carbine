@@ -115,7 +115,7 @@ if [ -x "$out/locktest/carbine" ]; then
 	ok 'killed, the lock program comes back' '[ -n "$new" ] && [ "$new" != "$old" ]'
 	cmd w; sleep .3
 	ok 'and the screen stayed locked' '[ "$(top)" = "$was" ]'
-	type Escape s e s a m e Return; sleep 1.5	# Cmd+W typed a w
+	type s e s a m e Return; sleep 1.5	# Cmd+W has typed nothing
 	ok 'the right password unlocks' '[ -z "$(locker)" ]'
 	say 'key down Super_L' 'key down Control_L' 'key tap q' 'key up Control_L' 'key up Super_L' >/dev/null
 	sleep 1.5

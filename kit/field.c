@@ -385,7 +385,7 @@ secret_event(struct field *f, struct kev *e)
 		}
 		break;
 	default:
-		if (e->text[0] == 0)
+		if (e->text[0] == 0 || e->mods & (KSUPER | KCTRL))
 			return 0;
 		secret_add(f, e->text);
 		return 1;

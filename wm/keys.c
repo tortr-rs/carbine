@@ -111,7 +111,7 @@ sees_cmd(struct wl_client *c)
 	wl_list_for_each(a, &apps, link)
 		if (a->client == c)
 			return true;
-	return false;
+	return is_shell(c);
 }
 
 bool
