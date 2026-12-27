@@ -33,6 +33,7 @@ static const struct pane {
 	{ "Displays", "video-display", 1, displays_pane },
 	{ "Keyboard & Touchpad", "input-keyboard", 1, keyboard_pane },
 	{ "Sound", "multimedia-volume-control", 1, sound_pane },
+	{ "Printers", "printer", 1, printers_pane },
 	{ "Network", "preferences-system-network", 2, network_pane },
 	{ "Date & Time", "preferences-system-time", 3, time_pane },
 	{ "Users", "system-users", 3, users_pane },

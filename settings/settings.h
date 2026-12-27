@@ -25,6 +25,7 @@ struct kw *dock_pane(void);
 struct kw *displays_pane(void);
 struct kw *keyboard_pane(void);
 struct kw *sound_pane(void);
+struct kw *printers_pane(void);
 struct kw *network_pane(void);
 struct kw *time_pane(void);
 struct kw *users_pane(void);
