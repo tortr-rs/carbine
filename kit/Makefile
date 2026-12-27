@@ -1,11 +1,12 @@
 .include "kit.mk"
 
-SRCS=	wl.c draw.c look.c widget.c field.c list.c menu.c sheet.c clip.c app.c shell.c trash.c conf.c
+SRCS=	wl.c draw.c look.c widget.c field.c list.c menu.c sheet.c clip.c app.c shell.c trash.c conf.c level.c
 WP=	${PREFIX}/share/wayland-protocols
 XML=	../proto/desk.xml:desk \
 	wlr-layer-shell-unstable-v1.xml:wlr-layer-shell \
 	${WP}/stable/xdg-shell/xdg-shell.xml:xdg-shell \
 	${WP}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml:xdg-decoration \
+	${WP}/unstable/primary-selection/primary-selection-unstable-v1.xml:primary-selection \
 	${WP}/staging/cursor-shape/cursor-shape-v1.xml:cursor-shape \
 	${WP}/stable/tablet/tablet-v2.xml:tablet
 

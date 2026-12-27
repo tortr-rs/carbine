@@ -1,6 +1,6 @@
 /* swc: data.c
  *
- * Copyright (c) 2013-2020 Michael Forney
+ * Copyright (c) 2013 Michael Forney
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -22,46 +22,96 @@
  */
 
 #include "data.h"
+#include "compositor.h"
 #include "util.h"
 
+#include "primary-selection-unstable-v1-server-protocol.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <wayland-server.h>
 
-struct data {
-	struct wl_array mime_types;
-	struct wl_resource *source;
-	struct wl_list offers;
-
-	/* for drags */
-	uint32_t actions, wanted, preferred, action;
-	bool accepted, dropped;
-};
-
-static bool
-source_since(struct data *data, int version)
+void
+data_initialize(struct data *data, const struct data_impl *impl)
 {
-	return wl_resource_get_version(data->source) >= version;
+	data->impl = impl;
+	wl_array_init(&data->mime_types);
+	wl_list_init(&data->offers);
+	wl_signal_init(&data->destroy_signal);
 }
 
-/* The two sides' actions decide on one. */
-static void
-update_action(struct data *data, struct wl_resource *offer)
+void
+data_finalize(struct data *data)
 {
-	uint32_t both = data->actions & data->wanted, action;
+	struct wl_resource *offer, *tmp;
+	char **mime_type;
 
-	action = both & data->preferred ? data->preferred : both & -both;
+	wl_signal_emit_mutable(&data->destroy_signal, data);
+	wl_array_for_each(mime_type, &data->mime_types) free(*mime_type);
+	wl_array_release(&data->mime_types);
+
+	/* The offers are the clients' to destroy. Until then they do nothing. */
+	wl_resource_for_each_safe(offer, tmp, &data->offers)
+	{
+		wl_resource_set_user_data(offer, NULL);
+		wl_resource_set_destructor(offer, NULL);
+	}
+}
+
+bool
+data_add_mime_type(struct data *data, const char *mime_type)
+{
+	char *s, **dst;
+
+	if (!(s = strdup(mime_type))) {
+		return false;
+	}
+	if (!(dst = wl_array_add(&data->mime_types, sizeof(*dst)))) {
+		free(s);
+		return false;
+	}
+	*dst = s;
+	return true;
+}
+
+/* Offers {{{ */
+
+/* The two sides' actions decide on one. */
+void
+data_set_actions(struct data *data, struct wl_resource *offer, uint32_t wanted,
+                 uint32_t preferred)
+{
+	uint32_t both = data->actions & wanted, action;
+
+	data->wanted = wanted;
+	data->preferred = preferred;
+	action = both & preferred ? preferred : both & -both;
 	if (action == data->action) {
 		return;
 	}
 	data->action = action;
-	if (wl_resource_get_version(offer) >= WL_DATA_OFFER_ACTION_SINCE_VERSION) {
+	if (offer && wl_resource_get_version(offer) >=
+	                 WL_DATA_OFFER_ACTION_SINCE_VERSION) {
 		wl_data_offer_send_action(offer, action);
 	}
-	if (source_since(data, WL_DATA_SOURCE_ACTION_SINCE_VERSION)) {
-		wl_data_source_send_action(data->source, action);
+	data->impl->action(data, action);
+}
+
+void
+data_change_actions(struct data *data, uint32_t actions)
+{
+	data->actions = actions;
+	if (data->offer && wl_resource_get_version(data->offer) >=
+	                       WL_DATA_OFFER_SOURCE_ACTIONS_SINCE_VERSION) {
+		wl_data_offer_send_source_actions(data->offer, actions);
 	}
+	data_set_actions(data, data->offer, data->wanted, data->preferred);
+}
+
+/* Offers outlive their source, and a drag has been over other surfaces. */
+static bool
+is_current(struct data *data, struct wl_resource *offer)
+{
+	return data && data->offer == offer;
 }
 
 static void
@@ -70,13 +120,10 @@ offer_accept(struct wl_client *client, struct wl_resource *offer,
 {
 	struct data *data = wl_resource_get_user_data(offer);
 
-	/* Protect against expired data_offers being used. */
-	if (!data) {
-		return;
+	if (is_current(data, offer)) {
+		data->accepted = mime_type != NULL;
+		data->impl->target(data, mime_type);
 	}
-
-	data->accepted = mime_type != NULL;
-	wl_data_source_send_target(data->source, mime_type);
 }
 
 static void
@@ -85,13 +132,24 @@ offer_receive(struct wl_client *client, struct wl_resource *offer,
 {
 	struct data *data = wl_resource_get_user_data(offer);
 
-	/* Protect against expired data_offers being used. */
-	if (!data) {
+	if (data && !compositor_locked()) {
+		data->impl->send(data, mime_type, fd);
+	}
+	close(fd);
+}
+
+void
+data_finish(struct data *data, bool ok)
+{
+	if (!data->dropped) {
 		return;
 	}
-
-	wl_data_source_send_send(data->source, mime_type, fd);
-	close(fd);
+	data->dropped = false;
+	if (ok) {
+		data->impl->finished(data);
+	} else {
+		data->impl->cancelled(data);
+	}
 }
 
 static void
@@ -99,11 +157,8 @@ offer_finish(struct wl_client *client, struct wl_resource *offer)
 {
 	struct data *data = wl_resource_get_user_data(offer);
 
-	if (data && data->dropped) {
-		data->dropped = false;
-		if (source_since(data, WL_DATA_SOURCE_DND_FINISHED_SINCE_VERSION)) {
-			wl_data_source_send_dnd_finished(data->source);
-		}
+	if (is_current(data, offer)) {
+		data_finish(data, true);
 	}
 }
 
@@ -112,10 +167,8 @@ offer_set_actions(struct wl_client *client, struct wl_resource *offer, uint32_t 
 {
 	struct data *data = wl_resource_get_user_data(offer);
 
-	if (data) {
-		data->wanted = dnd_actions;
-		data->preferred = preferred_action;
-		update_action(data, offer);
+	if (is_current(data, offer)) {
+		data_set_actions(data, offer, dnd_actions, preferred_action);
 	}
 }
 
@@ -127,28 +180,162 @@ static const struct wl_data_offer_interface data_offer_impl = {
 	.set_actions = offer_set_actions,
 };
 
+static const struct zwp_primary_selection_offer_v1_interface
+    primary_offer_impl = {
+        .receive = offer_receive,
+        .destroy = destroy_resource,
+};
+
+static void
+offer_destroy(struct wl_resource *offer)
+{
+	struct data *data = wl_resource_get_user_data(offer);
+
+	remove_resource(offer);
+	if (is_current(data, offer)) {
+		data->offer = NULL;
+		/* before version 3 this is how it is finished */
+		data_finish(data, wl_resource_get_version(offer) <
+		                      WL_DATA_OFFER_FINISH_SINCE_VERSION);
+	}
+}
+
+static struct wl_resource *
+offer_new(struct wl_resource *device, struct data *data,
+          const struct wl_interface *interface, const void *impl)
+{
+	struct wl_resource *offer;
+
+	if (!data) {
+		return NULL;
+	}
+	offer = wl_resource_create(wl_resource_get_client(device), interface,
+	                           wl_resource_get_version(device), 0);
+	if (!offer) {
+		return NULL;
+	}
+	wl_resource_set_implementation(offer, impl, data, &offer_destroy);
+	wl_list_insert(&data->offers, wl_resource_get_link(offer));
+
+	return offer;
+}
+
+struct wl_resource *
+data_offer_new(struct wl_resource *device, struct data *data)
+{
+	struct wl_resource *offer;
+	char **mime_type;
+
+	offer = offer_new(device, data, &wl_data_offer_interface, &data_offer_impl);
+	if (offer) {
+		wl_data_device_send_data_offer(device, offer);
+		wl_array_for_each(mime_type, &data->mime_types)
+		    wl_data_offer_send_offer(offer, *mime_type);
+	}
+	return offer;
+}
+
+struct wl_resource *
+primary_offer_new(struct wl_resource *device, struct data *data)
+{
+	struct wl_resource *offer;
+	char **mime_type;
+
+	offer = offer_new(device, data, &zwp_primary_selection_offer_v1_interface,
+	                  &primary_offer_impl);
+	if (offer) {
+		zwp_primary_selection_device_v1_send_data_offer(device, offer);
+		wl_array_for_each(mime_type, &data->mime_types)
+		    zwp_primary_selection_offer_v1_send_offer(offer, *mime_type);
+	}
+	return offer;
+}
+
+/* }}} */
+
+/* Sources {{{ */
+
+static bool
+source_since(struct data *data, int version)
+{
+	return wl_resource_get_version(data->source) >= version;
+}
+
+static void
+source_send(struct data *data, const char *mime_type, int fd)
+{
+	wl_data_source_send_send(data->source, mime_type, fd);
+}
+
+static void
+source_cancelled(struct data *data)
+{
+	wl_data_source_send_cancelled(data->source);
+}
+
+static void
+source_target(struct data *data, const char *mime_type)
+{
+	wl_data_source_send_target(data->source, mime_type);
+}
+
+static void
+source_action(struct data *data, uint32_t action)
+{
+	if (source_since(data, WL_DATA_SOURCE_ACTION_SINCE_VERSION)) {
+		wl_data_source_send_action(data->source, action);
+	}
+}
+
+static void
+source_dropped(struct data *data)
+{
+	if (source_since(data, WL_DATA_SOURCE_DND_DROP_PERFORMED_SINCE_VERSION)) {
+		wl_data_source_send_dnd_drop_performed(data->source);
+	}
+}
+
+static void
+source_finished(struct data *data)
+{
+	if (source_since(data, WL_DATA_SOURCE_DND_FINISHED_SINCE_VERSION)) {
+		wl_data_source_send_dnd_finished(data->source);
+	}
+}
+
+static const struct data_impl source_impl = {
+    .send = source_send,
+    .cancelled = source_cancelled,
+    .target = source_target,
+    .action = source_action,
+    .dropped = source_dropped,
+    .finished = source_finished,
+};
+
+static void
+primary_send(struct data *data, const char *mime_type, int fd)
+{
+	zwp_primary_selection_source_v1_send_send(data->source, mime_type, fd);
+}
+
+static void
+primary_cancelled(struct data *data)
+{
+	zwp_primary_selection_source_v1_send_cancelled(data->source);
+}
+
+static const struct data_impl primary_impl = {
+    .send = primary_send,
+    .cancelled = primary_cancelled,
+};
+
 static void
 source_offer(struct wl_client *client, struct wl_resource *source,
              const char *mime_type)
 {
-	struct data *data = wl_resource_get_user_data(source);
-	char *s, **dst;
-
-	s = strdup(mime_type);
-	if (!s) {
-		goto error0;
+	if (!data_add_mime_type(wl_resource_get_user_data(source), mime_type)) {
+		wl_resource_post_no_memory(source);
 	}
-	dst = wl_array_add(&data->mime_types, sizeof(*dst));
-	if (!dst) {
-		goto error1;
-	}
-	*dst = s;
-	return;
-
-error1:
-	free(s);
-error0:
-	wl_resource_post_no_memory(source);
 }
 
 static void
@@ -165,129 +352,86 @@ static const struct wl_data_source_interface data_source_impl = {
 	.set_actions = source_set_actions,
 };
 
+static const struct zwp_primary_selection_source_v1_interface
+    primary_source_impl = {
+        .offer = source_offer,
+        .destroy = destroy_resource,
+};
+
 static void
-data_destroy(struct wl_resource *source)
+source_destroy(struct wl_resource *source)
 {
 	struct data *data = wl_resource_get_user_data(source);
-	struct wl_resource *offer;
-	char **mime_type;
 
-	wl_array_for_each(mime_type, &data->mime_types) free(*mime_type);
-	wl_array_release(&data->mime_types);
-
-	/* After this data_source is destroyed, each of the data_offer objects
-	 * associated with the data_source has a pointer to a free'd struct. We
-	 * can't destroy the resources because this results in a segfault on the
-	 * client when it correctly tries to call data_source.destroy. However, a
-	 * misbehaving client could still attempt to call accept or receive on the
-	 * data_offer, which would crash the server.
-	 *
-	 * So, we clear the user data on each of the offers to protect us. */
-	wl_resource_for_each(offer, &data->offers)
-	{
-		wl_resource_set_user_data(offer, NULL);
-		wl_resource_set_destructor(offer, NULL);
-	}
-
+	data_finalize(data);
 	free(data);
 }
 
-struct wl_resource *
-data_source_new(struct wl_client *client, uint32_t version, uint32_t id)
+static struct wl_resource *
+source_new(struct wl_client *client, uint32_t version, uint32_t id,
+           const struct wl_interface *interface, const void *impl,
+           const struct data_impl *data_impl)
 {
 	struct data *data;
 
 	data = calloc(1, sizeof(*data));
 	if (!data) {
-		goto error0;
+		return NULL;
 	}
-	wl_array_init(&data->mime_types);
-	wl_list_init(&data->offers);
-
-	data->source =
-	    wl_resource_create(client, &wl_data_source_interface, version, id);
+	data->source = wl_resource_create(client, interface, version, id);
 	if (!data->source) {
-		goto error1;
+		free(data);
+		return NULL;
 	}
-	wl_resource_set_implementation(data->source, &data_source_impl, data,
-	                               &data_destroy);
+	data_initialize(data, data_impl);
+	wl_resource_set_implementation(data->source, impl, data, &source_destroy);
 
 	return data->source;
-
-error1:
-	free(data);
-error0:
-	return NULL;
-}
-
-static void
-offer_destroy(struct wl_resource *offer)
-{
-	struct data *data = wl_resource_get_user_data(offer);
-
-	remove_resource(offer);
-	if (data && data->dropped) { /* never finished */
-		data->dropped = false;
-		wl_data_source_send_cancelled(data->source);
-	}
 }
 
 struct wl_resource *
-data_offer_new(struct wl_client *client, struct wl_resource *source,
-               uint32_t version)
+data_source_new(struct wl_client *client, uint32_t version, uint32_t id)
 {
-	struct data *data = wl_resource_get_user_data(source);
-	struct wl_resource *offer;
-
-	offer = wl_resource_create(client, &wl_data_offer_interface, version, 0);
-	if (!offer) {
-		return NULL;
-	}
-	wl_resource_set_implementation(offer, &data_offer_impl, data,
-	                               &offer_destroy);
-	wl_list_insert(&data->offers, wl_resource_get_link(offer));
-
-	return offer;
+	return source_new(client, version, id, &wl_data_source_interface,
+	                  &data_source_impl, &source_impl);
 }
 
-void
-data_send_mime_types(struct wl_resource *source, struct wl_resource *offer)
+struct wl_resource *
+primary_source_new(struct wl_client *client, uint32_t version, uint32_t id)
 {
-	struct data *data = wl_resource_get_user_data(source);
-	char **mime_type;
-
-	wl_array_for_each(mime_type, &data->mime_types)
-	    wl_data_offer_send_offer(offer, *mime_type);
+	return source_new(client, version, id,
+	                  &zwp_primary_selection_source_v1_interface,
+	                  &primary_source_impl, &primary_impl);
 }
 
-void
-data_enter(struct wl_resource *source, struct wl_resource *offer)
-{
-	struct data *data = wl_resource_get_user_data(source);
+/* }}} */
 
+void
+data_enter(struct data *data, struct wl_resource *offer)
+{
+	data->offer = offer;
 	data->accepted = false;
 	data->wanted = data->preferred = data->action = 0;
-	if (wl_resource_get_version(offer) >=
-	    WL_DATA_OFFER_SOURCE_ACTIONS_SINCE_VERSION) {
-		wl_data_offer_send_source_actions(offer, data->actions);
-	} else {
-		data->wanted = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+	if (offer) {
+		if (wl_resource_get_version(offer) >=
+		    WL_DATA_OFFER_SOURCE_ACTIONS_SINCE_VERSION) {
+			wl_data_offer_send_source_actions(offer, data->actions);
+		} else {
+			data->wanted = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+		}
 	}
 }
 
 bool
-data_drop(struct wl_resource *source)
+data_drop(struct data *data)
 {
-	struct data *data = wl_resource_get_user_data(source);
+	bool actions = !data->source ||
+	               source_since(data, WL_DATA_SOURCE_ACTION_SINCE_VERSION);
 
-	if (!data->accepted ||
-	    (source_since(data, WL_DATA_SOURCE_ACTION_SINCE_VERSION) &&
-	     !(data->actions & data->wanted))) {
+	if (!data->accepted || (actions && !(data->actions & data->wanted))) {
 		return false;
 	}
-	if (source_since(data, WL_DATA_SOURCE_DND_DROP_PERFORMED_SINCE_VERSION)) {
-		wl_data_source_send_dnd_drop_performed(source);
-	}
+	data->impl->dropped(data);
 	data->dropped = true;
 	return true;
 }

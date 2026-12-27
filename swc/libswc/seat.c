@@ -29,9 +29,11 @@
 #include "internal.h"
 #include "keyboard.h"
 #include "launch.h"
+#include "output.h"
 #include "pointer.h"
 #include "screen.h"
 #include "surface.h"
+#include "touch.h"
 #include "util.h"
 
 #include <dirent.h>
@@ -90,8 +92,9 @@ handle_keyboard_focus_event(struct wl_listener *listener, void *data)
 		struct wl_client *client =
 		    wl_resource_get_client(event_data->new->surface->resource);
 
-		/* Offer the selection to the new focus. */
-		data_device_offer_selection(seat->base.data_device, client);
+		/* Offer the selections to the new focus. */
+		data_device_offer_selection(seat->base.data_device, CLIPBOARD, client);
+		data_device_offer_selection(seat->base.data_device, PRIMARY, client);
 	}
 }
 
@@ -107,6 +110,7 @@ handle_data_device_event(struct wl_listener *listener, void *data)
 
 	if (seat->base.keyboard->focus.client) {
 		data_device_offer_selection(seat->base.data_device,
+		                            *(enum selection_kind *)ev->data,
 		                            seat->base.keyboard->focus.client);
 	}
 }
@@ -161,6 +165,7 @@ handle_swc_event(struct wl_listener *listener, void *data)
 			libinput_suspend(seat->libinput);
 		}
 		keyboard_reset(seat->base.keyboard);
+		touch_cancel();
 		break;
 	case SWC_EVENT_ACTIVATED:
 		if (seat->libinput && libinput_resume(seat->libinput) != 0) {
@@ -198,7 +203,9 @@ get_keyboard(struct wl_client *client, struct wl_resource *resource,
 static void
 get_touch(struct wl_client *client, struct wl_resource *resource, uint32_t id)
 {
-	/* XXX: Implement */
+	if (!touch_bind(client, wl_resource_get_version(resource), id)) {
+		wl_resource_post_no_memory(resource);
+	}
 }
 
 static const struct wl_seat_interface seat_impl = {
@@ -272,12 +279,58 @@ device_capabilities(struct libinput_device *device)
 	if (libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_POINTER)) {
 		capabilities |= WL_SEAT_CAPABILITY_POINTER;
 	}
-	/* TODO: Add touch device support
-	 * if (libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_TOUCH))
-	 * 	capabilities |= WL_SEAT_CAPABILITY_TOUCH;
-	 */
+	if (libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_TOUCH)) {
+		capabilities |= WL_SEAT_CAPABILITY_TOUCH;
+	}
 
 	return capabilities;
+}
+
+/* A touchscreen is the one that is built in, else the first. */
+static struct swc_rectangle *
+touch_geometry(void)
+{
+	static const char *const types[] = {"eDP", "LVDS", "DSI"};
+	struct screen *screen;
+	struct output *output;
+	unsigned i;
+
+	wl_list_for_each(screen, &swc.screens, link)
+	{
+		wl_list_for_each(output, &screen->outputs, link)
+		{
+			for (i = 0; i < ARRAY_LENGTH(types); ++i) {
+				if (strncmp(output->name, types[i], strlen(types[i])) == 0) {
+					return &screen->base.geometry;
+				}
+			}
+		}
+	}
+	screen = wl_container_of(swc.screens.next, screen, link);
+	return &screen->base.geometry;
+}
+
+static void
+handle_touch(enum libinput_event_type type, struct libinput_event_touch *event)
+{
+	struct swc_rectangle *rect = touch_geometry();
+	uint32_t time = libinput_event_touch_get_time(event);
+	int32_t slot = libinput_event_touch_get_seat_slot(event);
+	wl_fixed_t x, y;
+
+	if (type == LIBINPUT_EVENT_TOUCH_UP) {
+		touch_up(time, slot);
+		return;
+	}
+	x = wl_fixed_from_double(
+	    rect->x + libinput_event_touch_get_x_transformed(event, rect->width));
+	y = wl_fixed_from_double(
+	    rect->y + libinput_event_touch_get_y_transformed(event, rect->height));
+	if (type == LIBINPUT_EVENT_TOUCH_DOWN) {
+		touch_down(time, slot, x, y);
+	} else {
+		touch_motion(time, slot, x, y);
+	}
 }
 
 static int
@@ -346,6 +399,7 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 			y = wl_fixed_from_double(
 			    libinput_event_pointer_get_absolute_y_transformed(
 			        event.p, rect->height));
+			pointer_set_touched(&seat->pointer, false);
 			pointer_handle_absolute_motion(&seat->pointer, time,
 			                               x + wl_fixed_from_int(rect->x),
 			                               y + wl_fixed_from_int(rect->y));
@@ -416,6 +470,18 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 				                    value, value120);
 			}
 			pointer_handle_frame(&seat->pointer);
+			break;
+		case LIBINPUT_EVENT_TOUCH_DOWN:
+		case LIBINPUT_EVENT_TOUCH_MOTION:
+		case LIBINPUT_EVENT_TOUCH_UP:
+			handle_touch(libinput_event_get_type(generic_event),
+			             libinput_event_get_touch_event(generic_event));
+			break;
+		case LIBINPUT_EVENT_TOUCH_FRAME:
+			touch_frame();
+			break;
+		case LIBINPUT_EVENT_TOUCH_CANCEL:
+			touch_cancel();
 			break;
 		case LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN:
 			swiped = 0;
@@ -537,7 +603,8 @@ seat_create(struct wl_display *display, const char *seat_name)
 
 	if (!swc.backend->input) {
 		update_capabilities(seat, WL_SEAT_CAPABILITY_KEYBOARD |
-		                              WL_SEAT_CAPABILITY_POINTER);
+		                              WL_SEAT_CAPABILITY_POINTER |
+		                              WL_SEAT_CAPABILITY_TOUCH);
 	} else if (!initialize_libinput(seat)) {
 		goto error6;
 	}

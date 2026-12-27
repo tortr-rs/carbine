@@ -31,9 +31,11 @@
 #include "backend.h"
 #include "data_device.h"
 #include "event.h"
+#include "gpu.h"
 #include "internal.h"
 #include "launch.h"
 #include "output.h"
+#include "paint.h"
 #include "pointer.h"
 #include "region.h"
 #include "screen.h"
@@ -41,6 +43,7 @@
 #include "shm.h"
 #include "surface.h"
 #include "swc.h"
+#include "touch.h"
 #include "util.h"
 #include "view.h"
 #include "window.h"
@@ -58,6 +61,7 @@
 struct target {
 	struct wld_buffer *buffer; /* in the screen's pixels */
 	pixman_image_t *image, *background, *overlay;
+	struct gpu_screen *gpu;
 	int32_t overlay_x, overlay_y;
 	struct screen *screen;
 	pixman_region32_t damage;
@@ -120,6 +124,7 @@ handle_screen_destroy(struct wl_listener *listener, void *data)
 	struct target *target =
 	    wl_container_of(listener, target, screen_destroy_listener);
 
+	gpu_screen_free(target->gpu);
 	pixman_image_unref(target->image);
 	wld_buffer_unreference(target->buffer);
 	if (target->background) {
@@ -159,6 +164,7 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
 	struct compositor_view *view;
 
 	target->pending = false;
+	gpu_shown(target->gpu);
 	wl_list_for_each(view, &compositor.views, link)
 	{
 		if (view->base.screens & screen_mask(target->screen)) {
@@ -212,6 +218,8 @@ target_resize(struct target *target)
 		return false;
 	}
 	if (target->buffer) {
+		gpu_screen_free(target->gpu);
+		target->gpu = NULL;
 		pixman_image_unref(target->image);
 		wld_buffer_unreference(target->buffer);
 	}
@@ -331,25 +339,29 @@ compositor_lock_view(void)
 static int zoom = 1;
 
 static void
-to_pixels(pixman_region32_t *region, const struct swc_rectangle *screen)
+multiply(pixman_region32_t *region, int k)
 {
 	pixman_box32_t *b;
 	pixman_region32_t big;
-	int i, n;
+	int n;
 
-	pixman_region32_translate(region, -screen->x, -screen->y);
-	if (zoom == 1) {
+	if (k == 1) {
 		return;
 	}
 	pixman_region32_init(&big);
-	b = pixman_region32_rectangles(region, &n);
-	for (i = 0; i < n; ++i) {
-		pixman_region32_union_rect(&big, &big, b[i].x1 * zoom, b[i].y1 * zoom,
-		                           (b[i].x2 - b[i].x1) * zoom,
-		                           (b[i].y2 - b[i].y1) * zoom);
+	for (b = pixman_region32_rectangles(region, &n); n--; ++b) {
+		pixman_region32_union_rect(&big, &big, b->x1 * k, b->y1 * k,
+		                           (b->x2 - b->x1) * k, (b->y2 - b->y1) * k);
 	}
 	pixman_region32_copy(region, &big);
 	pixman_region32_fini(&big);
+}
+
+static void
+to_pixels(pixman_region32_t *region, const struct swc_rectangle *screen)
+{
+	pixman_region32_translate(region, -screen->x, -screen->y);
+	multiply(region, zoom);
 }
 
 /* The shadow of any rectangle is made of the corners and edges of this one. The
@@ -700,6 +712,7 @@ paint_view(struct target *target, struct compositor_view *view,
 	if (!(src = content_image(view, &r, &c))) {
 		goto done;
 	}
+	gpu_contents_use(&view->contents, view->base.buffer, src);
 	if (plain(root)) {
 		opaque_region(view, &opaque);
 		to_pixels(&opaque, screen);
@@ -884,19 +897,34 @@ update_screen(struct target *target)
 {
 	struct target *other;
 	struct screen *screen;
+	struct swc_rectangle whole = target->screen->base.geometry;
 	pixman_region32_t damage;
 	struct timespec t0, t1;
 	uint32_t us;
 
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	pixman_region32_init(&damage);
-	pixman_region32_copy(&damage, &target->damage);
-	pixman_region32_clear(&target->damage);
-	if (target->screen->mirror) {
-		copy_first(target, &damage);
-	} else {
-		paint(target, &damage);
+	if (target->screen->mirror) { /* its damage is in the first one's pixels */
+		screen = wl_container_of(swc.screens.next, screen, link);
+		other = target_get(screen);
+		whole = (struct swc_rectangle){0, 0, other->buffer->width,
+		                               other->buffer->height};
 	}
+	do {
+		pixman_region32_copy(&damage, &target->damage);
+		gpu_begin(&target->gpu, target->image, &damage, &whole);
+		if (target->screen->mirror) {
+			/* the GPU has several frames, and each is new once */
+			target->bars |=
+			    pixman_region32_contains_rectangle(
+			        &damage, &(pixman_box32_t){0, 0, whole.width,
+			                                   whole.height}) ==
+			    PIXMAN_REGION_IN;
+			copy_first(target, &damage);
+		} else {
+			paint(target, &damage);
+		}
+	} while (!gpu_end(target->gpu, &target->screen->planes.primary.gpu_frame));
 	if (target->screen->link.prev == &swc.screens) {
 		wl_list_for_each(screen, &swc.screens, link)
 		{
@@ -906,6 +934,13 @@ update_screen(struct target *target)
 			}
 		}
 	}
+	if (target->pending) { /* it is for a picture, and is shown after that */
+		target->due = true;
+		pixman_region32_fini(&damage);
+		return;
+	}
+	gpu_shows(target->gpu);
+	pixman_region32_clear(&target->damage);
 
 	target->pending = true;
 	switch (swc.backend->present(&target->screen->planes.primary,
@@ -918,6 +953,7 @@ update_screen(struct target *target)
 		swc_deactivate();
 		break;
 	default: /* once more, a frame later */
+		gpu_not_shown(target->gpu);
 		damage_target(target);
 		backend_frame_later(&target->screen->planes.primary);
 	}
@@ -1164,8 +1200,20 @@ static bool
 update(struct view *base)
 {
 	struct compositor_view *view = (void *)base;
-	pixman_region32_t *damage = &view->surface->state.damage;
+	pixman_region32_t *damage = &view->surface->state.damage, pixels;
+	struct wld_buffer *b = base->buffer;
+	int scale = view->surface->state.scale;
 
+	if (view->surface->viewport || !b) {
+		gpu_contents_damage(&view->contents, NULL);
+	} else {
+		pixman_region32_init(&pixels);
+		pixman_region32_intersect_rect(&pixels, damage, 0, 0, b->width / scale,
+		                               b->height / scale);
+		multiply(&pixels, scale);
+		gpu_contents_damage(&view->contents, &pixels);
+		pixman_region32_fini(&pixels);
+	}
 	if (view->visible && pixman_region32_not_empty(damage)) {
 		if (compositor_view_root(view)->look.scaled) {
 			damage_box(&view->extents);
@@ -1309,6 +1357,7 @@ compositor_view_destroy(struct compositor_view *view)
 	if (view->look.frame) {
 		pixman_image_unref(view->look.frame);
 	}
+	gpu_contents_free(&view->contents);
 	pixman_region32_fini(&view->clip);
 	wl_list_remove(&view->sibling);
 	wl_list_remove(&view->link);
@@ -1440,6 +1489,7 @@ paint_whole(pixman_image_t *dst, struct compositor_view *view,
 			}
 			pixman_image_set_clip_region32(dst, &clip);
 			if ((src = content_image(view, &r, &c))) {
+				gpu_contents_use(&view->contents, view->base.buffer, src);
 				paint_image(dst, PIXMAN_OP_OVER, src, &c, root, r, at);
 				pixman_image_unref(src);
 			}
@@ -1637,6 +1687,7 @@ paint_ghosts(pixman_image_t *dst, const struct swc_rectangle *screen)
 			to_pixels(&clip, &(struct swc_rectangle){b->x1, b->y1});
 			pixman_image_set_clip_region32(ghost->image, &clip);
 			pixman_image_set_source_clipping(ghost->image, 1);
+			pixman_image_set_has_client_clip(ghost->image, 1); /* or it is ignored */
 			pixman_image_set_transform(ghost->image, NULL);
 		} else { /* shortcut: over what was above it, if a window that goes
 		          * lies on screens of two scales */
@@ -1768,7 +1819,46 @@ compositor_get_buffer(struct screen *screen)
 {
 	struct target *target = target_get(screen);
 
-	return target ? target->buffer : NULL;
+	if (!target) {
+		return NULL;
+	}
+	gpu_read(target->gpu);
+	return target->buffer;
+}
+
+int
+compositor_compare(struct screen *screen, pixman_region32_t *where, int most)
+{
+	struct target *target = target_get(screen);
+	struct swc_rectangle *g = &screen->base.geometry;
+	struct wld_buffer *b;
+	uint8_t *was, *p, *q;
+	pixman_region32_t all;
+	uint32_t x, y;
+	int d, worst = 0;
+
+	compositor_flush();
+	b = target->buffer;
+	if (!gpu_read(target->gpu) || !(was = malloc(b->pitch * b->height))) {
+		return -1;
+	}
+	memcpy(was, b->map, b->pitch * b->height);
+	pixman_region32_init_rect(&all, g->x, g->y, g->width, g->height);
+	paint(target, &all);
+	pixman_region32_fini(&all);
+	for (y = 0; y < b->height; ++y) {
+		p = was + y * b->pitch;
+		q = (uint8_t *)b->map + y * b->pitch;
+		for (x = 0; x < b->width * 4; ++x) {
+			d = x % 4 == 3 ? 0 : abs(p[x] - q[x]);
+			worst = MAX(worst, d);
+			if (d > most) {
+				pixman_region32_union_rect(where, where, x / 4, y, 1, 1);
+			}
+		}
+	}
+	free(was);
+	return worst;
 }
 
 static void
@@ -1878,6 +1968,7 @@ swc_set_lock(bool locked, struct wl_client *client)
 	compositor.wm_pointer = false;
 	if (locked) {
 		data_device_cancel_drag();
+		touch_cancel();
 	}
 	pointer_set_focus(swc.seat->pointer, NULL);
 	if (locked) { /* a client's cursor surface can show anything */
@@ -2027,6 +2118,7 @@ handle_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
               wl_fixed_t fy)
 {
 	int32_t x = wl_fixed_to_int(fx), y = wl_fixed_to_int(fy);
+	struct compositor_view *view;
 
 	/* the pressed surface keeps the pointer */
 	if (swc.seat->pointer->buttons.size > 0 && !compositor.wm_pointer) {
@@ -2034,9 +2126,12 @@ handle_motion(struct pointer_handler *handler, uint32_t time, wl_fixed_t fx,
 	}
 	compositor.wm_pointer = !compositor.locked && swc.manager->motion &&
 	                        swc.manager->motion(time, x, y);
-	pointer_set_focus(swc.seat->pointer, compositor.wm_pointer
-	                                         ? NULL
-	                                         : compositor_view_at(x, y));
+	view = compositor.wm_pointer ? NULL : compositor_view_at(x, y);
+	/* a finger, and the program will be told of it as one */
+	if (view && swc.seat->pointer->touched && touch_wanted(view)) {
+		view = NULL;
+	}
+	pointer_set_focus(swc.seat->pointer, view);
 
 	return compositor.wm_pointer;
 }
@@ -2072,6 +2167,7 @@ handle_swc_event(struct wl_listener *listener, void *data)
 		{
 			if ((target = target_get(screen))) {
 				target->pending = false;
+				gpu_shown(target->gpu);
 			}
 		}
 		damage_all();

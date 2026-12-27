@@ -23,6 +23,7 @@
 
 #include "surface.h"
 #include "event.h"
+#include "gpu.h"
 #include "internal.h"
 #include "output.h"
 #include "region.h"
@@ -312,6 +313,7 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 
 		state_set_buffer(&surface->state,
 		                 surface->pending.state.buffer_resource);
+		gpu_changed(surface->state.buffer);
 		surface->dx += surface->pending.x;
 		surface->dy += surface->pending.y;
 	}
@@ -460,17 +462,19 @@ damage_buffer(struct wl_client *client, struct wl_resource *resource, int32_t x,
               int32_t y, int32_t w, int32_t h)
 {
 	struct surface *surface = wl_resource_get_user_data(resource);
-	int32_t scale = surface->pending.state.scale;
+	int64_t scale = surface->pending.state.scale;
 
-	if (surface->viewport || w > INT32_MAX - scale || h > INT32_MAX - scale) {
-		x = y = 0; /* the buffer's pixels are not the surface's */
+	if (surface->viewport) { /* the buffer's pixels are not the surface's */
+		x = y = 0;
 		w = h = INT32_MAX;
 	} else if (scale > 1 && w > 0 && h > 0) {
 		/* a scale set after this damages everything */
-		w = (MAX(x, 0) % scale + w + scale - 1) / scale;
-		h = (MAX(y, 0) % scale + h + scale - 1) / scale;
-		x = MAX(x, 0) / scale;
-		y = MAX(y, 0) / scale;
+		x = MAX(x, 0);
+		y = MAX(y, 0);
+		w = (x % scale + w + scale - 1) / scale;
+		h = (y % scale + h + scale - 1) / scale;
+		x /= scale;
+		y /= scale;
 	}
 	damage(client, resource, x, y, w, h);
 }

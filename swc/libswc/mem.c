@@ -2,11 +2,13 @@
 #include "backend.h"
 #include "compositor.h"
 #include "drm.h"
+#include "gpu.h"
 #include "internal.h"
 #include "keyboard.h"
 #include "pointer.h"
 #include "screen.h"
 #include "seat.h"
+#include "touch.h"
 #include "util.h"
 
 #include <cairo.h>
@@ -23,6 +25,7 @@ static struct {
 	int fd;
 	struct wl_event_source *source;
 	char path[104];
+	int refuse; /* so many frames */
 } mem;
 
 struct conversation {
@@ -182,6 +185,26 @@ pixel(const char *at, const char *name, char *reply, size_t size)
 	return NULL;
 }
 
+static const char *
+compare(char *reply, size_t size)
+{
+	/* pixman stretches with weights of 7 bits, which is 2 across and 2 down */
+	enum { MOST = 5 };
+	pixman_region32_t where;
+	pixman_box32_t *box;
+	int worst;
+
+	pixman_region32_init(&where);
+	worst = compositor_compare(
+	    wl_container_of(swc.screens.next, (struct screen *)NULL, link), &where,
+	    MOST);
+	box = pixman_region32_extents(&where);
+	snprintf(reply, size, worst > MOST ? "%d, from %d %d to %d %d" : "%d", worst,
+	         box->x1, box->y1, box->x2, box->y2);
+	pixman_region32_fini(&where);
+	return worst < 0 ? "the GPU does not paint" : NULL;
+}
+
 /* An error message, or NULL. */
 static const char *
 command(char *line, char *reply, size_t size)
@@ -189,14 +212,15 @@ command(char *line, char *reply, size_t size)
 	struct pointer *pointer = swc.seat->pointer;
 	struct swc_frame_stats stats;
 	uint32_t time = get_time(), n;
-	char a[16] = "", b[1000] = "", c[32] = "";
+	char a[16] = "", b[1000] = "", c[32] = "", d[32] = "", e[32] = "";
 	bool down, up;
 
-	sscanf(line, "%15s %999s %31s", a, b, c);
+	sscanf(line, "%15s %999s %31s %31s %31s", a, b, c, d, e);
 	down = strcmp(b, "up") != 0;
 	up = strcmp(b, "down") != 0;
 
 	if (strcmp(a, "move") == 0) {
+		pointer_set_touched(pointer, false);
 		pointer_handle_absolute_motion(pointer, time, wl_fixed_from_int(atoi(b)),
 		                               wl_fixed_from_int(atoi(c)));
 	} else if (strcmp(a, "button") == 0) {
@@ -209,6 +233,22 @@ command(char *line, char *reply, size_t size)
 		if (up) {
 			pointer_handle_button(pointer, time, n, 0);
 		}
+	} else if (strcmp(a, "touch") == 0) {
+		if (strcmp(b, "down") == 0) {
+			touch_down(time, atoi(c), wl_fixed_from_int(atoi(d)),
+			           wl_fixed_from_int(atoi(e)));
+		} else if (strcmp(b, "move") == 0) {
+			touch_motion(time, atoi(c), wl_fixed_from_int(atoi(d)),
+			             wl_fixed_from_int(atoi(e)));
+		} else if (strcmp(b, "up") == 0) {
+			touch_up(time, atoi(c));
+		} else if (strcmp(b, "cancel") == 0) {
+			touch_cancel();
+		} else {
+			return "touch what";
+		}
+		touch_frame();
+		return NULL;
 	} else if (strcmp(a, "scroll") == 0) {
 		pointer_handle_axis(pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
 		                    WL_POINTER_AXIS_SOURCE_WHEEL,
@@ -233,6 +273,14 @@ command(char *line, char *reply, size_t size)
 		return shot(b, c);
 	} else if (strcmp(a, "pixel") == 0) {
 		return pixel(b, c, reply, size);
+	} else if (strcmp(a, "compare") == 0) {
+		return compare(reply, size);
+	} else if (strcmp(a, "break") == 0) {
+		gpu_break();
+		return NULL;
+	} else if (strcmp(a, "refuse") == 0) {
+		mem.refuse = atoi(b);
+		return NULL;
 	} else if (strcmp(a, "stats") == 0) {
 		swc_get_frame_stats(&stats);
 		snprintf(reply, size, "%u frames, %u us each, %u us at most; "
@@ -328,6 +376,14 @@ static int
 present(struct primary_plane *plane, struct wld_buffer *buffer,
         pixman_region32_t *damage)
 {
+	if (mem.refuse) {
+		--mem.refuse;
+		return -EINVAL;
+	}
+	if (plane->waits) { /* as KMS has it */
+		ERROR("Could not show frame: one is under way\n");
+		return -EBUSY;
+	}
 	backend_frame_later(plane);
 	return 0;
 }

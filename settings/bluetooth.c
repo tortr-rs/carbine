@@ -271,7 +271,7 @@ power(struct kw *w)
 	char ubt[8];
 
 	snprintf(ubt, sizeof ubt, "ubt%d", unit);
-	root((char *[]){ "service", "bluetooth", k_checked(w) ? "onestart" : "onestop", ubt, NULL });
+	root((char *[]){ "/etc/rc.d/bluetooth", k_checked(w) ? "onestart" : "onestop", ubt, NULL });
 	reshow();
 }
 

@@ -131,6 +131,124 @@ if [ -x "$out/term/barrel" ]; then	# it keeps to whole cells, so many sizes chan
 		echo "NOT	resizing: $1 sizes, $2 ms at most"; bad=1; fi
 	kill $term; wait $term 2>/dev/null
 fi
+if [ -x "$out/clip" ]; then	# copy and paste, X11 (x) and Wayland (w)
+	export WAYLAND_DISPLAY=$(sed -n 's/.*WAYLAND_DISPLAY=\([^ ]*\).*/\1/p' $dir/log)
+	export DISPLAY=$(sed -n 's/.* DISPLAY=\(:[0-9]*\).*/\1/p' $dir/log)
+	clip=$out/clip png=image/png
+	dd if=/dev/random of=$dir/big bs=100k count=50 2>/dev/null
+	printf 'h\303\251llo' >$dir/utf8; printf 'h\351llo' >$dir/latin1
+	copy() { "$clip" "$@" & owner=$!; sleep .4; }
+	# is NAME FILE command: its output is FILE
+	pastes() {
+		n=$1 f=$2; shift 2
+		if timeout 20 "$clip" "$@" 2>$dir/err | cmp -s - $f; then echo "ok	$n"; else echo "NOT	$n: $(cat $dir/err)"; bad=1; fi
+	}
+	for ft in 'x w' 'w x' 'w w'; do
+		set -- $ft
+		for s in clipboard primary; do
+			copy $1 $s own $png $dir/big
+			pastes "$s, 5 MB, $1 to $2" $dir/big $2 $s get $png
+			kill $owner
+		done
+		copy $1 clipboard own $png $dir/big 2000000
+		timeout 5 "$clip" $2 clipboard get $png >/dev/null 2>&1
+		[ $? = 124 ] && { echo "NOT	$1 dies while it is pasted from: $2 hangs"; bad=1; }
+		copy $1 clipboard own $png $dir/big
+		"$clip" $2 clipboard get $png 2000000 >/dev/null
+		pastes "after $1 and $2 died in the middle" $dir/big $2 clipboard get $png
+		kill $owner
+	done
+	copy x clipboard own STRING $dir/latin1
+	pastes 'Latin-1 to UTF-8' $dir/utf8 w clipboard get 'text/plain;charset=utf-8'
+	kill $owner; copy w clipboard own 'text/plain;charset=utf-8' $dir/utf8
+	pastes 'UTF-8 to Latin-1' $dir/latin1 x clipboard get STRING
+	pastes 'UTF-8 to X11' $dir/utf8 x clipboard get UTF8_STRING
+	kill $owner; copy x clipboard own $png $dir/big -1
+	"$clip" w clipboard get $png >/dev/null & reader=$!
+	sleep .5; [ -n "$(top)" ] || { echo 'NOT	carbine waits for a program that does not answer'; bad=1; }
+	copy w primary own $png $dir/big -1
+	"$clip" x primary get $png >/dev/null 2>&1; r=$?; wait $reader
+	if [ $r = 2 ]; then echo 'ok	a program that never answers is given up'; else echo "NOT	a program that never answers: $r"; bad=1; fi
+	copy x primary own UTF8_STRING $dir/utf8
+	"$out/kit/demo" >$dir/demo & demo=$!
+	sleep 1.5; set -- $(top)
+	say "move $(($1 + $3 - 100)) $(($2 + 15))" 'button click middle' >/dev/null; sleep .5
+	if grep -q "^search $(cat $dir/utf8)$" $dir/demo; then echo 'ok	the middle button pastes from X11 into a field'; else echo 'NOT	the middle button in a field'; bad=1; fi
+	kill $owner
+	say "move $(($1 + $3 - 125)) $(($2 + 15))" 'button click' 'button click' >/dev/null; sleep .5
+	pastes 'what is selected in a field goes to X11' $dir/utf8 x primary get UTF8_STRING
+	kill $demo
+	printf %s sesame >$dir/word
+	"$out/term/barrel" -e sh -c "echo sesame; read x; printf %s \"\$x\" >$dir/typed" & barrel=$!
+	sleep 1.5; set -- $(top)
+	say "move $(($1 + 20)) $(($2 + 10))" 'button click' 'button click' >/dev/null; sleep .3
+	pastes 'what is selected in Barrel goes to X11' $dir/word x primary get UTF8_STRING
+	say 'button click middle' 'key tap Return' >/dev/null; sleep .5
+	if cmp -s $dir/typed $dir/word; then echo 'ok	the middle button in Barrel'; else echo "NOT	the middle button in Barrel"; bad=1; fi
+	kill $barrel 2>/dev/null; rm -f $dir/typed
+	at() { say windows | tr ';' '\n' | sed -n "s/.*\"$1\" \([0-9]*\) \([0-9]*\) .*/\1 \2/p"; }
+	# begin FROM TO [BYTES [BYTES]]: drags from one window to the other, and holds it there; fx fy tx ty are the windows
+	begin() {
+		"$clip" $1 drag own $png $dir/big $3 2>$dir/err & owner=$!; sleep .6
+		"$clip" $2 drag get $png $4 >$dir/got & reader=$!; sleep .6
+		set -- $(at drop); say "move $(($1 + 150)) $(($2 - 11))" 'button down' "move $(($1 + 550)) $(($2 + 289))" 'button up' >/dev/null
+		set -- $(at drag) $(at drop); fx=$1 fy=$2 tx=$3 ty=$4
+		say "move $((fx + 100)) $((fy + 50))" 'button down' "move $((fx + 100)) $((fy + 70))" "move $((tx + 40)) $((ty + 40))" \
+		    "move $((tx + 60)) $((ty + 50))" "move $((tx + 62)) $((ty + 50))" >/dev/null; sleep .2
+	}
+	for ft in 'x w' 'w x' 'w w'; do
+		set -- $ft
+		begin $1 $2; say 'button up' >/dev/null; wait $owner; wait $reader
+		if cmp -s $dir/got $dir/big && grep -q 'finished 1' $dir/err; then echo "ok	drag and drop, $1 to $2"; else
+			echo "NOT	drag and drop, $1 to $2"; bad=1; fi
+		begin $1 $2; kill -9 $owner; say "move $((tx + 70)) $((ty + 60))" 'button up' >/dev/null; kill $reader
+		begin $1 $2; kill -9 $reader; say "move $((tx + 70)) $((ty + 60))" 'button up' >/dev/null; sleep .2; kill $owner 2>/dev/null
+		begin $1 $2; kill -9 $owner $reader; say 'button up' >/dev/null
+		begin $1 $2 2000000; say 'button up' >/dev/null; sleep .3; kill $reader 2>/dev/null
+		begin $1 $2 '' 2000000; say 'button up' >/dev/null; sleep .3; kill $owner 2>/dev/null
+		sleep .2; [ -z "$(at drag)$(at drop)" ] || { echo 'NOT	a window stays'; bad=1; }
+		begin $1 $2; say 'button up' >/dev/null; wait $owner; wait $reader
+		if cmp -s $dir/got $dir/big; then echo "ok	and after they died in the middle"; else
+			echo "NOT	drag and drop after they died in the middle, $1 to $2"; bad=1; fi
+	done 2>/dev/null
+	kill $(jobs -p | grep -v "^$pid\$") 2>/dev/null
+	unset WAYLAND_DISPLAY DISPLAY
+fi
+# A touchscreen: tap X Y; swipe X Y TOX TOY [HOLD]: rests first if told to
+tap() { say "touch down 0 $1 $2" 'touch up 0' >/dev/null; sleep .4; }
+swipe() {
+	say "touch down 0 $1 $2" >/dev/null; sleep ${5:-0}
+	for i in 1 2 3 4 5 6; do say "touch move 0 $(($1 + ($3 - $1) * i / 6)) $(($2 + ($4 - $2) * i / 6))" >/dev/null; done
+}
+# saw NAME PATTERN: the demo has said that since the last time
+saw() {
+	sleep .3
+	if grep -q "$2" $dir/demo; then echo "ok	$1"; else echo "NOT	$1: $(cat $dir/demo)"; bad=1; fi
+	: >$dir/demo
+}
+export WAYLAND_DISPLAY=$(sed -n 's/.*WAYLAND_DISPLAY=\([^ ]*\).*/\1/p' $dir/log)
+: >$dir/demo
+WAYLAND_DEBUG=1 "$out/kit/demo" >>$dir/demo 2>$dir/wire & demo=$!
+sleep 2; set -- $(top); x=$1 y=$2 w=$3 h=$4
+swipe $((x + w / 2)) $((y - 11)) $((x + w / 2 + 60)) $((y + 49)); say 'touch up 0' >/dev/null
+is 'a finger moves a window by its title bar' "$((x + 60)) $((y + 60)) $w $h"
+x=$((x + 60)) y=$((y + 60))
+say "touch down 0 $((x + 300)) $((y + 58))" 'touch up 0' "touch down 0 $((x + 304)) $((y + 61))" 'touch up 0' >/dev/null
+saw 'two taps open a row' '^open Item 0$'
+swipe $((x + 300)) $((y + 300)) $((x + 300)) $((y + 100)); say 'touch up 0' >/dev/null; sleep 1.5
+say "touch down 0 $((x + 300)) $((y + 58))" 'touch up 0' "touch down 0 $((x + 304)) $((y + 61))" 'touch up 0' >/dev/null
+if grep -q '^open Item 0$' $dir/demo; then echo 'NOT	a finger scrolls a list'; bad=1; fi
+saw 'a finger scrolls a list' '^open '
+swipe $((x + 300)) $((y + 100)) $((x + 300)) $((y + 160)); say 'touch cancel' 'touch up 0' >/dev/null
+tap $((x + 300)) $((y + 39)); saw 'a tap on a header, after a cancelled finger' '^sort 0$'
+tap $((x + 36)) $((y - 11)); is 'a tap minimises' ''
+say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null; is 'and it comes back' "$x $y $w $h"
+swipe $((x + 300)) $((y + 100)) $((x + 300)) $((y + 160)); kill -9 $demo; sleep .3
+say "touch move 0 300 300" 'touch up 0' >/dev/null
+"$out/kit/demo" >>$dir/demo & sleep 1.5
+if [ -n "$(top)" ]; then echo 'ok	a program may die under a finger'; else echo 'NOT	a program that died under a finger'; bad=1; fi
+tap 75 10; tap 100 135; is 'taps in the bar and its menu quit a program' ''
+unset WAYLAND_DISPLAY
 kill -0 $pid || { echo 'NOT	carbine has ended'; cat $dir/log; bad=1; }
 
 # A hidden dock leaves the whole screen to a zoomed window.
@@ -211,7 +329,8 @@ isnow 'the last one stays' "$(ask 'unplug DP-1')" 'error that is the only one'
 
 # Settings, Displays: on the left the panel, on the right a monitor of two sizes.
 kill $pid; wait $pid 2>/dev/null
-export SWC_HEADLESS='eDP-1=1366x768:310x174 HDMI-A-1=1920x1080,1280x720:520x290' CARBINE_BACKLIGHT=backlight
+export SWC_HEADLESS='eDP-1=1366x768:310x174 HDMI-A-1=1920x1080,1280x720:520x290' CARBINE_LEVELS=$dir/levels
+echo 50 0 20 >$dir/levels
 panel='eDP-1 1366x768@60 0 0 1366 768 1'
 "$out/carbine" "$out/settings/carbine-settings" >$dir/log 2>&1 &
 pid=$!
@@ -236,6 +355,16 @@ isnow 'Keep keeps it' "$(ask screens); $(cat $dir/conf/carbine/settings)" \
 say "move $((x + 380)) $((y + 112))" 'button down' "move $((x + 260)) $((y + 112))" "move $((x + 140)) $((y + 112))" 'button up' >/dev/null
 isnow 'dragged to the other side' "$(ask screens)" \
     'eDP-1 1366x768@60 1280 0 1366 768 1; HDMI-A-1 1280x720@60 0 0 1280 720 1'
+kill $pid; wait $pid 2>/dev/null
+"$out/carbine" "$out/settings/carbine-settings" Displays >$dir/log 2>&1 &
+pid=$!
+up
+set -- $(top)
+at="pixel $(($1 - 1280 + 341)),$(($2 + 347))"	# the knob goes there
+one=$(ask "$at"); echo 50 0 90 >$dir/levels; sleep 1; two=$(ask "$at")
+if [ "$one" != "$two" ]; then echo 'ok	the page opens by its name, and its brightness follows the keys'; else
+	echo "NOT	the brightness stays: $one"; bad=1; fi
+unset CARBINE_LEVELS
 kill $pid; wait $pid 2>/dev/null
 printf 'screens.main HDMI-A-1\nscreens.mirror 1\nscreen.eDP-1.try 1x1@1\n' >>$dir/conf/carbine/settings
 "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
@@ -278,6 +407,7 @@ quarters() {	# FACTOR : with a window over the middle of 1152x720
 	sleep 1
 	for at in $points; do ask "pixel $((${at%,*} * $1)),$((${at#*,} * $1))"; done | xargs
 }
+export CARBINE_BACKGROUND=$dir/none	# smooth
 points='100,200 1050,200 100,500 1050,500 300,128 850,128 204,340 940,300 204,560 700,599'
 kill $pid; wait $pid 2>/dev/null
 SWC_HEADLESS=1152x720 "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
@@ -298,6 +428,7 @@ for p in $two; do	# finer shades may be 4 apart
 done
 if [ $# = 0 ] && [ -z "$far" ]; then echo 'ok	every quarter of it is painted'; else
 	echo "NOT	every quarter of it is painted: \"$two\", not \"$one\""; bad=1; fi
+unset CARBINE_BACKGROUND
 [ "$SHOT" ] && say "shot $SHOT.2" >/dev/null
 
 # The lock, in the build that takes a checker which is not setuid.
@@ -324,7 +455,7 @@ if [ -x "$out/locktest/carbine" ]; then
 	}
 	locker() { child carbine-lock; }
 
-	$dir/bin/carbine -l "$out/term/barrel" -e sh -c "read x; echo \"\$x\" >$dir/typed" >$dir/log 2>&1 &
+	$dir/bin/carbine -l env WAYLAND_DEBUG=1 "$out/term/barrel" -e sh -c "read x; echo \"\$x\" >$dir/typed" >$dir/log 2>&1 &
 	pid=$!
 	up
 	was=$(top)
@@ -334,8 +465,12 @@ if [ -x "$out/locktest/carbine" ]; then
 	say 'key down Super_L' 'key down Shift_L' 'key tap 3' 'key up Shift_L' 'key up Super_L' >/dev/null
 	set -- $was
 	say "move $(($1 + $3 / 2)) $(($2 - 11))" 'button down' "move 100 500" 'button up' 'button click' >/dev/null
+	x=$(($1 + 100)) y=$(($2 + 100))
+	swipe $x $y $x $((y + 50)); say 'touch up 0' >/dev/null
+	swipe $(($1 + $3 / 2)) $(($2 - 11)) 600 500; say 'touch up 0' >/dev/null
 	sleep .5
 	ok 'keys and clicks do not reach a window' '[ "$(top)" = "$was" ] && [ ! -e $dir/typed ]'
+	ok 'and no finger does' '! grep -q "wl_touch.*\.down(" $dir/log'
 	ok 'Cmd+Space starts nothing' '[ ! -e $dir/ran ] && [ -z "$(child carbine-find)" ]'
 	ok 'no screenshot while locked' '[ -z "$(ls $dir/home/Pictures 2>/dev/null)" ]'
 	old=$(locker)
@@ -346,9 +481,13 @@ if [ -x "$out/locktest/carbine" ]; then
 	ok 'and the screen stayed locked' '[ "$(top)" = "$was" ]'
 	type s e s a m e Return; sleep 1.5	# Cmd+W has typed nothing
 	ok 'the right password unlocks' '[ -z "$(locker)" ]'
+	say "touch down 0 $x $y" "touch move 0 $x $((y + 40))" >/dev/null; sleep .3
+	n=$(grep -c 'wl_touch.*\.motion(' $dir/log)
 	say 'key down Super_L' 'key down Control_L' 'key tap q' 'key up Control_L' 'key up Super_L' >/dev/null
 	sleep 1.5
+	say "touch move 0 $x $((y + 60))" 'touch up 0' >/dev/null
 	ok 'Ctrl+Cmd+Q locks' '[ -n "$(locker)" ]'
+	ok 'a finger that was on a window is taken from it' '[ $n -gt 0 ] && grep -q "wl_touch.*\.cancel(" $dir/log && [ $n = $(grep -c "wl_touch.*\.motion(" $dir/log) ]'
 	type s e s a m e Return; sleep 1.5
 	type h i Return; sleep .5
 	ok 'the focus comes back' '[ "$(cat $dir/typed 2>/dev/null)" = hi ]'
@@ -370,5 +509,17 @@ if [ -x "$out/locktest/carbine" ]; then
 	ok 'no window contents are shown' 'cmp -s $dir/demo.png $dir/true.png'
 	ok 'nor on a screen plugged in while locked' \
 	    'cmp -s $dir/demo9.png $dir/true9.png && cmp -s $dir/demo9.png $dir/true.png'
+	if [ -x "$out/clip" ]; then	# even a lock program that would paste
+		echo secret >$dir/secret
+		printf '#!/bin/sh\nexec "%s" w clipboard get text/plain >%s/stolen 2>&1\n' "$out/clip" $dir >$dir/bin/carbine-lock
+		$dir/bin/carbine "$out/clip" w clipboard own text/plain $dir/secret >$dir/log 2>&1 &
+		pid=$!
+		sleep 3
+		say 'key down Super_L' 'key down Control_L' 'key tap q' 'key up Control_L' 'key up Super_L' >/dev/null
+		sleep 1
+		DISPLAY=$(sed -n 's/.* DISPLAY=\(:[0-9]*\).*/\1/p' $dir/log) "$out/clip" x clipboard get text/plain >$dir/stolenx 2>&1
+		ok 'nothing is pasted while locked' 'grep -q nothing $dir/stolen && grep -q refused $dir/stolenx'
+		kill $pid; wait $pid 2>/dev/null
+	fi
 fi
 exit $bad

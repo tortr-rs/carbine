@@ -35,6 +35,7 @@ frame_timer(void *data)
 {
 	struct primary_plane *plane = data;
 
+	plane->waits = false;
 	plane->last_frame = get_time();
 	view_frame(&plane->view, plane->last_frame);
 	return 0;
@@ -48,5 +49,6 @@ backend_frame_later(struct primary_plane *plane)
 	if (!plane->timer)
 		plane->timer = wl_event_loop_add_timer(swc.event_loop, frame_timer,
 		                                       plane);
+	plane->waits = true;
 	wl_event_source_timer_update(plane->timer, since < 16 ? 16 - since : 1);
 }

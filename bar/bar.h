@@ -6,6 +6,7 @@
 
 struct status {
 	int	volume, mute;		/* volume -1: no mixer */
+	int	light;			/* of the screen, -1: not to be changed */
 	int	battery;		/* -1: none */
 	int	plugged, minutes;	/* minutes left, -1: unknown */
 	int	net;			/* 0 none, 1 wired, 2 wireless */
@@ -15,7 +16,7 @@ struct status {
 
 extern struct status st;
 int	status_read(void);		/* 1: something changed */
-void	status_volume(int volume, int mute);
+int	status_levels(void);		/* the same for volume and light only */
 
 void	about_computer(void);
 void	about_app(const char *name, const char *icon);

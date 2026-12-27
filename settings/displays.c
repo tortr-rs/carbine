@@ -4,7 +4,7 @@
  * Copyright (c) 2026 The Chamesle Project
  *
  * Displays: written here, by the names of the screens, and carried out by
- * wm/screens.c.  CARBINE_BACKLIGHT names a stand-in for backlight.
+ * wm/screens.c.
  */
 
 #include <math.h>
@@ -22,7 +22,8 @@ static int nscr, mainscr, cur;
 static char chosen[32];
 static struct { int w, h; } sizes[MAXMODE];
 static int rates[MAXMODE], nsizes, nrates;
-static int changed;
+static int changed, bright;
+static struct kw *brightness;		/* or NULL */
 static char asking[32];			/* the screen with a mode on trial */
 static struct ktimer *trial;
 
@@ -37,8 +38,12 @@ static void screens_changed(void) { changed = 1; }
 static void
 look(void)
 {
+	int now;
+
 	if (changed)
 		reshow();
+	else if (brightness && (now = k_brightness()) >= 0 && now != bright)
+		k_slider_set(brightness, bright = now);	/* the keys, or the bar */
 }
 
 static void
@@ -58,7 +63,7 @@ read_screens(void)
 		return;
 	m = k_screenorder(names, nscr, order);
 	if (!*chosen)
-		snprintf(chosen, sizeof chosen, "%s", k_output(win));
+		snprintf(chosen, sizeof chosen, "%s", *k_output(win) ? k_output(win) : names[m]);
 	for (i = 0; i < nscr; i++) {
 		scr[i] = all[order[i]];
 		if (order[i] == m)
@@ -403,22 +408,7 @@ mirror_set(struct kw *w)
 	changed = 1;
 }
 
-static char *
-backlight(void)
-{
-	const char *s = getenv("CARBINE_BACKLIGHT");
-
-	return (char *)(s ? s : "/usr/bin/backlight");
-}
-
-static void
-brightness(struct kw *w)
-{
-	char n[8];
-
-	snprintf(n, sizeof n, "%d", k_value(w));
-	capture((char *[]){ backlight(), n, NULL }, NULL, 0);
-}
+static void bright_set(struct kw *w) { k_brightness_set(bright = k_value(w)); }
 
 struct kw *
 displays_pane(void)
@@ -431,7 +421,7 @@ displays_pane(void)
 	read_screens();
 	changed = 0;
 	k_screenschanged = screens_changed;
-	refresh(200, look);
+	refresh(100, look);
 	if (nscr) {
 		snprintf(chosen, sizeof chosen, "%s", scr[cur]->name);
 		for (i = 0; i < nscr && !*asking; i++) {	/* left by one of us that died */
@@ -459,7 +449,10 @@ displays_pane(void)
 			    mirror_set, NULL)), 0);
 		}
 	}
-	if (capture((char *[]){ backlight(), "-q", NULL }, s, sizeof s))
-		k_add(col, labelled("Brightness:", k_slider(5, 100, atoi(s), brightness, NULL)), 0);
+	brightness = NULL;
+	if ((bright = k_brightness()) >= 0) {
+		brightness = k_slider(5, 100, bright, bright_set, NULL);
+		k_add(col, labelled("Brightness:", brightness), 0);
+	}
 	return col;
 }

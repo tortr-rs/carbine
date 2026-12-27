@@ -21,5 +21,7 @@ while [ $bad -lt 3 ] && [ -u "$lib/carbine-check" ] && [ -x "$lib/carbine-lock" 
 	[ "$bus" ] && kill $bus 2>/dev/null
 	if [ $(($(date +%s) - t)) -lt ${CARBINE_SOON:-10} ]; then bad=$((bad + 1)); else bad=0; fi
 done
+# only who gives the password now gets a shell from the profile that ran this: getty's own login has no such word
+export CARBINE_FAILED=1
 echo "Carbine did not start. Its messages: $log/log"
-exec "$login"
+exec "$login" -p

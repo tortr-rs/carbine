@@ -81,23 +81,44 @@ handle_page_flip(struct drm_handler *handler, uint32_t time)
 	send_frame(plane);
 }
 
-int
-primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
-                   pixman_region32_t *damage)
+/* The buffer, copied to one that can be shown. */
+static bool
+copy(struct primary_plane *plane, struct wld_buffer *buffer,
+     pixman_region32_t *damage)
 {
 	pixman_region32_t *total;
-	uint32_t fb;
-	int ret;
 
 	if (!(total = wld_surface_damage(plane->surface, damage)) ||
 	    !wld_set_target_surface(swc.shm->renderer, plane->surface)) {
-		return -ENOMEM;
+		return false;
+	}
+	if (wld_dumb_lost(swc.shm->renderer->target)) {
+		pixman_region32_union_rect(total, total, 0, 0, buffer->width,
+		                           buffer->height);
 	}
 	wld_copy_region(swc.shm->renderer, buffer, 0, 0, total);
 	wld_flush(swc.shm->renderer);
 	plane->next = wld_surface_take(plane->surface);
-	fb = drm_get_framebuffer(plane->next);
+	return true;
+}
 
+int
+primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
+                   pixman_region32_t *damage)
+{
+	uint32_t fb = plane->gpu_frame;
+	int ret;
+
+	if (plane->gpu != (fb != 0)) { /* not every buffer may follow any other */
+		plane->gpu = fb != 0;
+		plane->need_modeset = true;
+	}
+	if (!fb) {
+		if (!copy(plane, buffer, damage)) {
+			return -ENOMEM;
+		}
+		fb = drm_get_framebuffer(plane->next);
+	}
 	if (plane->need_modeset) {
 		ret = drmModeSetCrtc(swc.drm->fd, plane->crtc, fb, 0, 0,
 		                     plane->connectors.data, plane->connectors.size / 4,
@@ -113,8 +134,10 @@ primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
 	if (ret != 0) {
 		ret = -errno;
 		ERROR("Could not show frame: %s\n", strerror(errno));
-		wld_surface_release(plane->surface, plane->next);
-		plane->next = NULL;
+		if (plane->next) {
+			wld_surface_release(plane->surface, plane->next);
+			plane->next = NULL;
+		}
 	}
 	return ret;
 }

@@ -83,6 +83,7 @@ extern struct wl_display *server;
 extern char here[];			/* directory of this program */
 int	is_shell(const struct wl_client *);
 void	start_part(const char *);	/* carbine-NAME */
+void	start_media(const char *);	/* PlayPause, Next, ... */
 void	start_command(const char *);	/* for sh */
 int	start_reading(const char *);	/* and its output */
 void	launcher(void);			/* the launcher, open or shut */

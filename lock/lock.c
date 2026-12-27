@@ -61,7 +61,7 @@ background(struct kw *of)
 	int w = of->w * of->win->scale, h = of->h * of->win->scale;
 	char path[PATH_MAX + 64];
 	const char *files[] = { getenv("CARBINE_BACKGROUND"), k_conf("wallpaper"),
-	    "/wallpaper.png", "/../../art/wallpaper/arches-2560x1600.png" };
+	    "/wallpapers/crete-coast.jpg", "/../../art/wallpaper/crete-coast.jpg" };
 	cairo_surface_t *back, *im;
 	cairo_pattern_t *g;
 	cairo_t *cr;

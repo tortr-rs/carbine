@@ -4,7 +4,7 @@ d=$(mktemp -d /tmp/session.XXXXXX) || exit 1
 trap 'rm -rf $d' EXIT
 here=$(cd "$(dirname "$0")" && pwd) bad=0
 printf '#!/bin/sh\necho "$*" >>%s/ran\n[ $(wc -l <%s/ran) -eq 2 ] && sleep 2\nexit 1\n' $d $d >$d/swc-launch
-printf '#!/bin/sh\necho asked >>%s/ran\n' $d >$d/login
+printf '#!/bin/sh\necho asked $1 $CARBINE_FAILED >>%s/ran\n' $d >$d/login
 printf '#!/bin/sh\nexit 1\n' >$d/dbus-daemon
 cp $d/login $d/carbine-check; cp $d/login $d/carbine-lock
 chmod +x $d/*; chmod u+s $d/carbine-check
@@ -12,8 +12,8 @@ run() { rm -f $d/ran; PATH=$d:$PATH HOME=$d XDG_STATE_HOME= CARBINE_SOON=2 CARBI
 is() { if [ "$2" = "$3" ]; then echo "ok	$1"; else echo "NOT	$1: $2"; bad=1; fi; }
 run
 is 'always locked, again after each end, then a password prompt' "$(tr '\n' ' ' <$d/ran)" \
-    "$d/carbine -l $d/carbine -l $d/carbine -l $d/carbine -l $d/carbine -l asked "
+    "$d/carbine -l $d/carbine -l $d/carbine -l $d/carbine -l $d/carbine -l asked -p 1 "
 chmod u-s $d/carbine-check
 run
-is 'without a password checker it does not start' "$(cat $d/ran)" asked
+is 'without a password checker it does not start' "$(cat $d/ran)" "asked -p 1"
 exit $bad

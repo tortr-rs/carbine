@@ -28,5 +28,7 @@ struct wl_display;
 
 struct wl_global *
 data_device_manager_create(struct wl_display *display);
+struct wl_global *
+primary_selection_manager_create(struct wl_display *display);
 
 #endif

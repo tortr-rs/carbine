@@ -80,6 +80,8 @@ struct compositor_view {
 	uint32_t stack_layer;
 	struct compositor_look look;
 
+	struct gpu_contents *contents;
+
 	/* everything the view draws on */
 	pixman_box32_t extents;
 	/* covered by opaque views above */
@@ -114,6 +116,10 @@ void
 compositor_damage_cursor(void);
 struct wld_buffer *
 compositor_get_buffer(struct screen *screen);
+/* For tests: paint what the GPU has painted with pixman. Returns by how much a
+ * channel differs, and where that is more than most; -1 if the GPU did not. */
+int
+compositor_compare(struct screen *screen, pixman_region32_t *where, int most);
 /* "title" x y width height, topmost first, for tests */
 void
 compositor_list(char *buf, size_t size);

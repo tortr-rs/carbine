@@ -395,6 +395,20 @@ reopen(void)
 	show(-1);
 }
 
+/* carbine-settings Sound: that pane at once */
+static void
+open_pane(const char *path)
+{
+	const char *name = strrchr(path, '/');	/* k_run() takes it for a file */
+	int i;
+
+	if (!win)
+		reopen();
+	for (i = 0; i < nitems(panes); i++)
+		if (name && strcmp(panes[i].name, name + 1) == 0)
+			show(i);
+}
+
 static struct kitem view[] = {
 	{ "Show All", "l", m_all }, { "Back", "bracketleft", m_back }, { "Forward", "bracketright", m_on }, {0}
 };
@@ -415,7 +429,7 @@ int
 main(int argc, char **argv)
 {
 	struct kapp app = { "carbine-settings", "Settings", "preferences-system",
-	    "The settings of Carbine", menus, NULL, reopen };
+	    "The settings of Carbine", menus, open_pane, reopen };
 
 	k_timer(0, join, NULL);
 	return k_run(&app, argc, argv);

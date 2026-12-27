@@ -45,8 +45,11 @@ struct primary_plane {
 
 	struct wld_surface *surface;
 	struct wld_buffer *shown, *next;
+	uint32_t gpu_frame; /* what the GPU painted, instead of a buffer */
+	bool gpu;           /* was the last one */
 
 	struct wl_event_source *timer;
+	bool waits; /* for the timer */
 	uint32_t last_frame;
 };
 

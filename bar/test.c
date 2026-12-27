@@ -16,6 +16,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "media.h"
+#include "netrun.h"
 #include "wpa.h"
 
 /* the password of every network here */
@@ -104,6 +106,41 @@ logged(const char *log, const char *line)
 	return found;
 }
 
+static void
+net_run(void)
+{
+	struct nrstat st;
+	struct wnet w[8];
+
+	nr_status("em0 link up\nwlan0 wifi joined My Home\nwlan0 link up\nwlan1 off\n", &st);
+	is("the first wlan", !strcmp(st.ifname, "wlan0") && !st.off);
+	is("joined, spaces and all", nr_is(&st, "joined", "My Home") && !nr_is(&st, "joined", "My") &&
+	    !nr_is(&st, "refused", "My Home"));
+	nr_status("wlan0 off\n", &st);
+	is("off", st.off && !strcmp(st.ifname, "wlan0"));
+	nr_status("em0 off\n", &st);
+	is("no wlan", !st.ifname[0]);
+	/* Home twice, a quote and a command, a NUL, odd hex, junk, hidden */
+	is("a scan", nr_scan("-40 wpa2 known 486f6d65\n-50 wpa2 - 486f6d65\n-60 open - 2428782922\n"
+	    "-61 open - 410041\n-62 open - 414\ndoas: no\n-63 open - \n-70 wpa3 - 4e\n", w, 8) == 3 &&
+	    !strcmp(w[0].ssid, "Home") && w[0].kind == W_PSK && w[0].id == 0 && w[0].signal == -40 &&
+	    !strcmp(w[1].ssid, "$(x)\"") && w[1].kind == W_OPEN && w[1].id == -1 && w[2].kind == W_OTHER);
+}
+
+/* a title comes from anybody's web page */
+static void
+texts(void)
+{
+	char b[8];
+
+	media_text(b, sizeof b, "a\nb\tc");
+	is("a title is one line", strcmp(b, "a b c") == 0);
+	media_text(b, sizeof b, "abcde\xc3\xa9\xc3\xa9");
+	is("a title is cut between letters", strcmp(b, "abcde\xc3\xa9") == 0);
+	media_text(b, sizeof b, "abcdef\xc3\xa9");
+	is("and not inside one", strcmp(b, "abcdef") == 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -148,6 +185,9 @@ main(int argc, char **argv)
 	id = wpa_join(&v[1], NULL);
 	is("an open one", id > 0 && logged(log, "SET_NETWORK 3 key_mgmt NONE"));
 	is("a known one needs nothing", wpa_join(&v[0], NULL) == 0 && wpa_joined(0));
+
+	net_run();
+	texts();
 
 	kill(pid, SIGTERM);
 	waitpid(pid, NULL, 0);

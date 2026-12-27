@@ -6,6 +6,13 @@ starts it on a console. Where the picture goes is chosen when it starts: a DRM
 device if one opens, else the console's own framebuffer, vt(4). SWC_VT=1 skips
 DRM.
 
+With DRM the graphics card composes the screen, through Mesa. Where it cannot,
+or stops being able to, the processor does. "GPU:" in the log names the card.
+
+	SWC_GPU=0		leave the card alone: programs do without as well
+	SWC_GPU=programs	only programs use it
+	SWC_GPU=1		use it in memory too, and if Mesa has but software
+
 It starts carbine-bar and carbine-dock, which it looks for in ../libexec, next
 to itself and in the build tree, and starts them again if they end. TERM ends it
 and gives the console back.
@@ -63,6 +70,9 @@ each is answered by a line, "ok" or "error" and why, once it is done:
 	key down|up|tap NAME	xkb names without Shift: a, Tab, F3, grave,
 				Super_L, Shift_L, Control_L, Up, Return
 	swipe up|down		three fingers
+	touch down|move ID X Y	a finger on a touchscreen; ID is any small number
+	touch up ID
+	touch cancel
 	shot FILE.png [SCREEN]	what the screen, or the main one, would show now
 	pixel X,Y [SCREEN]	its colour there, in the screen's own pixels: rrggbb
 	plug SCREEN		one more, as below
@@ -72,6 +82,10 @@ each is answered by a line, "ok" or "error" and why, once it is done:
 	windows			"ok" and for each window that is shown, topmost
 				first, "title" x y width height; (contents,
 				without the title bar)
+	compare			paint what the GPU has painted once more without it:
+				"ok" and by how much a colour differs, 0 to 255
+	break, refuse N		the GPU's next frame fails, the next N frames are
+				not shown
 	stats			"ok N frames, M us each, K us at most; N sizes, M ms
 				each, K ms at most", since the last time it was
 				asked; a size is one that a client was asked for

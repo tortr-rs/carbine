@@ -39,7 +39,7 @@ keepassxc	KeePassXC	keepassxc,kwalletmanager	Keep your passwords safe
 vscode	Code	vscode,accessories-text-editor	A code editor with extensions
 geany	Geany	geany,accessories-text-editor	A small, quick code editor
 neovim	Neovim	nvim,accessories-text-editor	Vim, carried further
-emacs	Emacs	emacs,accessories-text-editor	The editor you can shape
+emacs-wayland	Emacs	emacs,accessories-text-editor	The editor you can shape
 git	Git	git,applications-development	Keep the history of your work
 godot	Godot	godot,applications-development	Make games
 kicad	KiCad	kicad,applications-development	Design circuit boards
@@ -59,6 +59,7 @@ dosbox-staging	DOSBox Staging	org.dosbox_staging.dosbox-staging,applications-gam
 [Tools]
 htop	htop	htop,utilities-system-monitor	See what is running
 btop	btop	btop,utilities-system-monitor	A colourful system monitor
+featherpad	FeatherPad	featherpad,accessories-text-editor	A simple notepad
 galculator	Galculator	galculator,accessories-calculator	A scientific calculator
 xarchiver	Xarchiver	xarchiver,ark	Open and make archives
 syncthing	Syncthing	syncthing,view-refresh	Keep folders the same on your computers

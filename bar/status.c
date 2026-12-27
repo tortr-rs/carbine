@@ -9,8 +9,6 @@
 #include <sys/sysctl.h>
 #include <arpa/inet.h>
 #include <ifaddrs.h>
-#include <math.h>
-#include <mixer.h>
 #include <net/if.h>
 #include <net/if_dl.h>
 #include <net/if_media.h>
@@ -34,44 +32,18 @@ num(const char *name, int none)
 	return sysctlbyname(name, &v, &n, NULL, 0) < 0 ? none : v;
 }
 
-static struct mixer *
-mixer(void)
+/* what the keys change; cheap enough to ask often */
+int
+status_levels(void)
 {
-	struct mixer *m = mixer_open(NULL);
+	int mute, volume = k_volume(&mute), light = k_brightness();
 
-	if (m && (m->dev = mixer_get_dev_byname(m, "vol")) == NULL &&
-	    (m->dev = mixer_get_dev_byname(m, "pcm")) == NULL) {
-		mixer_close(m);
-		m = NULL;
-	}
-	return m;
-}
-
-static void
-read_sound(struct status *s)
-{
-	struct mixer *m = mixer();
-
-	s->volume = -1;
-	if (m == NULL)
-		return;
-	s->volume = lroundf((m->dev->vol.left + m->dev->vol.right) * 50);
-	s->mute = MIX_ISMUTE(m, m->dev->devno);
-	mixer_close(m);
-}
-
-void
-status_volume(int volume, int mute)
-{
-	struct mixer *m = mixer();
-	mix_volume_t v = { volume / 100.0f, volume / 100.0f };
-
-	if (m == NULL)
-		return;
-	mixer_set_vol(m, v);
-	mixer_set_mute(m, mute ? MIX_MUTE : MIX_UNMUTE);
-	mixer_close(m);
-	status_read();
+	if (volume == st.volume && mute == st.mute && light == st.light)
+		return 0;
+	st.volume = volume;
+	st.mute = mute;
+	st.light = light;
+	return 1;
 }
 
 static int
@@ -125,7 +97,8 @@ status_read(void)
 	struct status s;
 
 	memset(&s, 0, sizeof s);
-	read_sound(&s);
+	s.volume = k_volume(&s.mute);
+	s.light = k_brightness();
 	s.battery = num("hw.acpi.battery.units", 0) > 0 ? num("hw.acpi.battery.life", -1) : -1;
 	s.plugged = num("hw.acpi.acline", 1);
 	s.minutes = num("hw.acpi.battery.time", -1);

@@ -59,7 +59,6 @@ static const uint32_t colors[NLOOK][21] = {
 static const char *const family[NLOOK] = { NULL, NULL, "ComicShannsMono Nerd Font Mono" };
 static uint32_t palette[NCOLOR];
 static struct font *fonts;
-static struct view *pasteto;
 
 static void
 load_palette(void)
@@ -736,12 +735,53 @@ open_url(const char *url)
 			return;
 }
 
+/* what is pasted is data: no control characters, and so no end of the brackets */
+static void
+pasted(const char *s, void *u)
+{
+	struct view *v = u;
+	char *b, *p;
+
+	if (s == NULL)
+		return;
+	if ((b = malloc(strlen(s) + 13)) == NULL)
+		return;
+	p = b;
+	if (v->t->win & MODE_BRCKTPASTE)
+		p = stpcpy(p, "\033[200~");
+	for (; *s; s++)
+		if (*s == '\n')
+			*p++ = '\r';
+		else if (*s == '\r' && s[1] == '\n')
+			;
+		else if ((unsigned char)*s == 0xc2 && (unsigned char)s[1] >= 0x80 && (unsigned char)s[1] < 0xa0)
+			s++;
+		else if ((unsigned char)*s >= ' ' || *s == '\t' || *s == '\r')
+			if (*s != 0x7f)
+				*p++ = *s;
+	if (v->t->win & MODE_BRCKTPASTE)
+		p = stpcpy(p, "\033[201~");
+	type(v, b, p - b);
+	free(b);
+}
+
+/* for the middle button, here or elsewhere */
+static void
+picked(struct view *v)
+{
+	char *s = getsel(v->t);
+
+	if (s && *s)
+		k_select(s);
+	free(s);
+}
+
 static int
 pointer(struct view *v, struct kev *e)
 {
 	Term *t = v->t;
 	int x, y, theirs = t->win & MODE_MOUSE && !(e->mods & (KSHIFT | KALT | KSUPER));
-	char url[4096], *s;
+	char url[4096];
 
 	cell(v, e, &x, &y);
 	switch (e->type) {
@@ -753,11 +793,8 @@ pointer(struct view *v, struct kev *e)
 			report(v, e, e->button - 1, 0, 0);
 			return 1;
 		}
-		if (e->button == 2 && (s = getsel(t))) {
-			g_strdelimit(s, "\n", '\r');
-			type(v, s, strlen(s));
-			free(s);
-		}
+		if (e->button == 2)
+			k_pasteselected(pasted, v);
 		if (e->button != 1)
 			return 1;
 		if (e->mods & KSUPER) {
@@ -801,8 +838,10 @@ pointer(struct view *v, struct kev *e)
 			v->selecting = 0;
 			if (t->sel.mode == SEL_EMPTY)
 				selclear(t);
-			else
+			else {
 				t->sel.mode = SEL_IDLE;
+				picked(v);
+			}
 			k_animate(&v->w);
 		} else if (v->button && t->win & MODE_MOUSE && e->x >= 0)
 			report(v, e, v->button - 1, 0, 1);
@@ -870,41 +909,9 @@ view_copy(struct view *v)
 	free(s);
 }
 
-/* what is pasted is data: no control characters, and so no end of the brackets */
-static void
-pasted(const char *s, void *u)
-{
-	struct view *v = u;
-	char *b, *p;
-
-	if (s == NULL || pasteto != v)
-		return;
-	pasteto = NULL;
-	if ((b = malloc(strlen(s) + 13)) == NULL)
-		return;
-	p = b;
-	if (v->t->win & MODE_BRCKTPASTE)
-		p = stpcpy(p, "\033[200~");
-	for (; *s; s++)
-		if (*s == '\n')
-			*p++ = '\r';
-		else if (*s == '\r' && s[1] == '\n')
-			;
-		else if ((unsigned char)*s == 0xc2 && (unsigned char)s[1] >= 0x80 && (unsigned char)s[1] < 0xa0)
-			s++;
-		else if ((unsigned char)*s >= ' ' || *s == '\t' || *s == '\r')
-			if (*s != 0x7f)
-				*p++ = *s;
-	if (v->t->win & MODE_BRCKTPASTE)
-		p = stpcpy(p, "\033[201~");
-	type(v, b, p - b);
-	free(b);
-}
-
 void
 view_paste(struct view *v)
 {
-	pasteto = v;
 	k_paste(pasted, v);
 }
 
@@ -916,6 +923,7 @@ view_all(struct view *v)
 	selstart(t, 0, t->mode & MODE_ALTSCREEN ? 0 : -t->histn, 0);
 	selextend(t, t->col - 1, t->row - 1, SEL_REGULAR, 0);
 	t->sel.mode = SEL_IDLE;
+	picked(v);
 	k_dirty(&v->w);
 }
 
@@ -995,8 +1003,6 @@ view_free(struct kw *w)
 	k_untimer(v->flash);
 	k_untimer(v->drag);
 	k_untimer(v->out);
-	if (pasteto == v)
-		pasteto = NULL;
 	tfree(v->t);
 	for (i = 0; v->args && v->args[i]; i++)
 		free(v->args[i]);

@@ -14,6 +14,7 @@
 
 #include "bar.h"
 #include "look.h"
+#include "media.h"
 
 enum { LOGOUT, RESTART, SHUTDOWN };
 
@@ -23,8 +24,8 @@ struct spot { int x, w, style; const char *text, *symbol; struct kitem *menu; };
 static struct kwin *win, *askwin;
 static struct kw *bar;
 static struct spot spots[48];
-static int nspots, open = -1, slider;
-static char clocktext[64], datetext[64], battext[16], batline[64];
+static int nspots, open = -1, slider, sun, watching;
+static char trackname[100], tracktitle[128], trackby[200], clocktext[64], datetext[64], battext[16], batline[64];
 static int ending, tries, talks;
 
 static void about(struct kitem *i) { about_computer(); }
@@ -34,13 +35,23 @@ settings(struct kitem *i)
 {
 	char *prog = (char *)k_program("settings", "carbine-settings");
 
-	if (k_spawn((char *[]){ prog, NULL }) < 0)
+	if (k_spawn((char *[]){ prog, i->u, NULL }) < 0)
 		warn("%s", prog);
 }
 static void leave(struct kitem *);
 static void lock(struct kitem *);
-static void volume(struct kitem *i) { status_volume(slider, 0); k_dirty(bar); }
-static void mute(struct kitem *i) { status_volume(st.volume, !st.mute); k_dirty(bar); }
+static void changed(void);
+static void
+volume_to(int v, int mute)
+{
+	k_volume_set(v < 0 ? 0 : v > 100 ? 100 : v, mute);
+	if (status_levels())
+		changed();
+}
+static void volume(struct kitem *i) { volume_to(slider, 0); }
+static void mute(struct kitem *i) { volume_to(st.volume, !st.mute); }
+static void light(struct kitem *i) { k_brightness_set(sun); status_levels(); }
+static void media(struct kitem *i) { media_do(i->u); }
 
 static struct kitem logomenu[] = {
 	{ "About This Computer", NULL, about },
@@ -54,7 +65,19 @@ static struct kitem logomenu[] = {
 	{ "Shut Down…", NULL, leave, (void *)SHUTDOWN },
 	{0}
 };
-static struct kitem soundmenu[] = { { "sound", NULL, volume, &slider, .flags = KSLIDER }, { "-" }, { "Mute", NULL, mute }, {0} };
+static struct kitem soundmenu[] = { { "sound", NULL, volume, &slider, .flags = KSLIDER }, { "-" }, { "Mute", NULL, mute },
+	{ "Sound Settings…", NULL, settings, "Sound" }, {0} };
+static struct kitem lightmenu[] = { { "brightness", NULL, light, &sun, .flags = KSLIDER }, { "-" },
+	{ "Display Settings…", NULL, settings, "Displays" }, {0} };
+static struct kitem mediamenu[] = {
+	{ tracktitle, .flags = KOFF },
+	{ trackby, .flags = KOFF },
+	{ "-" },
+	{ "Pause", NULL, media, "PlayPause" },
+	{ "Next", NULL, media, "Next" },
+	{ "Previous", NULL, media, "Previous" },
+	{0}
+};
 static struct kitem clockmenu[] = { { datetext, .flags = KOFF }, {0} };
 static struct kitem batmenu[] = { { batline, .flags = KOFF }, {0} };
 static struct kitem netmenu[36];
@@ -194,6 +217,10 @@ layout(struct kw *w)
 	if (st.volume >= 0)
 		add(&x, 1, NULL, st.mute || st.volume == 0 ? "sound-off" : st.volume < 50 ? "sound-low" :
 		    "sound", soundmenu, 0);
+	if (st.light >= 0)
+		add(&x, 1, NULL, "brightness", lightmenu, 0);
+	if (trackname[0])	/* the last: it comes and goes, and an open menu is known by its number */
+		add(&x, 1, trackname, "music", mediamenu, 0);
 	if (open >= nspots)
 		open = -1;
 }
@@ -236,6 +263,25 @@ closed(void *u)
 	k_dirty(bar);
 }
 
+/* while one with a slider is open, the keys move it */
+static int
+watch(void *u)
+{
+	int was = st.volume, wasmute = st.mute;
+
+	if (open < 0 || open >= nspots || (spots[open].menu != soundmenu && spots[open].menu != lightmenu))
+		return watching = 0;
+	if (status_levels() && !k_popup_sliding()) {
+		slider = st.volume;
+		sun = st.light;
+		soundmenu[2].flags = st.mute ? KTICK : 0;
+		k_popup_dirty();
+		if (st.volume != was || st.mute != wasmute)
+			changed();
+	}
+	return 1;
+}
+
 static void
 pull(int i)
 {
@@ -243,8 +289,10 @@ pull(int i)
 
 	if (i == open || spots[i].menu == NULL)
 		return;
-	if (spots[i].menu == soundmenu) {
+	if (spots[i].menu == soundmenu || spots[i].menu == lightmenu) {
+		status_levels();
 		slider = st.volume;
+		sun = st.light;
 		soundmenu[2].flags = st.mute ? KTICK : 0;
 	} else if (spots[i].menu == netmenu) {
 		memset(netmenu, 0, sizeof netmenu);
@@ -257,6 +305,10 @@ pull(int i)
 		logomenu[4].flags = sh_lockable ? 0 : KOFF;
 	k_popup(bar, spots[i].x, look.menubar, spots[i].menu, closed, NULL);
 	open = i;
+	if (!watching && (spots[i].menu == soundmenu || spots[i].menu == lightmenu)) {
+		watching = 1;
+		k_timer(50, watch, NULL);
+	}
 	k_dirty(bar);
 }
 
@@ -274,12 +326,15 @@ event(struct kw *w, struct kev *e)
 	if (e->type == KSCROLL) {
 		static double left;
 
-		if (spots[i].menu != soundmenu)
+		if (spots[i].menu != soundmenu && spots[i].menu != lightmenu)
 			return 0;
 		left -= e->dy;
 		if (left > 10 || left < -10) {
-			i = st.volume + (int)(left / 10);
-			status_volume(i < 0 ? 0 : i > 100 ? 100 : i, 0);
+			if (spots[i].menu == soundmenu)
+				volume_to(st.volume + (int)(left / 10), 0);
+			else
+				k_brightness_set(st.light + (int)(left / 10));
+			status_levels();
 			left = 0;
 			k_dirty(w);
 		}
@@ -313,6 +368,31 @@ changed(void)
 }
 
 static void
+played(void)
+{
+	const struct track *t = media_now();
+	char title[128], by[200];
+	int n = open >= 0 && open < nspots && spots[open].menu == mediamenu ? open : -1;
+
+	snprintf(title, sizeof title, "%s", !t ? "" : t->title[0] ? t->title : t->player);
+	snprintf(by, sizeof by, "%s", !t ? "" : t->artist[0] ? t->artist : t->player);
+	mediamenu[3].title = t && t->playing ? "Pause" : "Play";
+	if (strcmp(title, tracktitle) || strcmp(by, trackby)) {
+		if (n >= 0)	/* another size */
+			k_unpopup();
+		strcpy(tracktitle, title);
+		strcpy(trackby, by);
+		media_text(trackname, 40, title);
+		if (strlen(title) > strlen(trackname))
+			strlcat(trackname, "…", sizeof trackname);
+		changed();
+		if (n >= 0 && t)
+			pull(n);
+	} else if (n >= 0)
+		k_popup_dirty();
+}
+
+static void
 chosen(struct kitem *i)
 {
 	uint32_t id = (uintptr_t)i->u;
@@ -341,6 +421,8 @@ tick(void *u)
 		strftime(datetext, sizeof datetext, "%A, %e %B %Y", tm);
 		new = 1;
 	}
+	media_poll();
+	new |= status_levels();
 	if (n++ % 4 == 0 && status_read()) {
 		snprintf(battext, sizeof battext, "%d%%", st.battery);
 		if (st.plugged)
@@ -359,8 +441,10 @@ tick(void *u)
 static void reloaded(void) { tick(NULL); }
 
 int
-main(void)
+main(int argc, char **argv)
 {
+	if (argc == 3 && strcmp(argv[1], "-m") == 0)
+		return media_key(argv[2]);
 	setlocale(LC_ALL, "");
 	k_init("carbine-bar");
 	win = k_layer("bar", 2, 1 | 4 | 8, 0, look.menubar + look.menubarshade, look.menubar, 0);
@@ -375,6 +459,7 @@ main(void)
 	sh_reloaded = reloaded;
 	if (!(talks = sh_init(changed, chosen)))
 		warnx("no desk_shell_v1: no menus");
+	media_init(played);
 	k_timer(500, tick, NULL);	/* seconds, when shown, must not be skipped */
 	return k_loop();
 }
