@@ -54,10 +54,11 @@ layout(struct kw *w)
 	}
 }
 
-/* The desktop's picture, darkened. */
+/* The desktop's picture, darkened, as big as the widget. */
 static cairo_surface_t *
-background(int w, int h)
+background(struct kw *of)
 {
+	int w = of->w * of->win->scale, h = of->h * of->win->scale;
 	char path[PATH_MAX + 64];
 	const char *files[] = { getenv("CARBINE_BACKGROUND"), k_conf("wallpaper"),
 	    "/wallpaper.png", "/../../art/wallpaper/arches-2560x1600.png" };
@@ -96,6 +97,7 @@ background(int w, int h)
 		break;
 	}
 	cairo_destroy(cr);
+	cairo_surface_set_device_scale(back, of->win->scale, of->win->scale);
 	return back;
 }
 
@@ -125,10 +127,10 @@ draw(struct kw *w, cairo_t *cr)
 	double k;
 	int fw, fh;
 
-	if (!back || cairo_image_surface_get_width(back) != w->w ||
-	    cairo_image_surface_get_height(back) != w->h) {
+	if (!back || cairo_image_surface_get_width(back) != w->w * w->win->scale ||
+	    cairo_image_surface_get_height(back) != w->h * w->win->scale) {
 		cairo_surface_destroy(back);
-		back = background(w->w, w->h);
+		back = background(w);
 	}
 	cairo_set_source_surface(cr, back, 0, 0);
 	cairo_paint(cr);
@@ -320,7 +322,7 @@ static struct over {
 static void
 draw_over(struct kw *w, cairo_t *cr)
 {
-	cairo_surface_t *s = background(w->w, w->h);
+	cairo_surface_t *s = background(w);
 
 	cairo_set_source_surface(cr, s, 0, 0);
 	cairo_paint(cr);

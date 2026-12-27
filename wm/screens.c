@@ -220,6 +220,8 @@ arrange(struct scr *gone)
 	swc_place_screens(v, n);
 	wallpaper();
 	follow(gone);
+	wl_list_for_each(w, &wins, link)
+		frame_scale(w, win_screen(w)->scale);
 }
 
 static void

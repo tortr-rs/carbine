@@ -95,11 +95,13 @@ struct swc_rectangle {
 struct swc_picture {
 	uint32_t width, height, stride;
 	const uint32_t *data;
+	int scale; /* of a frame or cursor made for a sharp screen, else 0 */
 };
 
 struct swc_cursor {
 	struct swc_picture picture; /* at most 64x64 */
 	int32_t hotspot_x, hotspot_y;
+	const struct swc_cursor *sharp; /* the same at scale 2, or NULL */
 };
 
 /* The arrow, where nobody sets another. */
@@ -370,7 +372,7 @@ swc_shadow_new(int reach, int down, int alpha, int line);
  * draw their own. */
 void
 swc_window_set_frame(struct swc_window *window, const struct swc_picture *frame,
-                     const struct swc_shadow *shadow);
+                     struct swc_shadow *shadow);
 
 /* Draw frame and contents scaled into box, NULL for in place. Meanwhile the
  * window gets no pointer events. alpha is 0-255. */

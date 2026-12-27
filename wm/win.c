@@ -523,6 +523,9 @@ w_moving(void *data, int32_t *x, int32_t *y)
 	*y = MAX(MIN(*y, u->y + (int)u->height - 4), u->y + (w->bar ? TITLE : 0));
 	*x = MAX(MIN(*x, x2 - 60), x1 + 60 - (int)o.width);
 	w->zoomed = 0;
+	o.x = *x;
+	o.y = *y - (w->bar ? TITLE : 0);
+	frame_scale(w, screen_at(o)->scale);
 }
 
 static void
@@ -600,6 +603,7 @@ place(struct win *w)
 	x = MAX(MIN(x, u->x + (int)(u->width - o.width)), u->x);
 	y = MAX(MIN(y, u->y + (int)(u->height - o.height)), u->y);
 	swc_window_set_position(w->swc, x, y + top);
+	frame_scale(w, win_screen(w)->scale);
 }
 
 void

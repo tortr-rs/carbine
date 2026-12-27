@@ -349,6 +349,21 @@ out_find(struct wl_output *wl)
 	return o;
 }
 
+/* As sharp as the sharpest screen that it is on. */
+static void
+surf_rescale(struct ksurf *s)
+{
+	struct kscreen *o;
+	int n = 0;
+
+	if (wl_surface_get_version(s->wl) >= WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION)
+		return;
+	for (o = k_screens; o; o = o->next)
+		if (s->on & o->bit)
+			n = MAX(n, o->scale);
+	surf_setscale(s, n);
+}
+
 /* shortcut: whole scales only; fractional-scale-v1 when a screen needs 1.5 */
 static void
 surf_enter(void *u, struct wl_surface *wl, struct wl_output *out)
@@ -357,11 +372,26 @@ surf_enter(void *u, struct wl_surface *wl, struct wl_output *out)
 	struct kscreen *o = out_find(out);
 
 	s->out = out;
-	if (o && wl_surface_get_version(wl) < WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION)
-		surf_setscale(s, o->scale);
+	if (o)
+		s->on |= o->bit;
+	surf_rescale(s);
 }
 
-static void surf_left(void *u, struct wl_surface *wl, struct wl_output *out) {}
+static void
+surf_left(void *u, struct wl_surface *wl, struct wl_output *out)
+{
+	struct ksurf *s = u;
+	struct kscreen *o = out_find(out);
+
+	if (o)
+		s->on &= ~o->bit;
+	if (s->out == out)	/* the other one that it is on, if any */
+		for (o = k_screens; o; o = o->next)
+			if (s->on & o->bit)
+				s->out = o->wl;
+	surf_rescale(s);
+}
+
 static void surf_pscale(void *u, struct wl_surface *wl, int32_t n) { surf_setscale(u, n); }
 static void surf_ptransform(void *u, struct wl_surface *wl, uint32_t t) {}
 
@@ -1156,8 +1186,8 @@ out_scale(void *u, struct wl_output *wl, int32_t n)
 		return;
 	o->scale = n;
 	for (s = surfs; s; s = s->next)
-		if (!s->dead && s->out == wl)
-			surf_enter(s, s->wl, wl);
+		if (!s->dead)
+			surf_rescale(s);
 }
 
 static void out_desc(void *u, struct wl_output *o, const char *s) {}
@@ -1185,7 +1215,8 @@ static const struct xdg_wm_base_listener wm_listener = { wm_ping };
 static void
 reg_global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uint32_t v)
 {
-	struct kscreen *o;
+	struct kscreen *o, *p;
+	uint32_t used = 0;
 	size_t i;
 	const struct {
 		const struct wl_interface *i;
@@ -1211,6 +1242,9 @@ reg_global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uin
 		o->wl = wl_registry_bind(r, name, &wl_output_interface, MIN(v, 4));
 		o->id = name;
 		o->scale = 1;
+		for (p = k_screens; p; p = p->next)
+			used |= p->bit;
+		o->bit = ~used & (used + 1);
 		o->next = k_screens;
 		k_screens = o;
 		wl_output_add_listener(o->wl, &out_listener, o);
@@ -1225,10 +1259,14 @@ reg_gone(void *u, struct wl_registry *r, uint32_t name)
 
 	for (p = &k_screens; (o = *p); p = &o->next)
 		if (o->id == name) {
-			for (s = surfs; s; s = s->next)
+			*p = o->next;
+			for (s = surfs; s; s = s->next) {
 				if (s->out == o->wl)
 					s->out = NULL;
-			*p = o->next;
+				s->on &= ~o->bit;
+				if (!s->dead)
+					surf_rescale(s);
+			}
 			wl_output_destroy(o->wl);
 			free(o->modes);
 			free(o);

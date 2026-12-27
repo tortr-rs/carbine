@@ -54,7 +54,8 @@ struct swc_compositor {
 struct compositor_look {
 	pixman_image_t *frame; /* drawn above the contents, overlapping none */
 	uint32_t top;
-	const struct swc_shadow *shadow;
+	int scale;             /* of the frame */
+	struct swc_shadow *shadow;
 	bool scaled;
 	struct swc_rectangle box; /* where frame and contents go if scaled */
 	uint32_t alpha;           /* 0-255 */

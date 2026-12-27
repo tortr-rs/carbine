@@ -56,6 +56,7 @@ struct win {
 	struct swc_window *swc;
 	uint32_t id;
 	int	 minimised, zoomed, full;
+	int	 scale;			/* of bar */
 	struct swc_screen *on;		/* its screen, while it fills it */
 	struct swc_rectangle back;	/* geometry before zoom or fullscreen */
 	struct _cairo_surface *bar;
@@ -140,6 +141,7 @@ void	look_init(void);
 void	wallpaper(void);		/* on all screens, where it changed */
 void	wallpaper_free(struct scr *);
 void	frame_draw(struct win *);
+void	frame_scale(struct win *, int);	/* draw it for a screen of that scale */
 void	frame_free(struct win *);
 int	frame_hit(struct win *, int, int);
 void	names(struct win *);

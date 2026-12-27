@@ -162,6 +162,26 @@ shot(const char *file, const char *name)
 	return status ? cairo_status_to_string(status) : NULL;
 }
 
+static const char *
+pixel(const char *at, const char *name, char *reply, size_t size)
+{
+	struct screen *screen = find_screen(name);
+	struct wld_buffer *b;
+	uint32_t x, y;
+
+	if (!screen) {
+		return "no such screen";
+	}
+	compositor_flush();
+	b = compositor_get_buffer(screen);
+	if (sscanf(at, "%u,%u", &x, &y) != 2 || x >= b->width || y >= b->height) {
+		return "not X,Y on the screen";
+	}
+	snprintf(reply, size, "%06x",
+	         ((uint32_t *)((char *)b->map + y * b->pitch))[x] & 0xffffff);
+	return NULL;
+}
+
 /* An error message, or NULL. */
 static const char *
 command(char *line, char *reply, size_t size)
@@ -211,6 +231,8 @@ command(char *line, char *reply, size_t size)
 		return NULL;
 	} else if (strcmp(a, "shot") == 0) {
 		return shot(b, c);
+	} else if (strcmp(a, "pixel") == 0) {
+		return pixel(b, c, reply, size);
 	} else if (strcmp(a, "stats") == 0) {
 		swc_get_frame_stats(&stats);
 		snprintf(reply, size, "%u frames, %u us each, %u us at most; "

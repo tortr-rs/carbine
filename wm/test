@@ -244,7 +244,61 @@ up
 isnow 'all of it is there after a restart, and mirrored' "$(ask screens)" \
     'HDMI-A-1 1280x720@60 0 0 1280 720 1; eDP-1 1366x768@60 0 0 1280 720 1 mirror'
 rm $dir/conf/carbine/settings
+
+# A sharp panel is twice as dense, the monitor beside it is not.
+kill $pid; wait $pid 2>/dev/null
+export SWC_HEADLESS='eDP-1=2304x1440:258x161 HDMI-A-1=1280x1024:380x300'
+drawn() { sed -n 's/.*wl_surface.*set_buffer_scale(\([0-9]*\)).*/\1/p' $dir/client | tail -1; }
+sharp() {
+	"$out/carbine" sh -c "sleep 1; WAYLAND_DEBUG=1 exec '$out/kit/demo' 2>$dir/client" >$dir/log 2>&1 &
+	pid=$!
+	up
+}
+sharp
+isnow 'a sharp panel is at scale 2' "$(ask screens)" \
+    'eDP-1 2304x1440@60 0 0 1152 720 2; HDMI-A-1 1280x1024@60 1152 0 1280 1024 1'
+set -- $(top); x=$1 y=$2 w=$3 h=$4
+isnow 'a window is as big as ever, and drawn twice as dense' "$w $h $(drawn)" '760 460 2'
+say "move $((x + 300)) $((y - 11))" 'button down' "move $((x + 700)) $((y + 9))" "move $((x + 800)) $((y + 9))" >/dev/null
+isnow 'also while it is on both' "$(top) $(drawn)" "$((x + 500)) $((y + 20)) $w $h 2"
+say "move $((x + 1700)) $((y + 9))" 'button up' >/dev/null
+isnow 'on the other screen it is not' "$(top) $(drawn)" "$((x + 1400)) $((y + 20)) $w $h 1"
+kill $pid; wait $pid 2>/dev/null
+echo 'screen.eDP-1.scale 1' >$dir/conf/carbine/settings
+sharp
+isnow 'the scale can be chosen' "$(ask screens) $(drawn)" \
+    'eDP-1 2304x1440@60 0 0 2304 1440 1; HDMI-A-1 1280x1024@60 2304 0 1280 1024 1 1'
+rm $dir/conf/carbine/settings
 export SWC_HEADLESS=1440x900
+
+# At scale 2 every quarter has the colours that it has at scale 1: beside the window, its frame, what is in it.
+quarters() {	# FACTOR : with a window over the middle of 1152x720
+	set -- $1 $(top)
+	say "move $(($2 + 380)) $(($3 - 11))" 'button down' "move 400 300" "move 576 130" 'button up' 'move 10 700' >/dev/null
+	sleep 1
+	for at in $points; do ask "pixel $((${at%,*} * $1)),$((${at#*,} * $1))"; done | xargs
+}
+points='100,200 1050,200 100,500 1050,500 300,128 850,128 204,340 940,300 204,560 700,599'
+kill $pid; wait $pid 2>/dev/null
+SWC_HEADLESS=1152x720 "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
+pid=$!
+up
+one=$(quarters 1)
+kill $pid; wait $pid 2>/dev/null
+SWC_HEADLESS=eDP-1=2304x1440:258x161 "$out/carbine" "$out/kit/demo" >$dir/log 2>&1 &
+pid=$!
+up
+two=$(quarters 2) far=
+set -- $one
+for p in $two; do	# finer shades may be 4 apart
+	a=$((0x$p)) b=$((0x$1)); shift
+	for by in 65536 256 1; do
+		d=$((a / by % 256 - b / by % 256)); [ ${d#-} -gt 4 ] && far=1
+	done
+done
+if [ $# = 0 ] && [ -z "$far" ]; then echo 'ok	every quarter of it is painted'; else
+	echo "NOT	every quarter of it is painted: \"$two\", not \"$one\""; bad=1; fi
+[ "$SHOT" ] && say "shot $SHOT.2" >/dev/null
 
 # The lock, in the build that takes a checker which is not setuid.
 if [ -x "$out/locktest/carbine" ]; then
@@ -308,7 +362,8 @@ if [ -x "$out/locktest/carbine" ]; then
 		sleep 3
 		say "shot $dir/$(basename $p).png" 'plug DP-9=1440x900' >/dev/null
 		sleep .7
-		say "shot $dir/$(basename $p)9.png DP-9" >/dev/null
+		set -- $(ask screens | tr ';' '\n' | sed -n 's/^ *DP-9 //p')	# the pointer as in the other picture
+		say "move $(($2 + 720)) $(($3 + 450))" "shot $dir/$(basename $p)9.png DP-9" >/dev/null
 		l=$(child sleep)
 		kill $pid $l; wait $pid 2>/dev/null
 	done

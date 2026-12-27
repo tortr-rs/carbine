@@ -249,7 +249,7 @@ struct kscreen {
 	struct kmode *modes;
 	struct kscreen *next;
 	struct wl_output *wl;
-	uint32_t id;
+	uint32_t id, bit;
 };
 extern struct kscreen *k_screens;	/* in no order, see k_screenorder() */
 extern void (*k_screenschanged)(void);	/* one came, went or changed */

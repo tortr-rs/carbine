@@ -276,6 +276,8 @@ frame_free(struct win *w)
 	}
 }
 
+static void draw_at(struct win *, int);
+
 /* With round corners; out is how much bigger. */
 static void
 bar_path(cairo_t *cr, double w, double out)
@@ -294,6 +296,20 @@ bar_path(cairo_t *cr, double w, double out)
 void
 frame_draw(struct win *w)
 {
+	draw_at(w, win_screen(w)->scale);
+}
+
+/* It has come to a screen of this scale. */
+void
+frame_scale(struct win *w, int scale)
+{
+	if (w->bar && w->scale != scale)
+		draw_at(w, scale);
+}
+
+static void
+draw_at(struct win *w, int k)
+{
 	struct swc_rectangle g;
 	struct swc_picture p;
 	PangoLayout *l;
@@ -309,10 +325,14 @@ frame_draw(struct win *w)
 	swc_window_get_geometry(w->swc, &g);
 	if (!g.width)
 		return;
-	if (!w->bar || cairo_image_surface_get_width(w->bar) != (int)g.width) {
+	if (!w->bar || w->scale != k ||
+	    cairo_image_surface_get_width(w->bar) != (int)g.width * k) {
 		if (w->bar)
 			cairo_surface_destroy(w->bar);
-		w->bar = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, g.width, TITLE);
+		w->bar = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, g.width * k,
+		    TITLE * k);
+		cairo_surface_set_device_scale(w->bar, k, k);
+		w->scale = k;
 	}
 	cr = cairo_create(w->bar);
 	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
@@ -367,6 +387,7 @@ frame_draw(struct win *w)
 	}
 	cairo_destroy(cr);
 	picture(w->bar, &p);
+	p.scale = k;
 	swc_window_set_frame(w->swc, &p, shadow[active]);
 }
 

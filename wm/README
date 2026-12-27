@@ -64,6 +64,7 @@ each is answered by a line, "ok" or "error" and why, once it is done:
 				Super_L, Shift_L, Control_L, Up, Return
 	swipe up|down		three fingers
 	shot FILE.png [SCREEN]	what the screen, or the main one, would show now
+	pixel X,Y [SCREEN]	its colour there, in the screen's own pixels: rrggbb
 	plug SCREEN		one more, as below
 	unplug NAME		never the last one
 	screens			for each, the main one first: NAME WxH@HZ, its mode,

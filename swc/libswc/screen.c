@@ -263,6 +263,10 @@ swc_place_screens(const struct swc_placement *v, size_t n)
 	struct wl_list *at = &swc.screens;
 	struct swc_rectangle g;
 	const struct mode *mode;
+	struct pointer *pointer = swc.seat->pointer;
+	static bool placed;
+	struct screen *on = placed ? pointer_get_screen(pointer) : NULL;
+	struct swc_rectangle old = on ? on->base.geometry : (struct swc_rectangle){0};
 	uint32_t changed = 0;
 	bool mirror, was = mirrored;
 	size_t i;
@@ -307,6 +311,18 @@ swc_place_screens(const struct swc_placement *v, size_t n)
 			output_changed(screen_output(screen));
 		}
 	}
+	if (on) { /* it stays where it is on its screen */
+		g = on->base.geometry;
+		pointer->x = wl_fixed_from_double(
+		    g.x + (wl_fixed_to_double(pointer->x) - old.x) * g.width / old.width);
+		pointer->y = wl_fixed_from_double(
+		    g.y + (wl_fixed_to_double(pointer->y) - old.y) * g.height / old.height);
+	} else if (!placed && main) {
+		g = main->base.geometry;
+		pointer->x = wl_fixed_from_int(g.x + (int32_t)g.width / 2);
+		pointer->y = wl_fixed_from_int(g.y + (int32_t)g.height / 2);
+	}
+	placed = true;
 	compositor_place_screens();
 	layer_shell_place_screens();
 	wl_list_for_each(screen, &swc.screens, link)

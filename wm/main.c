@@ -275,32 +275,43 @@ quit(int sig, void *data)
 	return 0;
 }
 
+static int
+load_at(const char *name, int scale, struct swc_cursor *c)
+{
+	const char *size = getenv("XCURSOR_SIZE"), *theme = getenv("XCURSOR_THEME");
+	int want = (size ? atoi(size) : 24) * scale;
+	XcursorImage *im = XcursorLibraryLoadImage(name, theme ? theme : "Adwaita", want);
+
+	if (!im)
+		return 0;
+	/* a theme gives the nearest that it has */
+	if (im->width > 64 || im->height > 64 || (scale > 1 && (int)im->size != want)) {
+		XcursorImageDestroy(im);
+		return 0;
+	}
+	*c = (struct swc_cursor){ { im->width, im->height, im->width * 4, im->pixels, scale },
+	    im->xhot, im->yhot };
+	return 1;
+}
+
 /* From the theme that clients use, too. */
 static struct swc_cursor *
 load(const char *name)
 {
 	static struct {
 		const char *name;
-		struct swc_cursor c;
+		struct swc_cursor c, sharp;
 	} loaded[48];
-	const char *size = getenv("XCURSOR_SIZE"), *theme = getenv("XCURSOR_THEME");
-	XcursorImage *im;
 	size_t i;
 
 	for (i = 0; i < nitems(loaded) && loaded[i].name; i++)
 		if (strcmp(loaded[i].name, name) == 0)
 			return &loaded[i].c;
-	if (i == nitems(loaded) ||
-	    !(im = XcursorLibraryLoadImage(name, theme ? theme : "Adwaita",
-	    size ? atoi(size) : 24)))
+	if (i == nitems(loaded) || !load_at(name, 1, &loaded[i].c))
 		return NULL;
-	if (im->width > 64 || im->height > 64) {
-		XcursorImageDestroy(im);
-		return NULL;
-	}
 	loaded[i].name = name;
-	loaded[i].c = (struct swc_cursor){ { im->width, im->height,
-	    im->width * 4, im->pixels }, im->xhot, im->yhot };
+	if (load_at(name, 2, &loaded[i].sharp))
+		loaded[i].c.sharp = &loaded[i].sharp;
 	return &loaded[i].c;
 }
 
