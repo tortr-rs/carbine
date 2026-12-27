@@ -117,8 +117,8 @@ user_wrong(const char *s)
 		return "Only small letters a to z, digits, - and _.";
 	if (!strchr(LOWER, *s))
 		return "It has to begin with a letter.";
-	if (strlen(s) > 32)
-		return "That is too long.";
+	if (strlen(s) > 16)
+		return "16 letters at most, please.";
 	/* the new system begins with the users of this one */
 	return getpwnam(s) ? "The system uses this name itself." : NULL;
 }

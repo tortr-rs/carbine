@@ -18,20 +18,21 @@ it|Italian|it|
 pl|Polish|pl|
 pt|Portuguese|pt|
 be|Belgian|be|
+ru|Russian|us,ru|
 L
 ;;
 'list filesystems') say <<L
-ufs|UFS|Quick, light and well tried. Right for most computers.
-zfs|ZFS|Keeps snapshots and checks every byte. Better with 8 GB of memory or more.
-ext4|ext4|Linux can read it too.
+ufs|UFS|Simple and light, good on any machine.
+zfs|ZFS|Snapshots, checksums and compression; 2 GB of memory or more.
+ext4|ext4|Linux writes it too; no journal, slower to start.
 L
 ;;
-'list zones') [ -r /usr/share/zoneinfo/tzdata.zi ] && z=$(awk '$1 == "Z" && $2 ~ "/" { print $2 }' /usr/share/zoneinfo/tzdata.zi | sort)
+'list zones') echo UTC; [ -r /usr/share/zoneinfo/tzdata.zi ] && z=$(awk '$1 == "Z" && $2 ~ "/" { print $2 }' /usr/share/zoneinfo/tzdata.zi | sort)
 	printf '%s\n' ${z:-Africa/Casablanca America/Argentina/Ushuaia America/New_York Asia/Tokyo Europe/Paris Europe/Warsaw};;
 'list desktops') say <<L
-full|Carbine, with everything|The desktop with a web browser, mail, office, music and video. Ready to use.|1840000000|7200000000
-carbine|Carbine|The desktop with files, a terminal and a text editor. Add the programs you want.|210000000|2900000000
-none|No desktop|A text login and the system's own tools, for a server or a window manager of your own.|0|1700000000
+full|Carbine desktop with apps (recommended)|The desktop, a browser, mail, office, music and video.|1600000000|7500000000
+carbine|Carbine only|The desktop; you add the programs you want.|450000000|2800000000
+none|No desktop, just the console|Text only, nothing to download.|0|0
 L
 ;;
 'list disks') cat "$S/disks";;
@@ -58,7 +59,7 @@ L
 	esac
 	for p in 20 34 48 62; do step 'Copying Chamesle' $p; done
 	step 'Fetching the desktop' 70
-	[ "$how" = warn ] && echo 'warn The desktop could not be fetched. Log in, connect to the internet and type: mag desktop'
+	[ "$how" = warn ] && echo 'warn The desktop could not be fetched. Chamesle starts to a console; there, with a network, this finishes it: doas chamesle-desktop'
 	step 'Setting up your account' 92
 	echo 'progress 100'; echo done;;
 *) exit 64;;

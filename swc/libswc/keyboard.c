@@ -289,6 +289,9 @@ compile(struct xkb_context *context, const char *layout, const char *variant)
 	const xkb_keysym_t *syms;
 	char both[64], variants[64];
 
+	if (strchr(layout, ',')) {
+		names.options = "grp:alt_shift_toggle";
+	}
 	if (!(map = xkb_keymap_new_from_names(context, &names, 0))) {
 		return NULL;
 	}

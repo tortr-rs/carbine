@@ -408,10 +408,10 @@ keyboard(void)
 	const char *layout = k_conf("kbd.layout"), *variant = k_conf("kbd.variant");
 
 	if (layout && (strlen(layout) > 16 ||
-	    layout[strspn(layout, "abcdefghijklmnopqrstuvwxyz0123456789_")]))
+	    layout[strspn(layout, "abcdefghijklmnopqrstuvwxyz0123456789_,")]))
 		layout = NULL;
 	if (variant && (strlen(variant) > 32 ||
-	    variant[strspn(variant, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")]))
+	    variant[strspn(variant, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-,")]))
 		variant = NULL;
 	swc_set_keyboard(layout, variant, k_confnum("kbd.rate", 40, 1, 80),
 	    k_confnum("kbd.delay", 500, 150, 2000));

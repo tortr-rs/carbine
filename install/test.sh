@@ -122,6 +122,14 @@ old=$(installer); kill -9 $old; seen=$(wc -l <$d/err)
 ok 'a window that dies comes back to the same run' 'page 6 && [ "$(installer)" != $old ] && kill -0 $(cat $d/ran)'
 ok 'and sees it end' 'page 7'
 
+# the stick has no drivers of Mesa's
+for gpu in 0 1; do
+	kill $pid; wait $pid 2>/dev/null; rm -f $d/carbine-install.run $d/swc-test; seen=0
+	SWC_GPU=$gpu __EGL_VENDOR_LIBRARY_DIRS=/nonexistent LIBGL_DRIVERS_PATH=/nonexistent GBM_BACKENDS_PATH=/nonexistent \
+	    "$out/carbine" -i 2>$d/err & pid=$!
+	ok "without a driver for the card, SWC_GPU=$gpu" 'saw disks && tap Return && page 2'
+done
+
 CARBINE_INSTALLER=/nonexistent; seen=0
 kill $pid; wait $pid 2>/dev/null; rm -f $d/carbine-install.run
 "$out/carbine" -i 2>$d/err & pid=$!

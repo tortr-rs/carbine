@@ -813,7 +813,7 @@ button(uint32_t time, uint32_t which, uint32_t state)
 			win_focus(w);
 		return false;
 	}
-	if (which == BTN_LEFT)
+	if (which == BTN_LEFT && (!alone || part == SWC_PART_FRAME))
 		press(w, time, x, y, part);
 	return true;
 }

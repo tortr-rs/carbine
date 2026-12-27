@@ -17,7 +17,7 @@ void	table_read(struct table *, const char *text);	/* what was in it goes */
 int	table_find(const struct table *, const char *id);	/* or -1 */
 
 struct answers {
-	char	name[128], user[40], pass[512], host[72], zone[72], disk[72];
+	char	name[128], user[24], pass[512], host[72], zone[72], disk[72];
 	const char *keyboard, *fs, *desktop;
 };
 /* for the engine's standard input; the length, or -1: something cannot be sent */

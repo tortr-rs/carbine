@@ -49,14 +49,16 @@ static struct answers a;
 static int kbd = -1, fs, desk = -1;
 
 static int online, skip, offline;		/* offline: chosen by the user */
+static int nosource;			/* the engine does not know its own stick */
 static char netname[128];
 
-static struct kw *list, *progress, *said, *lines, *logview, *loglist, *note, *join, *pass;
+static struct kw *list, *letters, *progress, *said, *lines, *logview, *loglist, *note, *join, *pass;
 static int percent = -1, erasing, leaving, over;
 static char now[256], trouble[1024], warned[1024];
 
 static void show(int);
 static void state(void);
+static void ask_desks(void);
 
 /* small things */
 
@@ -500,12 +502,15 @@ kbd_pick(struct kw *w)
 {
 	int i = k_list_next(w, -1);
 
-	if (i < 0 || i == kbd)
+	if (i < 0)
 		return;
 	kbd = i;
 	k_confset("kbd.variant", *kbds.v[i][KVARIANT] ? kbds.v[i][KVARIANT] : NULL);
 	k_confset("kbd.layout", kbds.v[i][KLAYOUT]);
 	sh_reload();
+	k_label_set(letters, strchr(kbds.v[i][KLAYOUT], ',') ?
+	    "Type here to see that every letter is right. Alt and Shift together switch the alphabet." :
+	    "Type here to see that every letter is right.");
 	state();
 }
 
@@ -543,11 +548,11 @@ hello(void)
 	text("A few questions, and Chamesle is on this computer. First: which keyboard is this?", 0);
 	list = k_list(&kbd_ops, KLIST, NULL);
 	framed(list);
+	letters = text("Type here to see that every letter is right.", 0);
+	k_add(body, k_field("Try it", NULL, go_next, NULL), 0);
 	k_list_rows(list, kbds.n);
 	if (kbds.n)
 		k_list_go(list, kbd >= 0 ? kbd : kbd_first());
-	text("Type here to see that every letter is right:", 0);
-	k_add(body, k_field("Try it", NULL, go_next, NULL), 0);
 	buttons(NULL, NULL, "Continue", go_next);
 	k_focus(list);
 }
@@ -592,6 +597,7 @@ static void
 got_network(char *out, int ok)
 {
 	struct table t = {0};
+	static int was = -1;
 
 	asking = 0;
 	table_read(&t, out);
@@ -599,6 +605,9 @@ got_network(char *out, int ok)
 	clean(netname, sizeof netname, online ? t.v[0][2] : "");
 	if (online)
 		offline = 0;
+	if (was < online)	/* with the internet it knows the real sizes */
+		ask_desks();
+	was = online;
 	table_read(&t, "");
 	if (page == NET && online && skip)
 		disk_enter();
@@ -828,18 +837,21 @@ net(void)
 
 static struct kw *warning;
 
+/* what the engine wants for Chamesle alone; it looks again itself */
+#define LEAST	6000000000
+
 static void
 disk_card(int i, struct card *c)
 {
 	char size[32], what[96];
 
+	c->off = num(disks.v[i][BYTES]) < LEAST;
 	snprintf(c->title, sizeof c->title, "%s", diskname(i));
 	human(num(disks.v[i][BYTES]), size, sizeof size);
 	clean(what, sizeof what, disks.v[i][WHAT]);
-	snprintf(c->text, sizeof c->text, "%s\n%s%s", size,
-	    !*what ? "Something Chamesle does not know may be on it" :
+	snprintf(c->text, sizeof c->text, "%s\n%s%s", size, c->off ? "Too small: Chamesle needs 6 GB" : !*what ? "Something Chamesle does not know may be on it" :
 	    strcmp(what, "empty") == 0 ? "Nothing is on it" : what,
-	    *what && strcmp(what, "empty") ? " is on it" : "");
+	    !c->off && *what && strcmp(what, "empty") ? strstr(what, " and ") ? " are on it" : " is on it" : "");
 	c->icon = "drive-harddisk";
 }
 
@@ -853,7 +865,8 @@ disk_pick(int i)
 	shorten(name, 40);
 	clean(what, sizeof what, disks.v[i][WHAT]);
 	if (*what && strcmp(what, "empty"))
-		snprintf(s, sizeof s, "%s is on “%s”. It will be erased, with every file on the disk.", what, name);
+		snprintf(s, sizeof s, strstr(what, " and ") ? "%s are on “%s”. They will be erased, with every file." :
+		    "%s is on “%s”. It will be erased, with every file.", what, name);
 	else
 		snprintf(s, sizeof s, "Everything on “%s” will be erased.", name);
 	trace("disk %s", s);
@@ -871,8 +884,10 @@ disk_page(void)
 	heading("Where shall Chamesle go?");
 	if (disks.n == 0) {
 		k_add(body, k_space(0), 1);
-		text("No disk was found in this computer.", KBOLD | KCENTER);
-		text("The stick that Chamesle starts from does not count.", KCENTER);
+		text(nosource ? "Chamesle can not tell which disk it started from." :
+		    "No disk was found in this computer.", KBOLD | KCENTER);
+		text(nosource ? "So it will not write to any. Start the computer from the stick again." :
+		    "The stick that Chamesle starts from does not count.", KCENTER);
 		r = k_add(body, k_row(0, 0), 0);
 		k_add(r, k_space(0), 1);
 		w = k_add(r, button("Look Again", look_again), 0);
@@ -904,6 +919,7 @@ got_disks(char *out, int ok)
 		return;
 	free(was);
 	was = strdup(out);
+	nosource = !ok;
 	table_read(&disks, out);
 	trace("disks %d", disks.n);
 	if (page == DISK)
@@ -960,7 +976,7 @@ you_fine(void)
 static void
 you_changed(struct kw *w)
 {
-	char user[33];
+	char user[17];
 	const char *s;
 	int i;
 
@@ -1133,7 +1149,7 @@ desk_off(int i)
 	int d = disk();
 
 	return (offline && num(desks.v[i][LOAD])) ||
-	    (d >= 0 && num(desks.v[i][ROOM]) > num(disks.v[d][BYTES]));
+	    (d >= 0 && LEAST + num(desks.v[i][LOAD]) + num(desks.v[i][ROOM]) > num(disks.v[d][BYTES]));
 }
 
 static void
@@ -1143,7 +1159,7 @@ desk_card(int i, struct card *c)
 	char s[32];
 
 	clean(c->title, sizeof c->title - 20, desks.v[i][NAME]);
-	if (i == 0)
+	if (i == 0 && !strstr(c->title, "recommended"))
 		strlcat(c->title, " (recommended)", sizeof c->title);
 	clean(c->text, sizeof c->text, desks.v[i][SENTENCE]);
 	if (num(desks.v[i][LOAD])) {
@@ -1171,6 +1187,14 @@ desk_page(void)
 	heading("What do you want on it?");
 	text(offline ? "Without internet a desktop can not be fetched. It can be added later." :
 	    "You can add and remove programs later, whatever you choose here.", 0);
+	if (desks.n == 0) {
+		k_add(body, k_space(0), 1);
+		text("Looking at what there is…", KCENTER);
+		k_progress_set(k_add(body, k_progress(), 0), -1);
+		k_add(body, k_space(0), 1);
+		buttons("Back", go_back, "Continue", go_next);
+		return;
+	}
 	if (desk >= 0 && desk_off(desk))
 		desk = -1;
 	for (i = 0; desk < 0 && i < desks.n; i++)
@@ -1664,6 +1688,12 @@ got_desks(char *out, int ok)
 		show(DESK);
 }
 
+static void
+ask_desks(void)
+{
+	job((char *[]){ (char *)engine(), "list", "desktops", NULL }, NULL, got_desks);
+}
+
 static int
 key(struct kwin *w, struct kev *e)
 {
@@ -1681,7 +1711,7 @@ begin(void *u)
 {
 	static const struct { const char *what; void (*f)(char *, int); } lists[] = {
 		{ "keyboards", got_kbds }, { "filesystems", got_fss }, { "zones", got_zones },
-		{ "desktops", got_desks }, { "disks", got_disks }
+		{ "disks", got_disks }
 	};
 	int i;
 
