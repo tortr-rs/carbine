@@ -2,12 +2,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * Wi-Fi in the menu bar: wpa.c asks and tells wpa_supplicant; turning the card
- * off and on is root's, through doas.
+ * off and on is root's, through doas.  Where wpa_supplicant is not and `net run`
+ * is, netrun.c reads it and rifle's wifictl does the rest, through doas.
  */
 
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <err.h>
+#include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <signal.h>
@@ -18,8 +20,9 @@
 
 #include "bar.h"
 #include "wpa.h"
+#include "netrun.h"
 
-enum { MAXNETS = 20, TRIES = 50 };
+enum { MAXNETS = 20, TRIES = 50, NTRIES = 80 };
 
 static struct wnet nets[MAXNETS], want;
 static char titles[MAXNETS][136];
@@ -27,6 +30,13 @@ static struct kwin *askwin;
 static struct kw *field;
 static struct ktimer *poll;
 static int trying = -1, tries;
+
+/* net run: the card, the last scan, and if the saved password is the one just typed */
+static struct nrstat net;
+static struct wnet seen[MAXNETS];
+static int nseen, scanfd = -1, mine;
+static char heard[16384], problem[160];
+static size_t nheard;
 
 static const char *
 tool(const char *env, const char *def)
@@ -71,26 +81,125 @@ up(void)
 	return on;
 }
 
+/* its exit status; the line, if any, on its standard input and never in argv */
+static int
+run(char *const argv[], const char *line)
+{
+	int st = -1, in[2];
+	pid_t pid;
+
+	if (pipe(in) < 0)
+		return -1;
+	if (line)		/* it fits in the pipe */
+		dprintf(in[1], "%s\n", line);
+	close(in[1]);
+	signal(SIGCHLD, SIG_DFL);	/* kit does not wait; we do */
+	if ((pid = fork()) == 0) {
+		dup2(in[0], 0);
+		execvp(argv[0], argv);
+		_exit(127);
+	}
+	close(in[0]);
+	if (pid > 0)
+		waitpid(pid, &st, 0);
+	signal(SIGCHLD, SIG_IGN);
+	return st;
+}
+
+static void say(const char *, const char *);
+
+/* 1: done */
+static int
+wifictl(const char *verb, const char *what, const char *line)
+{
+	if (run((char *[]){ (char *)tool("CARBINE_DOAS", "doas"), "-n", "wifictl",
+	    (char *)verb, (char *)what, NULL }, line) == 0)
+		return 1;
+	say("Wi-Fi was not changed", "doas.conf needs the line "
+	    "“permit nopass :wheel as root cmd wifictl”.");
+	return 0;
+}
+
+/* 1: net run is here */
+static int
+net_read(void)
+{
+	const char *path = tool("CARBINE_NETSTATUS",
+	    getenv("SWC_HEADLESS") ? NULL : "/var/run/net.status");
+	char text[1024];
+	ssize_t n = -1;
+	int fd;
+
+	if (path && (fd = open(path, O_RDONLY)) >= 0) {
+		n = read(fd, text, sizeof text - 1);
+		close(fd);
+	}
+	text[n > 0 ? n : 0] = 0;
+	nr_status(text, &net);
+	return net.ifname[0] != 0;
+}
+
+static void
+scanned(int fd, void *u)
+{
+	ssize_t n = read(fd, heard + nheard, sizeof heard - 1 - nheard);
+	struct wnet v[MAXNETS];
+	int found;
+
+	if (n > 0) {
+		nheard += n;
+		return;
+	}
+	k_unwatch(fd);
+	close(fd);
+	scanfd = -1;
+	heard[nheard] = 0;
+	found = nr_scan(heard, v, MAXNETS);
+	problem[0] = 0;
+	if (found) {
+		memcpy(seen, v, found * sizeof *v);
+		nseen = found;
+	} else if (nheard)
+		snprintf(problem, sizeof problem, "%.*s", (int)strcspn(heard, "\n"), heard);
+}
+
+/* takes seconds: the menu shows what the last one found */
+static void
+scan(void)
+{
+	int out[2];
+
+	if (scanfd >= 0 || pipe(out) < 0)
+		return;
+	nheard = 0;
+	if (fork() == 0) {
+		dup2(out[1], 1);
+		dup2(out[1], 2);
+		close(out[0]);
+		execlp(tool("CARBINE_DOAS", "doas"), "doas", "-n", "wifictl", "scan", net.ifname, NULL);
+		_exit(127);
+	}
+	close(out[1]);
+	fcntl(out[0], F_SETFD, FD_CLOEXEC);
+	k_watch(scanfd = out[0], scanned, NULL);
+}
+
 /* 1: done; else doas wants a password, and gets a terminal to ask in */
 static void
 radio(int on)
 {
-	const char *doas = tool("CARBINE_DOAS", "doas"), *way = on ? "up" : "down";
+	const char *way = on ? "up" : "down";
 	char *barrel = (char *)tool("CARBINE_TERMINAL", k_program("term", "barrel"));
-	int st = -1;
-	pid_t pid;
 
+	if (net.ifname[0]) {
+		wifictl(on ? "on" : "off", net.ifname, NULL);
+		return;
+	}
 	if (!on)
 		wpa_ok("DISCONNECT");
-	signal(SIGCHLD, SIG_DFL);	/* kit does not wait; we do */
-	if ((pid = fork()) == 0) {
-		execlp(doas, doas, "-n", "ifconfig", wpa_if(), way, NULL);
-		_exit(127);
-	}
-	if (pid > 0)
-		waitpid(pid, &st, 0);
-	signal(SIGCHLD, SIG_IGN);
-	if (st != 0 && k_spawn((char *[]){ barrel, "-e", "/bin/sh", "-c",
+	if (run((char *[]){ (char *)tool("CARBINE_DOAS", "doas"), "-n", "ifconfig",
+	    (char *)wpa_if(), (char *)way, NULL }, NULL) != 0 &&
+	    k_spawn((char *[]){ barrel, "-e", "/bin/sh", "-c",
 	    "doas ifconfig \"$1\" \"$2\" || { printf 'Press Return to close. '; read x; }",
 	    "sh", (char *)wpa_if(), (char *)way, NULL }) < 0)
 		warn("%s", barrel);
@@ -130,6 +239,45 @@ say(const char *head, const char *text)
 static void password(const struct wnet *);
 
 static int
+net_waiting(void *u)
+{
+	char head[192], name[136];
+
+	net_read();
+	if (nr_is(&net, "joined", want.ssid)) {
+		poll = NULL;
+		return 0;
+	}
+	if (!nr_is(&net, "refused", want.ssid) && ++tries < NTRIES)
+		return 1;
+	poll = NULL;
+	if (mine)		/* what was just saved is no good */
+		wifictl("forget", want.ssid, NULL);
+	else if (want.kind == W_PSK) {
+		password(&want);
+		return 0;
+	}
+	title(want.ssid, name, sizeof name);
+	snprintf(head, sizeof head, "Could not join “%s”", name);
+	say(head, want.kind == W_PSK ? "Check the password." : "It did not answer.");
+	return 0;
+}
+
+static void
+net_join(const char *pass)
+{
+	if (poll)
+		k_untimer(poll);
+	poll = NULL;
+	mine = pass || want.id < 0;
+	if (!wifictl(mine ? "join" : "use", want.ssid, mine ? pass ? pass : "" : NULL))
+		return;
+	tries = 0;
+	poll = k_timer(500, net_waiting, NULL);
+}
+
+
+static int
 waiting(void *u)
 {
 	char head[192], name[136];
@@ -161,6 +309,10 @@ waiting(void *u)
 static void
 join(const char *pass)
 {
+	if (net.ifname[0]) {
+		net_join(pass);
+		return;
+	}
 	if (poll) {
 		k_untimer(poll);
 		poll = NULL;
@@ -240,16 +392,27 @@ wifi_menu(struct kitem *m, int max)
 
 	while (m[k].title)
 		k++;
-	if (!open_wpa() || k + 4 > max)
+	net.ifname[0] = 0;
+	if (k + 4 > max || (!open_wpa() && !net_read()))
 		return;
 	m[k++] = (struct kitem){ "-" };
-	if (!up()) {
+	if (net.ifname[0] ? net.off : !up()) {
 		m[k++] = (struct kitem){ "Wi-Fi is off", .flags = KOFF };
 		m[k] = (struct kitem){ "Turn Wi-Fi On", NULL, toggle, m };
 		return;
 	}
-	wpa_ok("SCAN");		/* for the next time it is opened */
-	n = wpa_scan(nets, MAXNETS);
+	if (net.ifname[0]) {
+		scan();
+		/* a copy: the items point here while the next scan comes in */
+		memcpy(nets, seen, sizeof nets);
+		for (i = 0; i < nseen; i++)
+			if ((nets[i].current = nr_is(&net, "joined", nets[i].ssid)))
+				nets[i].id = 0;
+		n = nseen;
+	} else {
+		wpa_ok("SCAN");		/* for the next time it is opened */
+		n = wpa_scan(nets, MAXNETS);
+	}
 	for (i = 0; i < n && k < max - 2; i++) {
 		title(nets[i].ssid, titles[i], sizeof titles[i]);
 		m[k++] = (struct kitem){ titles[i], NULL, chosen, &nets[i],
@@ -258,7 +421,8 @@ wifi_menu(struct kitem *m, int max)
 		    nets[i].signal > -60 ? "wifi" : nets[i].signal > -72 ? "wifi-2" : "wifi-1" } };
 	}
 	if (n == 0)
-		m[k++] = (struct kitem){ "Looking for networks…", .flags = KOFF };
+		m[k++] = (struct kitem){ net.ifname[0] && problem[0] ? problem :
+		    "Looking for networks…", .flags = KOFF };
 	m[k++] = (struct kitem){ "-" };
 	m[k] = (struct kitem){ "Turn Wi-Fi Off", NULL, toggle, NULL };
 }

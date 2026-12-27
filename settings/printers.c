@@ -12,6 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "bt.h"
 #include "cups.h"
 #include "settings.h"
 
@@ -20,7 +21,7 @@
 static struct printer printers[32];
 static struct job jobs[64];
 static struct device devices[32];
-static int nprinters, njobs, ndevices, adding, running;
+static int nprinters, njobs, ndevices, adding, running, installed;
 static struct kw *plist, *jlist, *dlist, *status;
 
 static char *
@@ -291,10 +292,26 @@ static void left(struct kw *w) { dlist = NULL; }
 static void go_add(struct kw *w) { adding = 1; reshow(); }
 static void go_back(struct kw *w) { adding = 0; reshow(); }
 
+static int
+have_cups(void)
+{
+	/* cupsd is root's to run, so only that it is there */
+	return access(getenv("CARBINE_CUPS") ? cmd("cupsd") : "/usr/local/sbin/cupsd", F_OK) == 0;
+}
+
+/* mag asks before it does; cups-filters turns pages into what printers take */
+static void
+install(struct kw *w)
+{
+	const char *mag = getenv("CARBINE_MAG");
+
+	terminal((char *[]){ "doas", (char *)(mag ? mag : "mag"), "install", "cups", "cups-filters", NULL });
+}
+
 static void
 start(struct kw *w)
 {
-	terminal((char *[]){ "doas", "sh", "-c", "sysrc cupsd_enable=YES && service cupsd start", NULL });
+	terminal((char *[]){ "doas", "sh", "-c", (char *)cups_start, NULL });
 }
 
 static void
@@ -302,7 +319,9 @@ watch(void)
 {
 	char s[64];
 
-	if (!capture((char *[]){ cmd("lpstat"), "-r", NULL }, s, sizeof s) || strstr(s, "not running")) {
+	if (have_cups() != installed)
+		reshow();
+	else if (!capture((char *[]){ cmd("lpstat"), "-r", NULL }, s, sizeof s) || strstr(s, "not running")) {
 		if (running)
 			reshow();
 	} else if (!running)
@@ -320,6 +339,12 @@ printers_pane(void)
 	plist = jlist = dlist = NULL;
 	running = capture((char *[]){ cmd("lpstat"), "-r", NULL }, s, sizeof s) && !strstr(s, "not running");
 	refresh(3000, watch);
+	if (!(installed = have_cups())) {
+		k_add(col, k_label("Printing needs CUPS, which is not installed.", 0), 0);
+		k_add(row, button("Install CUPS…", install, NULL), 0);
+		k_add(col, row, 0);
+		return col;
+	}
 	if (!running) {
 		k_add(col, k_label("The printing service of CUPS is not running.", 0), 0);
 		k_add(row, button("Start Printing…", start, NULL), 0);
