@@ -233,6 +233,20 @@ paste(const char *s, void *u)
 		replace(f, MIN(f->cur, f->mark), MAX(f->cur, f->mark), s, 0);
 }
 
+/* for the middle button, here or elsewhere */
+static void
+picked(struct field *f)
+{
+	int a = MIN(f->cur, f->mark), b = MAX(f->cur, f->mark);
+	char *s;
+
+	if (a == b)
+		return;
+	s = strndup(f->text + a, b - a);
+	k_select(s);
+	free(s);
+}
+
 static int
 command(struct field *f, int cmd)
 {
@@ -330,6 +344,7 @@ key(struct field *f, struct kev *e)
 	f->typing = 0;
 	if (!(e->mods & KSHIFT))
 		f->mark = to;
+	picked(f);
 	show(f);
 	return 1;
 }
@@ -417,6 +432,11 @@ field_event(struct kw *w, struct kev *e)
 			f->blur(w);
 		return 1;
 	case KDOWN:
+		if (e->button == 2) {
+			k_focus(w);
+			f->cur = f->mark = indexof(f, e->x);
+			k_pasteselected(paste, f);
+		}
 		if (e->button != 1)
 			return 1;
 		if (f->kind == SEARCH && f->text[0] && e->x > w->w - 24) {
@@ -442,8 +462,15 @@ field_event(struct kw *w, struct kev *e)
 			show(f);
 		}
 		return 1;
+	case KUP:
+		picked(f);
+		return 1;
 	case KCMD:
-		return command(f, e->cmd);
+		if (command(f, e->cmd) == 0)
+			return 0;
+		if (e->cmd == KSELALL)
+			picked(f);
+		return 1;
 	case KKEY:
 		return key(f, e);
 	}

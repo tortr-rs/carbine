@@ -70,6 +70,7 @@ reap_kids(struct kw *w)
 		seat.down = NULL;
 	if (seat.over == w)
 		seat.over = NULL;
+	clip_forget(w);
 	if (w->win && w->win->focus == w)
 		w->win->focus = NULL;
 	if (w->free)

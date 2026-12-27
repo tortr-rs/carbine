@@ -133,6 +133,23 @@ if [ -x "$out/clip" ]; then	# copy and paste, X11 (x) and Wayland (w)
 	copy w primary own $png $dir/big -1
 	"$clip" x primary get $png >/dev/null 2>&1; r=$?; wait $reader
 	if [ $r = 2 ]; then echo 'ok	a program that never answers is given up'; else echo "NOT	a program that never answers: $r"; bad=1; fi
+	copy x primary own UTF8_STRING $dir/utf8
+	"$out/kit/demo" >$dir/demo & demo=$!
+	sleep 1.5; set -- $(top)
+	say "move $(($1 + $3 - 100)) $(($2 + 15))" 'button click middle' >/dev/null; sleep .5
+	if grep -q "^search $(cat $dir/utf8)$" $dir/demo; then echo 'ok	the middle button pastes from X11 into a field'; else echo 'NOT	the middle button in a field'; bad=1; fi
+	kill $owner
+	say "move $(($1 + $3 - 125)) $(($2 + 15))" 'button click' 'button click' >/dev/null; sleep .5
+	pastes 'what is selected in a field goes to X11' $dir/utf8 x primary get UTF8_STRING
+	kill $demo
+	printf %s sesame >$dir/word
+	"$out/term/barrel" -e sh -c "echo sesame; read x; printf %s \"\$x\" >$dir/typed" & barrel=$!
+	sleep 1.5; set -- $(top)
+	say "move $(($1 + 20)) $(($2 + 10))" 'button click' 'button click' >/dev/null; sleep .3
+	pastes 'what is selected in Barrel goes to X11' $dir/word x primary get UTF8_STRING
+	say 'button click middle' 'key tap Return' >/dev/null; sleep .5
+	if cmp -s $dir/typed $dir/word; then echo 'ok	the middle button in Barrel'; else echo "NOT	the middle button in Barrel"; bad=1; fi
+	kill $barrel 2>/dev/null; rm -f $dir/typed
 	kill $(jobs -p | grep -v "^$pid\$") 2>/dev/null
 	unset WAYLAND_DISPLAY DISPLAY
 fi

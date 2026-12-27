@@ -100,7 +100,10 @@ void	app_front(struct kwin *, int gone);
 void	drag_gone(struct ksurf *);
 const char *app_icon(void);
 
-void	clip_init(struct wl_data_device_manager *, struct wl_seat *);
+struct zwp_primary_selection_device_manager_v1;
+void	watch_out(int fd, void (*f)(int, void *), void *u);	/* k_watch() for writing */
+void	clip_init(struct wl_data_device_manager *, struct zwp_primary_selection_device_manager_v1 *, struct wl_seat *);
+void	clip_forget(void *);
 char	**uri_parse(const char *);
 void	*xmalloc(size_t);
 char	*xstrdup(const char *);

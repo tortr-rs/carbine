@@ -258,6 +258,8 @@ void	k_askfile(struct kwin *, int save, const char *path,	/* where to start, or 
 /* clipboard and drags; paths may be NULL.  k_drag() only from KMOVE */
 void	k_copy(const char *text, char **paths);
 void	k_paste(void (*f)(const char *text, void *u), void *u);
+void	k_select(const char *text);			/* what the middle button pastes */
+void	k_pasteselected(void (*f)(const char *text, void *u), void *u);
 void	k_pastefiles(void (*f)(char **paths, void *u), void *u);	/* NULL: none */
 int	k_drag(struct kw *, char **paths, const char *icon);
 void	k_freepaths(char **);

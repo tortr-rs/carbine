@@ -20,6 +20,7 @@
 
 #include "impl.h"
 #include "cursor-shape-client.h"
+#include "primary-selection-client.h"
 #include "xdg-decoration-client.h"
 
 struct ktimer {
@@ -29,7 +30,7 @@ struct ktimer {
 	void	*u;
 	struct ktimer *next;
 };
-struct watch { int fd; void (*f)(int, void *); void *u; };
+struct watch { int fd, events; void (*f)(int, void *); void *u; };
 struct output { struct wl_output *wl; uint32_t name; int scale, w, h; char id[32]; struct output *next; };
 
 struct wl_display *dpy;
@@ -44,6 +45,7 @@ static struct zxdg_decoration_manager_v1 *decoman;
 static struct wp_cursor_shape_manager_v1 *shapes;
 static struct wp_cursor_shape_device_v1 *shape;
 static struct wl_data_device_manager *dataman;
+static struct zwp_primary_selection_device_manager_v1 *primary;
 static struct output *outputs;
 static struct ksurf *surfs;
 static struct ktimer *timers;
@@ -140,13 +142,16 @@ run_timers(void)
 	return wait;
 }
 
-void
-k_watch(int fd, void (*f)(int, void *), void *u)
+static void
+watch(int fd, int events, void (*f)(int, void *), void *u)
 {
 	if ((watches = reallocarray(watches, nwatch + 1, sizeof *watches)) == NULL)
 		err(1, NULL);
-	watches[nwatch++] = (struct watch){ fd, f, u };
+	watches[nwatch++] = (struct watch){ fd, events, f, u };
 }
+
+void k_watch(int fd, void (*f)(int, void *), void *u) { watch(fd, POLLIN, f, u); }
+void watch_out(int fd, void (*f)(int, void *), void *u) { watch(fd, POLLOUT, f, u); }
 
 void
 k_unwatch(int fd)
@@ -1138,6 +1143,7 @@ reg_global(void *u, struct wl_registry *r, uint32_t name, const char *iface, uin
 		{ &wl_shm_interface, (void **)&shm, 1 },
 		{ &wl_seat_interface, (void **)&seat.wl, 8 },
 		{ &wl_data_device_manager_interface, (void **)&dataman, 3 },
+		{ &zwp_primary_selection_device_manager_v1_interface, (void **)&primary, 1 },
 		{ &xdg_wm_base_interface, (void **)&wmbase, 3 },
 		{ &zwlr_layer_shell_v1_interface, (void **)&layershell, 4 },
 		{ &zxdg_decoration_manager_v1_interface, (void **)&decoman, 1 },
@@ -1197,8 +1203,7 @@ start(const char *id, int app)
 		errx(1, "the compositor lacks something basic");
 	xdg_wm_base_add_listener(wmbase, &wm_listener, NULL);
 	wl_seat_add_listener(seat.wl, &seat_listener, NULL);
-	if (dataman)
-		clip_init(dataman, seat.wl);
+	clip_init(dataman, primary, seat.wl);
 	wl_display_roundtrip(dpy);
 }
 
@@ -1238,7 +1243,7 @@ k_loop(void)
 		}
 		for (i = 0; i < n; i++) {
 			w[i] = watches[i];
-			p[i + 1] = (struct pollfd){ w[i].fd, POLLIN, 0 };
+			p[i + 1] = (struct pollfd){ w[i].fd, w[i].events, 0 };
 		}
 		if (poll(p, n + 1, wait) < 0) {
 			if (errno != EINTR)
