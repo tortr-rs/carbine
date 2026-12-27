@@ -71,6 +71,7 @@ enum { B_NONE = -1, B_CLOSE, B_MINIMISE, B_ZOOM, B_LAST };
 extern struct wl_display *server;
 extern struct swc_screen *screen;
 extern char here[];			/* directory of this program */
+extern int alone;			/* the installer has the screen: no way to anything else */
 int	is_shell(const struct wl_client *);
 void	start_part(const char *);	/* carbine-NAME */
 void	start_command(const char *);	/* for sh */

@@ -1,6 +1,7 @@
 carbine, the compositor of the desktop
 
 	swc-launch carbine [-l] [program [argument ...]]
+	swc-launch carbine -i
 
 starts it on a console. Where the picture goes is chosen when it starts: a DRM
 device if one opens, else the console's own framebuffer, vt(4). SWC_VT=1 skips
@@ -10,8 +11,14 @@ It starts carbine-bar and carbine-dock, which it looks for in ../libexec, next
 to itself and in the build tree, and starts them again if they end. TERM ends it
 and gives the console back.
 
-	CARBINE_BACKGROUND=FILE	another wallpaper, PNG or JPEG
+	CARBINE_BACKGROUND=FILE	another wallpaper, PNG, JPEG or SVG
 	XCURSOR_THEME, XCURSOR_SIZE	cursors, else Adwaita at 24
+
+With -i there is only the installer, carbine-install: no bar, dock, launcher or
+other program, and no shortcut but the keys for sound and brightness. It ends
+when the installer says how to go on, with the installer's exit status: 10 for
+the text installer, 11 for a console; and with 1 if the installer keeps dying.
+Its settings are in $XDG_RUNTIME_DIR.
 
 With -l it starts locked; the logo menu's Lock and Ctrl+Cmd+Q lock too. The
 lock is carbine-lock, and locking needs carbine-check, installed setuid root,

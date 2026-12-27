@@ -321,8 +321,8 @@ frame_draw(struct win *w)
 
 	for (b = 0; b < B_LAST; b++) {
 		x = FIRST + b * STEP;
-		ball(cr, active || hot == w ? &balls[b] : &off, x, BALL_Y);
-		if (hot != w)
+		ball(cr, (active || hot == w) && (!alone || b == B_CLOSE) ? &balls[b] : &off, x, BALL_Y);
+		if (hot != w || (alone && b != B_CLOSE))
 			continue;
 		if (pressed == b) {
 			cairo_arc(cr, x, BALL_Y, BALL, 0, 2 * M_PI);
@@ -362,7 +362,7 @@ frame_hit(struct win *w, int x, int y)
 	y -= o.y;
 	if (!w->bar || abs(y - BALL_Y) > BALL + 1)
 		return B_NONE;
-	for (b = 0; b < B_LAST; b++)
+	for (b = 0; b < (alone ? B_CLOSE + 1 : B_LAST); b++)
 		if (abs(x - (FIRST + b * STEP)) <= BALL + 1)
 			return b;
 	return B_NONE;
