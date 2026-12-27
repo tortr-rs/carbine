@@ -183,6 +183,7 @@ swc_initialize(struct wl_display *display, struct wl_event_loop *event_loop,
 	    !(swc.kde_decoration_manager = kde_decoration_manager_create(display)) ||
 	    !(swc.layer_shell = layer_shell_create(display)) ||
 	    !(swc.xdg_output_manager = xdg_output_manager_create(display)) ||
+	    !primary_selection_manager_create(display) ||
 	    !cursor_shape_manager_create(display) || !viewporter_create(display)) {
 		ERROR("Could not initialize the compositor\n");
 		swc.backend->finalize();

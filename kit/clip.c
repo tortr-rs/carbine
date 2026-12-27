@@ -3,32 +3,43 @@
  */
 
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "impl.h"
+#include "primary-selection-client.h"
 
 #define TEXT	"text/plain;charset=utf-8"
 #define URIS	"text/uri-list"
 
-struct src { struct wl_data_source *wl; char *text, *uris; };
-struct offer { struct wl_data_offer *wl; int text, uris; uint32_t actions; };
+typedef struct zwp_primary_selection_source_v1 psource;
+typedef struct zwp_primary_selection_offer_v1 poffer;
+
+/* either wl or p; p: what is only selected, for the middle button */
+struct src { struct wl_data_source *wl; psource *p; char *text, *uris; };
+struct offer { struct wl_data_offer *wl; poffer *p; int text, uris; uint32_t actions; };
+struct writer { char *buf; size_t n, at; };
 struct reader {
 	char	*buf;
 	size_t	n;
 	void	(*text)(const char *, void *);
 	void	(*files)(char **, void *);
 	void	*u;
+	int	fd;
+	struct reader *next;
 };
 
 static struct wl_data_device_manager *man;
 static struct wl_data_device *dev;
-static struct src *own;			/* what this process copied */
-static struct offer *sel, *drag;
+static struct zwp_primary_selection_device_manager_v1 *pman;
+static struct zwp_primary_selection_device_v1 *pdev;
+static struct src *own, *picked;	/* what this process copied, and selected */
+static struct reader *readers;
+static struct offer *sel, *psel, *drag;
 static struct ksurf *over, *icon;
 static struct kev at;			/* where the drag is */
 static uint32_t action;
@@ -97,30 +108,47 @@ uri_parse(const char *s)
 
 /* sources */
 
-/* shortcut: a reader slower than a second is cut off; k_watch() for writing if that hurts */
+static void
+write_some(int fd, void *u)
+{
+	struct writer *w = u;
+	ssize_t r = 0;
+
+	while (w->at < w->n && (r = write(fd, w->buf + w->at, w->n - w->at)) > 0)
+		w->at += r;
+	if (w->at < w->n && r < 0 && (errno == EAGAIN || errno == EINTR))
+		return;
+	k_unwatch(fd);
+	close(fd);
+	free(w->buf);
+	free(w);
+}
+
+static void
+src_write(struct src *s, const char *mime, int fd)
+{
+	struct writer *w = xmalloc(sizeof *w);
+
+	w->buf = xstrdup(strcmp(mime, URIS) == 0 ? s->uris : s->text ? s->text : s->uris);
+	w->n = strlen(w->buf);
+	fcntl(fd, F_SETFL, O_NONBLOCK);
+	watch_out(fd, write_some, w);
+	write_some(fd, w);
+}
+
 static void
 src_send(void *u, struct wl_data_source *wl, const char *mime, int fd)
 {
-	struct src *s = u;
-	const char *p = strcmp(mime, URIS) == 0 ? s->uris : s->text ? s->text : s->uris;
-	size_t n = p ? strlen(p) : 0;
-	ssize_t r;
-
-	fcntl(fd, F_SETFL, O_NONBLOCK);
-	while (n > 0) {
-		if ((r = write(fd, p, n)) > 0) {
-			p += r;
-			n -= r;
-		} else if (poll(&(struct pollfd){ fd, POLLOUT, 0 }, 1, 1000) <= 0)
-			break;
-	}
-	close(fd);
+	src_write(u, mime, fd);
 }
 
 static void
 src_free(struct src *s)
 {
-	wl_data_source_destroy(s->wl);
+	if (s->wl)
+		wl_data_source_destroy(s->wl);
+	if (s->p)
+		zwp_primary_selection_source_v1_destroy(s->p);
 	free(s->text);
 	free(s->uris);
 	free(s);
@@ -184,6 +212,37 @@ k_copy(const char *text, char **paths)
 		src_free(old);
 }
 
+static void psrc_send(void *u, psource *p, const char *mime, int fd) { src_write(u, mime, fd); }
+
+static void
+psrc_cancelled(void *u, psource *p)
+{
+	if (u == picked)
+		picked = NULL;
+	src_free(u);
+}
+
+static const struct zwp_primary_selection_source_v1_listener psrc_listener = { psrc_send, psrc_cancelled };
+
+void
+k_select(const char *text)
+{
+	struct src *old = picked;
+
+	if (pdev == NULL)
+		return;
+	picked = xmalloc(sizeof *picked);
+	picked->text = xstrdup(text);
+	picked->p = zwp_primary_selection_device_manager_v1_create_source(pman);
+	zwp_primary_selection_source_v1_add_listener(picked->p, &psrc_listener, picked);
+	zwp_primary_selection_source_v1_offer(picked->p, TEXT);
+	zwp_primary_selection_source_v1_offer(picked->p, "UTF8_STRING");
+	zwp_primary_selection_source_v1_offer(picked->p, "text/plain");
+	zwp_primary_selection_device_v1_set_selection(pdev, picked->p, seat.serial);
+	if (old)
+		src_free(old);
+}
+
 static void
 draw_icon(struct ksurf *s, cairo_t *cr)
 {
@@ -212,6 +271,34 @@ k_drag(struct kw *w, char **paths, const char *name)
 /* offers */
 
 static void
+reader_end(struct reader *r)
+{
+	struct reader **p;
+
+	for (p = &readers; *p != r; p = &(*p)->next)
+		;
+	*p = r->next;
+	k_unwatch(r->fd);
+	close(r->fd);
+}
+
+/* u is going away, and would have got something */
+void
+clip_forget(void *u)
+{
+	struct reader *r, *next;
+
+	for (r = readers; r; r = next) {
+		next = r->next;
+		if (r->u == u) {
+			reader_end(r);
+			free(r->buf);
+			free(r);
+		}
+	}
+}
+
+static void
 read_some(int fd, void *u)
 {
 	struct reader *r = u;
@@ -226,8 +313,7 @@ read_some(int fd, void *u)
 		r->buf[r->n] = 0;
 		return;
 	}
-	k_unwatch(fd);
-	close(fd);
+	reader_end(r);
 	if (r->text)
 		r->text(r->buf ? r->buf : "", r->u);
 	else {
@@ -242,26 +328,45 @@ read_some(int fd, void *u)
 static void
 receive(struct offer *o, const char *mime, struct reader r)
 {
-	struct reader *p = xmalloc(sizeof *p);
+	struct reader *p;
 	int fd[2];
 
-	*p = r;
 	if (pipe2(fd, O_CLOEXEC) < 0)
 		return;
-	wl_data_offer_receive(o->wl, mime, fd[1]);
+	p = xmalloc(sizeof *p);
+	*p = r;
+	p->fd = fd[0];
+	p->next = readers;
+	readers = p;
+	if (o->p)
+		zwp_primary_selection_offer_v1_receive(o->p, mime, fd[1]);
+	else
+		wl_data_offer_receive(o->wl, mime, fd[1]);
 	close(fd[1]);
 	k_watch(fd[0], read_some, p);
+}
+
+static void
+paste(struct src *mine, struct offer *o, void (*f)(const char *, void *), void *u)
+{
+	if (mine)
+		f(mine->text ? mine->text : mine->uris, u);
+	else if (o && o->text)
+		receive(o, o->text == 1 ? TEXT : "text/plain", (struct reader){ .text = f, .u = u });
+	else
+		f(NULL, u);
 }
 
 void
 k_paste(void (*f)(const char *, void *), void *u)
 {
-	if (own)
-		f(own->text ? own->text : own->uris, u);
-	else if (sel && sel->text)
-		receive(sel, sel->text == 1 ? TEXT : "text/plain", (struct reader){ .text = f, .u = u });
-	else
-		f(NULL, u);
+	paste(own, sel, f, u);
+}
+
+void
+k_pasteselected(void (*f)(const char *, void *), void *u)
+{
+	paste(picked, psel, f, u);
 }
 
 void
@@ -280,10 +385,8 @@ k_pastefiles(void (*f)(char **, void *), void *u)
 }
 
 static void
-offer_mime(void *u, struct wl_data_offer *wl, const char *mime)
+add_mime(struct offer *o, const char *mime)
 {
-	struct offer *o = u;
-
 	if (strcmp(mime, TEXT) == 0)
 		o->text = 1;
 	else if (strcmp(mime, "text/plain") == 0 && !o->text)
@@ -292,17 +395,24 @@ offer_mime(void *u, struct wl_data_offer *wl, const char *mime)
 		o->uris = 1;
 }
 
+static void offer_mime(void *u, struct wl_data_offer *wl, const char *mime) { add_mime(u, mime); }
+static void poffer_mime(void *u, poffer *p, const char *mime) { add_mime(u, mime); }
+
 static void offer_src(void *u, struct wl_data_offer *wl, uint32_t a) { ((struct offer *)u)->actions = a; }
 static void offer_action(void *u, struct wl_data_offer *wl, uint32_t a) { action = a; }
 
 static const struct wl_data_offer_listener offer_listener = { offer_mime, offer_src, offer_action };
+static const struct zwp_primary_selection_offer_v1_listener poffer_listener = { poffer_mime };
 
 static void
 offer_free(struct offer *o)
 {
 	if (o == NULL)
 		return;
-	wl_data_offer_destroy(o->wl);
+	if (o->wl)
+		wl_data_offer_destroy(o->wl);
+	if (o->p)
+		zwp_primary_selection_offer_v1_destroy(o->p);
 	free(o);
 }
 
@@ -321,6 +431,24 @@ dev_selection(void *u, struct wl_data_device *d, struct wl_data_offer *wl)
 	offer_free(sel);
 	sel = wl ? wl_data_offer_get_user_data(wl) : NULL;
 }
+
+static void
+pdev_offer(void *u, struct zwp_primary_selection_device_v1 *d, poffer *p)
+{
+	struct offer *o = xmalloc(sizeof *o);
+
+	o->p = p;
+	zwp_primary_selection_offer_v1_add_listener(p, &poffer_listener, o);
+}
+
+static void
+pdev_selection(void *u, struct zwp_primary_selection_device_v1 *d, poffer *p)
+{
+	offer_free(psel);
+	psel = p ? zwp_primary_selection_offer_v1_get_user_data(p) : NULL;
+}
+
+static const struct zwp_primary_selection_device_v1_listener pdev_listener = { pdev_offer, pdev_selection };
 
 static void
 drag_at(wl_fixed_t x, wl_fixed_t y)
@@ -406,8 +534,14 @@ static const struct wl_data_device_listener dev_listener = {
 };
 
 void
-clip_init(struct wl_data_device_manager *m, struct wl_seat *s)
+clip_init(struct wl_data_device_manager *m, struct zwp_primary_selection_device_manager_v1 *pm, struct wl_seat *s)
 {
+	if ((pman = pm)) {
+		pdev = zwp_primary_selection_device_manager_v1_get_device(pman, s);
+		zwp_primary_selection_device_v1_add_listener(pdev, &pdev_listener, NULL);
+	}
+	if (m == NULL)
+		return;
 	man = m;
 	dev = wl_data_device_manager_get_data_device(man, s);
 	wl_data_device_add_listener(dev, &dev_listener, NULL);

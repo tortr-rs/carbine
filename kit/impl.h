@@ -52,6 +52,7 @@ struct seat {
 	struct wl_seat *wl;
 	struct wl_pointer *ptr;
 	struct wl_keyboard *kbd;
+	struct wl_touch *touch;
 	struct ksurf *s;		/* under the pointer */
 	struct ksurf *ks;		/* with the keyboard */
 	double	x, y;
@@ -88,6 +89,7 @@ void	win_key(struct kwin *, struct kev *);
 void	win_active(struct kwin *, int);
 void	win_frames(struct kwin *, uint32_t);
 void	win_gone(struct kwin *);
+int	win_scrolls(struct kwin *, double x, double y, int vert);
 int	win_drag(struct kwin *, struct kev *);
 int	win_toolbar(struct kwin *);
 int	send_ev(struct kw *, struct kev *);
@@ -100,7 +102,10 @@ void	app_front(struct kwin *, int gone);
 void	drag_gone(struct ksurf *);
 const char *app_icon(void);
 
-void	clip_init(struct wl_data_device_manager *, struct wl_seat *);
+struct zwp_primary_selection_device_manager_v1;
+void	watch_out(int fd, void (*f)(int, void *), void *u);	/* k_watch() for writing */
+void	clip_init(struct wl_data_device_manager *, struct zwp_primary_selection_device_manager_v1 *, struct wl_seat *);
+void	clip_forget(void *);
 char	**uri_parse(const char *);
 void	*xmalloc(size_t);
 char	*xstrdup(const char *);

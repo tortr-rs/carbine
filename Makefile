@@ -36,6 +36,7 @@ XML=	proto/desk.xml \
 	${WP}/stable/xdg-shell/xdg-shell.xml \
 	${WP}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml \
 	${WP}/unstable/xdg-output/xdg-output-unstable-v1.xml \
+	${WP}/unstable/primary-selection/primary-selection-unstable-v1.xml \
 	${WP}/staging/cursor-shape/cursor-shape-v1.xml \
 	${WP}/stable/viewporter/viewporter.xml \
 	${WP}/stable/tablet/tablet-v2.xml
@@ -78,7 +79,7 @@ ${O}/convert_font: swc/cursor/convert_font.c
 ${O}/cursor/cursor_data.h: ${O}/convert_font swc/cursor/cursor.pcf
 	mkdir -p ${O}/cursor && ${O}/convert_font swc/cursor/cursor.pcf ${.TARGET}
 
-SPKG=	wayland-server cairo libinput libudev xkbcommon pixman-1 libdrm xcb xcb-composite xcb-ewmh xcb-icccm
+SPKG=	wayland-server cairo libinput libudev xkbcommon pixman-1 libdrm xcb xcb-composite xcb-xfixes xcb-ewmh xcb-icccm
 SCF!=	${P} --cflags ${SPKG}
 SSRC!=	echo swc/libswc/*.c
 .for s in ${SSRC}
@@ -117,8 +118,14 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
 	${CC} -o ${.TARGET} ${O}/locktest/main.o ${WMOBJ:N*/main.o} ${O}/libswc.a \
 	    ${O}/libwld.a ${O}/kit/libkit.a ${WLIB} -lwayland-client -lwayland-cursor -lm
 
+# for wm/test: a program that copies and pastes, badly if it must
+${O}/clip: wm/aid/clip.c ${HDRS} ${POBJ}
+	${CC} ${CFLAGS} ${WCF} -o ${.TARGET} wm/aid/clip.c ${O}/proto/xdg-shell.o \
+	    ${O}/proto/xdg-decoration-unstable-v1.o \
+	    ${O}/proto/primary-selection-unstable-v1.o ${WLIB} -lwayland-client
+
 # in memory, with a few windows of kit's demo
-test: all ${O}/locktest/carbine
+test: all ${O}/locktest/carbine ${O}/clip
 	cd kit && ${MAKE} ../${O}/kit/conftest && ../${O}/kit/conftest
 	sh wm/test ${O}
 	sh wm/test-session

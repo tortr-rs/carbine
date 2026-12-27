@@ -7,6 +7,7 @@
 #include "pointer.h"
 #include "screen.h"
 #include "seat.h"
+#include "touch.h"
 #include "util.h"
 
 #include <cairo.h>
@@ -75,14 +76,15 @@ command(char *line, char *reply, size_t size)
 	struct pointer *pointer = swc.seat->pointer;
 	struct swc_frame_stats stats;
 	uint32_t time = get_time(), n;
-	char a[16] = "", b[1000] = "", c[32] = "";
+	char a[16] = "", b[1000] = "", c[32] = "", d[32] = "", e[32] = "";
 	bool down, up;
 
-	sscanf(line, "%15s %999s %31s", a, b, c);
+	sscanf(line, "%15s %999s %31s %31s %31s", a, b, c, d, e);
 	down = strcmp(b, "up") != 0;
 	up = strcmp(b, "down") != 0;
 
 	if (strcmp(a, "move") == 0) {
+		pointer_set_touched(pointer, false);
 		pointer_handle_absolute_motion(pointer, time, wl_fixed_from_int(atoi(b)),
 		                               wl_fixed_from_int(atoi(c)));
 	} else if (strcmp(a, "button") == 0) {
@@ -95,6 +97,22 @@ command(char *line, char *reply, size_t size)
 		if (up) {
 			pointer_handle_button(pointer, time, n, 0);
 		}
+	} else if (strcmp(a, "touch") == 0) {
+		if (strcmp(b, "down") == 0) {
+			touch_down(time, atoi(c), wl_fixed_from_int(atoi(d)),
+			           wl_fixed_from_int(atoi(e)));
+		} else if (strcmp(b, "move") == 0) {
+			touch_motion(time, atoi(c), wl_fixed_from_int(atoi(d)),
+			             wl_fixed_from_int(atoi(e)));
+		} else if (strcmp(b, "up") == 0) {
+			touch_up(time, atoi(c));
+		} else if (strcmp(b, "cancel") == 0) {
+			touch_cancel();
+		} else {
+			return "touch what";
+		}
+		touch_frame();
+		return NULL;
 	} else if (strcmp(a, "scroll") == 0) {
 		pointer_handle_axis(pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
 		                    WL_POINTER_AXIS_SOURCE_WHEEL,

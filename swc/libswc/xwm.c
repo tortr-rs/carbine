@@ -29,6 +29,7 @@
 #include "util.h"
 #include "view.h"
 #include "window.h"
+#include "xselection.h"
 #include "xserver.h"
 
 #include <stdio.h>
@@ -573,12 +574,26 @@ client_message(xcb_client_message_event_t *event)
 	}
 }
 
+static void
+disconnect(void)
+{
+	wl_list_remove(&new_surface_listener.link);
+	xselection_finalize();
+	wl_event_source_remove(xwm.source);
+	xwm.source = NULL;
+}
+
 static int
 connection_data(int fd, uint32_t mask, void *data)
 {
 	xcb_generic_event_t *event;
 	uint32_t count = 0;
 
+	if (xcb_connection_has_error(xwm.connection)) {
+		WARNING("Xwayland is gone\n");
+		disconnect();
+		return 0;
+	}
 	while ((event = xcb_poll_for_event(xwm.connection))) {
 		switch (event->response_type & ~0x80) {
 		case XCB_CREATE_NOTIFY:
@@ -604,9 +619,11 @@ connection_data(int fd, uint32_t mask, void *data)
 			break;
 		}
 
+		xselection_event(event);
 		free(event);
 		++count;
 	}
+	xselection_replies();
 
 	xcb_flush(xwm.connection);
 
@@ -724,6 +741,11 @@ xwm_initialize(int fd)
 	xcb_flush(xwm.connection);
 
 	wl_signal_add(&swc.compositor->signal.new_surface, &new_surface_listener);
+	if (!xselection_initialize(xwm.connection, xwm.screen->root, xwm.window)) {
+		WARNING("xwm: no copy and paste with X11 programs\n");
+	}
+	/* waiting for a reply elsewhere reads events too */
+	wl_event_source_check(xwm.source);
 
 	return true;
 
@@ -740,7 +762,25 @@ error0:
 void
 xwm_finalize(void)
 {
-	wl_event_source_remove(xwm.source);
+	if (xwm.source) {
+		disconnect();
+	}
 	xcb_ewmh_connection_wipe(&xwm.ewmh);
 	xcb_disconnect(xwm.connection);
+}
+
+uint32_t
+xwm_window_of(struct compositor_view *view)
+{
+	struct xwl_window *window;
+
+	if (xwm.source) {
+		wl_list_for_each(window, &xwm.windows, link)
+		{
+			if (window->window.view == view) {
+				return window->id;
+			}
+		}
+	}
+	return XCB_NONE;
 }
