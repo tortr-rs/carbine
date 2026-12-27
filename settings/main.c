@@ -8,6 +8,7 @@
 
 #include <sys/wait.h>
 #include <err.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -33,7 +34,9 @@ static const struct pane {
 	{ "Displays", "video-display", 1, displays_pane },
 	{ "Keyboard & Touchpad", "input-keyboard", 1, keyboard_pane },
 	{ "Sound", "multimedia-volume-control", 1, sound_pane },
+	{ "Printers", "printer", 1, printers_pane },
 	{ "Network", "preferences-system-network", 2, network_pane },
+	{ "Bluetooth", "preferences-bluetooth", 2, bluetooth_pane },
 	{ "Date & Time", "preferences-system-time", 3, time_pane },
 	{ "Users", "system-users", 3, users_pane },
 	{ "Software Update", "system-software-update", 3, update_pane },
@@ -101,6 +104,29 @@ capture(char *const argv[], char *out, size_t n)
 	ok = e == 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0;
 	sigaction(SIGCHLD, &was, NULL);
 	return ok;
+}
+
+/* argv run with its output to be read later; -1: it did not start */
+int
+spawn_reading(char *const argv[])
+{
+	extern char **environ;
+	posix_spawn_file_actions_t a;
+	int p[2], e;
+	pid_t pid;
+
+	if (pipe2(p, O_CLOEXEC) < 0)
+		return -1;
+	posix_spawn_file_actions_init(&a);
+	posix_spawn_file_actions_adddup2(&a, p[1], 1);
+	e = posix_spawnp(&pid, argv[0], &a, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&a);
+	close(p[1]);
+	if (e) {
+		close(p[0]);
+		return -1;
+	}
+	return p[0];
 }
 
 /* The window stays until Return, so that what went wrong can be read. */

@@ -118,6 +118,9 @@ menu_draw(struct ksurf *s, cairo_t *cr)
 			look_menuarrow(cr, m->w, y, st);
 		else if (it->key && it->key[0])
 			keytext(cr, it->key, m->w - look.menuend - m->keyw, ty, &(int){0}, &(int){0});
+		for (int n = 0; n < 2; n++)
+			if (it->mark[n])
+				k_symbol(cr, it->mark[n], m->w - look.menuend - 34 + 18 * n, y + 2, 16);
 	}
 }
 
@@ -182,6 +185,8 @@ menu_new(struct ksurf *up, struct kitem *items, int x, int y, int aw, uint32_t g
 			keytext(NULL, i->key, 0, 0, &pre, &key);
 		else if (i->sub)
 			key = 12;
+		if (i->mark[0] || i->mark[1])
+			key = 34;
 		m->keyw = MAX(m->keyw, key);
 		before = MAX(before, pre);
 	}

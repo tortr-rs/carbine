@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=@NAME@
+GenericName=App Store
+Comment=Find, install and update apps
+Exec=magazine
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;
+Keywords=store;apps;install;update;mag;

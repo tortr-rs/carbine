@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "doas $*" >>$STAND/log
+[ "$1" = -n ] && { [ -e $STAND/askpass ] && { echo "doas: Authentication required" >&2; exit 1; }; shift; }
+exec "$@"

@@ -1,0 +1,66 @@
+# The apps on the first page of the store.  A line each: name in mag, title, icon, what it is.
+[Internet]
+firefox	Firefox	firefox	Browse the web
+chromium	Chromium	chromium,internet-web-browser	A fast web browser
+thunderbird	Thunderbird	thunderbird	Mail, news and calendars
+telegram-desktop	Telegram	telegram,internet-mail	Chat on Telegram
+dino	Dino	dino,internet-mail	Chat over XMPP, simply
+hexchat	HexChat	hexchat,internet-mail	Talk on IRC
+transmission-gtk	Transmission	transmission,kget	Download torrents
+filezilla	FileZilla	filezilla,folder-remote	Move files over FTP and SFTP
+remmina	Remmina	org.remmina.Remmina,krdc	Use another computer's screen
+[Music & Video]
+vlc	VLC	vlc,applications-multimedia	Plays nearly any video or music
+mpv	mpv	mpv,applications-multimedia	A light, sharp video player
+audacious-gtk3	Audacious	audacious,multimedia-audio-player	A light music player
+strawberry	Strawberry	strawberry,multimedia-audio-player	Keep and play a music collection
+audacity	Audacity	audacity,media-record	Record and edit sound
+obs-studio	OBS Studio	com.obsproject.Studio,camera-video	Record the screen and go live
+kdenlive	Kdenlive	kdenlive,camera-video	Edit video
+handbrake	HandBrake	fr.handbrake.ghb,camera-video	Convert video
+ardour	Ardour	ardour,media-record	A studio for recording and mixing
+musescore	MuseScore	mscore,applications-multimedia	Write sheet music
+[Graphics]
+gimp	GIMP	gimp,applications-graphics	Edit photos and pictures
+inkscape	Inkscape	inkscape,applications-graphics	Draw with vectors
+krita	Krita	krita,applications-graphics	Paint and sketch
+blender	Blender	blender,applications-graphics	Model and animate in 3D
+darktable	darktable	darktable,applications-graphics	Develop your photos
+ristretto	Ristretto	org.xfce.ristretto,applications-graphics	Look at pictures
+[Office]
+libreoffice	LibreOffice	libreoffice-startcenter,applications-office	Documents, sheets and slides
+zathura-pdf-mupdf	Zathura	org.pwmt.zathura,application-pdf	Read PDF files from the keyboard
+evince	Evince	org.gnome.Evince,application-pdf	Read PDF files and documents
+calibre	Calibre	calibre-gui,applications-office	A library for your e-books
+foliate	Foliate	com.github.johnfactotum.Foliate,applications-office	Read e-books
+xournalpp	Xournal++	com.github.xournalpp.xournalpp,accessories-text-editor	Take notes by hand, mark up PDFs
+keepassxc	KeePassXC	keepassxc,kwalletmanager	Keep your passwords safe
+[Programming]
+vscode	Code	vscode,accessories-text-editor	A code editor with extensions
+geany	Geany	geany,accessories-text-editor	A small, quick code editor
+neovim	Neovim	nvim,accessories-text-editor	Vim, carried further
+emacs-wayland	Emacs	emacs,accessories-text-editor	The editor you can shape
+git	Git	git,applications-development	Keep the history of your work
+godot	Godot	godot,applications-development	Make games
+kicad	KiCad	kicad,applications-development	Design circuit boards
+openscad	OpenSCAD	openscad,applications-development	Make 3D parts by writing them
+[Games]
+arch:steam	Steam	steam,applications-games	Your Steam library
+prismlauncher	Prism Launcher	org.prismlauncher.PrismLauncher,applications-games	Play Minecraft
+supertuxkart	SuperTuxKart	supertuxkart,applications-games	Kart racing
+0ad	0 A.D.	0ad,applications-games	Build an ancient empire
+wesnoth	Wesnoth	wesnoth-icon,applications-games	Turn-based fantasy battles
+luanti	Luanti	luanti,applications-games	Build in a world of blocks
+openttd	OpenTTD	openttd,applications-games	Run a transport company
+supertux2	SuperTux	supertux2,applications-games	Run and jump with Tux
+xonotic	Xonotic	xonotic,applications-games	A fast arena shooter
+scummvm	ScummVM	scummvm,applications-games	Play classic adventures
+dosbox-staging	DOSBox Staging	org.dosbox_staging.dosbox-staging,applications-games	Play DOS games
+[Tools]
+htop	htop	htop,utilities-system-monitor	See what is running
+btop	btop	btop,utilities-system-monitor	A colourful system monitor
+featherpad	FeatherPad	featherpad,accessories-text-editor	A simple notepad
+galculator	Galculator	galculator,accessories-calculator	A scientific calculator
+xarchiver	Xarchiver	xarchiver,ark	Open and make archives
+syncthing	Syncthing	syncthing,view-refresh	Keep folders the same on your computers
+flameshot	Flameshot	flameshot,ksnapshot	Take and mark up screenshots

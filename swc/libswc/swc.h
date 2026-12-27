@@ -101,6 +101,11 @@ struct swc_picture {
 void
 swc_set_overlay(const struct swc_picture *picture, int32_t x, int32_t y);
 
+/* What is on the first screen now, XRGB8888, good until the next frame; false
+ * while locked. */
+bool
+swc_screen_picture(struct swc_picture *picture);
+
 struct swc_cursor {
 	struct swc_picture picture; /* at most 64x64 */
 	int32_t hotspot_x, hotspot_y;

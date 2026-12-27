@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# carbine-session : Carbine from the login screen on, over and over; the console's login runs it with exec,
+# so that there is never a shell below it.  Where Carbine cannot run or cannot lock, login asks as ever.
+bin=${CARBINE_BIN:-/usr/local/bin} lib=${CARBINE_LIBEXEC:-/usr/local/libexec} login=${CARBINE_LOGIN:-/usr/bin/login}
+log=${XDG_STATE_HOME:-$HOME/.local/state}/carbine
+trap '' INT QUIT TSTP HUP
+export GTK_THEME=${GTK_THEME:-Carbine} LANG=${LANG:-C.UTF-8} WLD_DRM_DUMB=${WLD_DRM_DUMB-1}
+mkdir -p "$log"
+bad=0
+while [ $bad -lt 3 ] && [ -u "$lib/carbine-check" ] && [ -x "$lib/carbine-lock" ]; do
+	bus=
+	if set -- $(dbus-daemon --session --fork --print-address=1 --print-pid=1 2>/dev/null) && [ "$2" ]; then
+		export DBUS_SESSION_BUS_ADDRESS=$1; bus=$2
+	else
+		unset DBUS_SESSION_BUS_ADDRESS
+	fi
+	[ -e "$log/log" ] && mv -f "$log/log" "$log/log.old"
+	t=$(date +%s)
+	"$bin/swc-launch" "$bin/carbine" -l 2>"$log/log"
+	[ "$bus" ] && kill $bus 2>/dev/null
+	if [ $(($(date +%s) - t)) -lt ${CARBINE_SOON:-10} ]; then bad=$((bad + 1)); else bad=0; fi
+done
+# only who gives the password now gets a shell from the profile that ran this: getty's own login has no such word
+export CARBINE_FAILED=1
+echo "Carbine did not start. Its messages: $log/log"
+exec "$login" -p
