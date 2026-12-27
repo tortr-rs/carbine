@@ -117,8 +117,13 @@ ${O}/locktest/carbine: ${O}/carbine wm/main.c
 	${CC} -o ${.TARGET} ${O}/locktest/main.o ${WMOBJ:N*/main.o} ${O}/libswc.a \
 	    ${O}/libwld.a ${O}/kit/libkit.a ${WLIB} -lwayland-client -lwayland-cursor -lm
 
+${O}/planetest: swc/planetest.c ${O}/libswc.a ${O}/libwld.a
+	${CC} ${CFLAGS} -Iswc/libswc -I${O}/include ${WCF} -o ${.TARGET} swc/planetest.c \
+	    ${O}/libswc.a ${O}/libwld.a ${WLIB} -lm
+
 # in memory, with a few windows of kit's demo
-test: all ${O}/locktest/carbine
+test: all ${O}/locktest/carbine ${O}/planetest
+	${O}/planetest
 	cd kit && ${MAKE} ../${O}/kit/conftest && ../${O}/kit/conftest
 	sh wm/test ${O}
 	cd term && ${MAKE} test

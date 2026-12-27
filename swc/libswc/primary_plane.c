@@ -91,6 +91,10 @@ primary_plane_flip(struct primary_plane *plane, struct wld_buffer *buffer,
 	    !wld_set_target_surface(swc.shm->renderer, plane->surface)) {
 		return -ENOMEM;
 	}
+	if (wld_dumb_lost(swc.shm->renderer->target)) {
+		pixman_region32_union_rect(total, total, 0, 0, buffer->width,
+		                           buffer->height);
+	}
 	wld_copy_region(swc.shm->renderer, buffer, 0, 0, total);
 	wld_flush(swc.shm->renderer);
 	plane->next = wld_surface_take(plane->surface);
