@@ -46,4 +46,9 @@ struct wld_context *wld_drm_create_context(int fd);
 
 bool wld_drm_is_dumb(struct wld_context *context);
 
+/**
+ * Whether a mapped dumb buffer has lost its contents since the last call.
+ */
+bool wld_dumb_lost(struct wld_buffer *buffer);
+
 #endif

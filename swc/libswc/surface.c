@@ -23,6 +23,7 @@
 
 #include "surface.h"
 #include "event.h"
+#include "gpu.h"
 #include "internal.h"
 #include "output.h"
 #include "region.h"
@@ -304,6 +305,7 @@ surface_apply_pending(struct surface *surface, bool flush_children)
 
 		state_set_buffer(&surface->state,
 		                 surface->pending.state.buffer_resource);
+		gpu_changed(surface->state.buffer);
 		surface->dx += surface->pending.x;
 		surface->dy += surface->pending.y;
 	}
