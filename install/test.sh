@@ -39,6 +39,7 @@ begin() {	# HOW DISKS NETWORK
 }
 you() { tap a d a Return s e s Return s e s Return; sleep .2; tap space; sleep .5; tap p a r i s; sleep .2; tap Return; saw 'zone Europe/Paris'; sleep .4; }
 hello() { begin "$@"; tap Return; page 2; }
+erase() { tap Tab space; }
 upto_ready() { tap Return; page 3; you; tap Return; page 4; tap Return; page 5; }
 installer() { ps -ax -o pid= -o ppid= -o comm= | awk -v p=$pid '$2 == p && $3 == "carbine-install" { print $1 }'; }
 
@@ -51,7 +52,9 @@ tap Return Return Return Return; page 3
 ok 'Return pressed over and over goes one page on' '! grep -q "page [4-9]" $d/err'
 you; tap Return; page 4; tap Return; page 5
 ok 'the button names the disk' 'grep -q "button Erase Samsung SSD 860 and Install" $d/err'
-tap Return; page 6
+tap Return Return; sleep .8
+ok 'Return does not erase' '! grep -q "page 6" $d/err && [ ! -e $d/answers ]'
+erase; page 6
 ok 'the password is in no argument' '! ps -ax -o args= | grep -q "[p]assword=ses\|[ ]ses$"'
 ok 'it is installed' 'page 7'
 printf '%s\n' keyboard=us disk=ada0 fs=ufs zone=Europe/Paris name=ada user=ada password=ses host=chamesle desktop=full . >$d/want
@@ -70,7 +73,7 @@ ok 'and is cut' '[ $(grep "button Erase" $d/err | wc -c) -lt 100 ]'
 
 begin fine "$one" 'offline\n'; tap Return; page 1; tap Return; sleep .8
 ok 'offline it does not go on by itself' '! grep -q "page 2" $d/err'
-tap Tab space; page 2; upto_ready; tap Return
+tap Tab space; page 2; upto_ready; erase
 ok 'without internet, no desktop' 'page 7 && grep -q "^desktop=none$" $d/answers'
 
 ssid="-x\$(id)\"' "; hex=$(printf '%s\377' "$ssid" | od -An -v -tx1 | tr -d ' \n')
@@ -92,21 +95,21 @@ hello fine "$one" "$on"; tap Return; page 3
 tap r o o t; ok 'a user name of the system' 'saw "wrong 1 The system uses"'
 tap Return Return a Return b; ok 'two passwords' 'saw "wrong 3 The two"'
 
-hello early "$one" "$on"; upto_ready; tap Return
+hello early "$one" "$on"; upto_ready; erase
 ok 'an error before anything is erased' 'page 8 && ! grep -q "event erasing" $d/err'
-echo fine >$d/how; tap Return; page 2; tap Return; page 3; tap s e s; tap Return s e s Return; page 4; tap Return; page 5; tap Return
+echo fine >$d/how; tap Return; page 2; tap Return; page 3; tap s e s; tap Return s e s Return; page 4; tap Return; page 5; erase
 ok 'trying again asks for the password again, and works' 'page 7 && grep -q "^password=ses$" $d/answers'
 
 for how in late dies; do
-	hello $how "$one" "$on"; upto_ready; tap Return
+	hello $how "$one" "$on"; upto_ready; erase
 	ok "an error after erasing: $how" 'page 8 && grep -q "event erasing" $d/err'
 done
-hello mute "$one" "$on"; upto_ready; tap Return
+hello mute "$one" "$on"; upto_ready; erase
 ok 'the engine dies without a word' page\ 8
-hello warn "$one" "$on"; upto_ready; tap Return
+hello warn "$one" "$on"; upto_ready; erase
 ok 'done, with something left to do' 'saw "event warn The desktop" && page 7'
 
-hello wait "$one" "$on"; upto_ready; tap Return; page 6; sleep .5
+hello wait "$one" "$on"; upto_ready; erase; page 6; sleep .5
 say 'move 137 129' 'button click'; saw 'asks to leave'
 tap Escape; sleep .5; ok 'Escape stays' '[ ! -e $d/stopped ]'
 say 'move 137 129' 'button click'; saw 'asks to leave'
@@ -115,7 +118,7 @@ wait $pid; r=$?; pid=
 ok 'Cancel ends the engine, then us, with the way to go on' '[ $r = 11 ] && [ -e $d/stopped ]'
 
 STAND_SLOW=10; export STAND_SLOW
-hello fine "$one" "$on"; upto_ready; tap Return; saw 'event erasing'
+hello fine "$one" "$on"; upto_ready; erase; saw 'event erasing'
 say 'move 137 129' 'button click'
 ok 'after erasing there is no leaving' 'saw "says Chamesle is being installed" && kill -0 $(cat $d/ran)'
 old=$(installer); kill -9 $old; seen=$(wc -l <$d/err)

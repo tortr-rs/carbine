@@ -1308,7 +1308,8 @@ ready(void)
 	snprintf(s, sizeof s, "Erase %s and Install", t);
 	trace("button %s", s);
 	buttons("Back", go_back, s, install);
-	k_focus(next);
+	k_button_key(next, 0);		/* Return went through the pages so far: it does not erase */
+	k_focus(back);
 }
 
 /* 7: the work */
