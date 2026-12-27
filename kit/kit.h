@@ -156,6 +156,7 @@ struct kw *k_field(const char *hint, void (*change)(struct kw *),
 	    void (*enter)(struct kw *), void *u);
 struct kw *k_search(const char *hint, void (*change)(struct kw *), void *u);
 const char *k_field_text(struct kw *);
+void	k_field_secret(struct kw *);	/* a new field: dots, no copy, wiped */
 void	k_field_set(struct kw *, const char *);
 void	k_field_select(struct kw *, int from, int to);	/* bytes; to -1: the end */
 
@@ -254,6 +255,7 @@ int	k_trashcount(void);
 int	k_trashempty(void);			/* for good: ask first */
 
 /* drawing */
+const char *k_datadir(void);		/* where our own files are */
 enum { KBOLD = 1, KSMALL = 2, KLARGE = 4, KMONO = 8, KCENTER = 16, KRIGHT = 32,
 	KWRAP = 64, KDIM = 128, KMEDIUM = 256 };
 enum kcolor { KC_BG, KC_BASE, KC_SIDE, KC_LINE, KC_TEXT, KC_DIM, KC_ACCENT,

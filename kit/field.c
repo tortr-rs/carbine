@@ -10,7 +10,8 @@
 #include "impl.h"
 #include "look.h"
 
-enum { PLAIN, SEARCH, BARE };
+enum { PLAIN, SEARCH, BARE, SECRET };
+enum { SECMAX = 512 };	/* a secret stays in one buffer of this size */
 
 struct undo { char *text; int cur; struct undo *next; };
 struct field {
@@ -32,7 +33,15 @@ layout(struct field *f)
 	PangoLayout *l = k_layout(0);
 
 	pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_NONE);
-	pango_layout_set_text(l, f->text, -1);
+	if (f->kind == SECRET) {	/* Pango gets dots, never the text */
+		GString *s = g_string_new(NULL);
+
+		for (int i = g_utf8_strlen(f->text, -1); i > 0; i--)
+			g_string_append(s, "\xe2\x80\xa2");
+		pango_layout_set_text(l, s->str, -1);
+		g_string_free(s, TRUE);
+	} else
+		pango_layout_set_text(l, f->text, -1);
 	return l;
 }
 
@@ -114,7 +123,9 @@ static void
 show(struct field *f)
 {
 	PangoLayout *l = layout(f);
-	double x = xof(f, l, f->cur), room = f->w.w - left(f) - right(f), all = xof(f, l, strlen(f->text));
+	int end = pango_layout_get_character_count(l) * 3;	/* of the dots */
+	double x = xof(f, l, f->kind == SECRET ? end : f->cur), room = f->w.w - left(f) - right(f),
+	    all = xof(f, l, f->kind == SECRET ? end : (int)strlen(f->text));
 
 	g_object_unref(l);
 	if (x - f->off > room - 1)
@@ -208,7 +219,8 @@ field_draw(struct kw *w, cairo_t *cr)
 	cairo_move_to(cr, x, y);
 	pango_cairo_show_layout(cr, l);
 	if (w->focus && !f->blink && a == b)
-		look_caret(cr, x + xof(f, l, f->cur), y, h);
+		look_caret(cr, x + xof(f, l, f->kind == SECRET ?
+		    pango_layout_get_character_count(l) * 3 : f->cur), y, h);
 	g_object_unref(l);
 }
 
@@ -322,11 +334,73 @@ key(struct field *f, struct kev *e)
 	return 1;
 }
 
+/* Only typing, pasting and rubbing out: no cursor, selection, copy or undo. */
+static void
+secret_add(struct field *f, const char *s)
+{
+	size_t n = strlen(f->text);
+
+	while (*s && n < SECMAX - 1) {
+		if ((unsigned char)*s >= ' ' && *s != 127)
+			f->text[n++] = *s;
+		s++;
+	}
+	show(f);
+}
+
+static void
+secret_paste(const char *s, void *u)
+{
+	if (s)
+		secret_add(u, s);
+}
+
+static int
+secret_event(struct field *f, struct kev *e)
+{
+	char *p;
+
+	if (e->type == KCMD) {
+		if (e->cmd == KPASTE)
+			k_paste(secret_paste, f);
+		return 1;
+	}
+	if (e->type != KKEY)
+		return e->type == KDOWN || e->type == KMOVE;
+	switch (e->sym) {
+	case XKB_KEY_Return:
+	case XKB_KEY_KP_Enter:
+		if (f->enter)
+			f->enter(&f->w);
+		return 1;
+	case XKB_KEY_Escape:
+		explicit_bzero(f->text, SECMAX);
+		break;
+	case XKB_KEY_BackSpace:
+		if (e->mods & (KSUPER | KCTRL | KALT))
+			explicit_bzero(f->text, SECMAX);
+		else if (*f->text) {
+			p = g_utf8_prev_char(f->text + strlen(f->text));
+			explicit_bzero(p, strlen(p));
+		}
+		break;
+	default:
+		if (e->text[0] == 0)
+			return 0;
+		secret_add(f, e->text);
+		return 1;
+	}
+	show(f);
+	return 1;
+}
+
 static int
 field_event(struct kw *w, struct kev *e)
 {
 	struct field *f = (struct field *)w;
 
+	if (f->kind == SECRET && e->type != KFOCUS && e->type != KBLUR)
+		return secret_event(f, e);
 	switch (e->type) {
 	case KFOCUS:
 		if (f->t == NULL)
@@ -384,6 +458,8 @@ field_free(struct kw *w)
 	k_untimer(f->t);
 	clear(&f->undo);
 	clear(&f->redo);
+	if (f->kind == SECRET)
+		explicit_bzero(f->text, SECMAX);
 	free(f->text);
 	free(f->hint);
 }
@@ -421,6 +497,18 @@ k_search(const char *hint, void (*change)(struct kw *), void *u)
 	return &field(SEARCH, hint, change, NULL, u)->w;
 }
 
+/* A new, empty field becomes one for a password. */
+void
+k_field_secret(struct kw *w)
+{
+	struct field *f = (struct field *)w;
+
+	f->kind = SECRET;
+	free(f->text);
+	f->text = xmalloc(SECMAX);
+	memset(f->text, 0, SECMAX);
+}
+
 /* the list's, for a name edited in place */
 struct kw *
 field_new(void (*enter)(struct kw *), void (*blur)(struct kw *), void *u)
@@ -438,6 +526,11 @@ k_field_set(struct kw *w, const char *s)
 {
 	struct field *f = (struct field *)w;
 
+	if (f->kind == SECRET) {
+		explicit_bzero(f->text, SECMAX);
+		secret_add(f, s);
+		return;
+	}
 	free(f->text);
 	f->text = g_utf8_make_valid(s, -1);
 	f->cur = f->mark = strlen(f->text);

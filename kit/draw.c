@@ -239,8 +239,8 @@ theme_add(const char *base, const char *theme)
 }
 
 /* installed, or run from the tree: out/carbine-bar, out/kit/demo */
-static const char *
-datadir(void)
+const char *
+k_datadir(void)
 {
 	static char dir[PATH_MAX + 32];
 	int mib[] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
@@ -267,13 +267,13 @@ dirs_init(void)
 	char buf[2048], path[1024], *p, *d;
 	size_t i;
 
-	snprintf(path, sizeof path, "%s/icons", datadir());
+	snprintf(path, sizeof path, "%s/icons", k_datadir());
 	dir_add(path, 0);
 	for (i = 0; i < nitems(names); i++) {
 		theme++;
 		/* the last one is there when run from the tree */
 		snprintf(buf, sizeof buf, "%s/.local/share:%s:%s/../../art", home ? home : "",
-		    xdg && *xdg ? xdg : "/usr/local/share:/usr/share", datadir());
+		    xdg && *xdg ? xdg : "/usr/local/share:/usr/share", k_datadir());
 		for (p = buf; names[i] && (d = strsep(&p, ":")); )
 			theme_add(d, names[i]);
 	}
@@ -359,7 +359,7 @@ icon(const char *name, int px, int sym)
 	i->px = px;
 	i->sym = sym;
 	if (sym)
-		snprintf(path, sizeof path, "%s/symbols/%s.svg", datadir(), name);
+		snprintf(path, sizeof path, "%s/symbols/%s.svg", k_datadir(), name);
 	else if (name[0] == '/' && n > 4 &&
 	    (strcmp(name + n - 4, ".svg") == 0 || strcmp(name + n - 4, ".png") == 0))
 		strlcpy(path, name, sizeof path);
