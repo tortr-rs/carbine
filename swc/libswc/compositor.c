@@ -1383,6 +1383,7 @@ paint_ghosts(pixman_image_t *dst, const struct swc_rectangle *screen)
 		pixman_region32_translate(&clip, -b->x1, -b->y1);
 		pixman_image_set_clip_region32(ghost->image, &clip);
 		pixman_image_set_source_clipping(ghost->image, 1);
+		pixman_image_set_has_client_clip(ghost->image, 1); /* or it is ignored */
 		pixman_region32_fini(&clip);
 		mask = pixman_image_create_solid_fill(
 		    &(pixman_color_t){.alpha = (1 - ghost->t) * 0xffff});
