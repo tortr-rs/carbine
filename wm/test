@@ -527,7 +527,17 @@ if [ -x "$out/files/carbine-files" ] && [ -x "$out/dock/carbine-dock" ]; then
 		first; isnow 'and off again' "$(list)" 'aa cc dd '
 		kill $other 2>/dev/null; wait $other 2>/dev/null
 	fi
+	# the browser's place is IceCat's, and Firefox's until it is there
+	kill $pid; wait $pid 2>/dev/null
 	unset WAYLAND_DISPLAY
+	for n in icecat firefox; do sed "s/=aa/=$n/" $dir/data/applications/aa.desktop >$dir/$n.desktop; done
+	docks() { XDG_DATA_DIRS=$dir/none "$out/carbine" "$out/dock/carbine-dock" >$dir/log 2>&1 & pid=$!; sleep 2; kill $pid; wait $pid 2>/dev/null; }
+	mv $dir/firefox.desktop $dir/data/applications/
+	printf 'icecat\n' >$dir/dockconf/carbine/dock; printf '+firefox\n+aa\n' >$dir/dockconf/carbine/dock.ask; docks
+	isnow 'no IceCat: Firefox has its place' "$(list)" 'icecat aa '
+	mv $dir/icecat.desktop $dir/data/applications/
+	printf '+firefox\n' >$dir/dockconf/carbine/dock.ask; docks
+	isnow 'and IceCat gets it back' "$(list)" 'icecat aa firefox '
 	export XDG_CONFIG_HOME=$dir/conf
 fi
 

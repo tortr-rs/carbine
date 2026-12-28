@@ -182,8 +182,8 @@ entry_find(const char *id)
 	for (e = entries; e; e = e->next)
 		if (strcmp(e->id, id) == 0)
 			return e;
-	if ((e = search(id)) == NULL)
-		return NULL;
+	if ((e = search(id)) == NULL)	/* the browser is Firefox where IceCat did not come */
+		return strcmp(id, "icecat") == 0 ? entry_find("firefox") : NULL;
 	e->next = entries;
 	return entries = e;
 }
@@ -253,7 +253,7 @@ dock_kept(const char *id)
 	snprintf(path, sizeof path, "%s/dock", dock_dir());
 	if ((f = fopen(path, "r")) == NULL) {
 		for (i = 0; dock_first[i] && !yes; i++)
-			yes = strcmp(dock_first[i], id) == 0;
+			yes = strcmp(dock_first[i], id) == 0 || ((e = entry_find(dock_first[i])) && strcmp(e->id, id) == 0);
 		return yes;
 	}
 	while (!yes && fgets(line, sizeof line, f)) {
