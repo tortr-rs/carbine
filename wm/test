@@ -100,6 +100,14 @@ desk 1; say "move $mid $t" 'button down' "move $((mid + 5)) $((t + 5))" >/dev/nu
 say "move $mid $t" 'button up' >/dev/null
 is 'what is dragged comes along' "$x $y $w $h"
 send 1; desk 1; is 'and all is as before' "$x $y $w $h"
+say 'swipe left' >/dev/null; is 'three fingers left: the next desktop' ''
+say 'swipe left' 'swipe right' 'swipe right' 'swipe right' >/dev/null; is 'and back, and no further than the first' "$x $y $w $h"
+# to the edge
+say "move $mid $t" 'button down' "move 400 $((t + 50))" "move 0 $((t + 60))" 'button up' >/dev/null
+is 'dragged to the left edge: the left half' "0 $sy 720 $sh"
+say "move 200 $((sy - 11))" 'button down' 'move 900 400' 'move 1439 400' 'button up' >/dev/null
+is 'and to the right one: the right half' "720 $sy 720 $sh"
+snap Down; is 'and back, as before the first drag' "$x $y $w $h"
 # screenshots: the size of each PNG is in its first chunk
 shots() { ls $dir/home/Pictures 2>/dev/null | grep -c '^Screenshot '; }
 took() {

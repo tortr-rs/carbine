@@ -354,7 +354,7 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 		struct libinput_event_pointer *p;
 		struct libinput_event_gesture *g;
 	} event;
-	static double swiped;
+	static double swipex, swipey;
 	wl_fixed_t x, y, value;
 	uint32_t time, key, state;
 	enum wl_pointer_axis_source source;
@@ -495,18 +495,23 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 			touch_cancel();
 			break;
 		case LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN:
-			swiped = 0;
+			swipex = swipey = 0;
 			break;
 		case LIBINPUT_EVENT_GESTURE_SWIPE_UPDATE:
 			event.g = libinput_event_get_gesture_event(generic_event);
 			if (libinput_event_gesture_get_finger_count(event.g) != 3 ||
-			    fabs(swiped) >= SWIPE_LENGTH) {
+			    fabs(swipex) >= SWIPE_LENGTH || fabs(swipey) >= SWIPE_LENGTH) {
 				break;
 			}
-			swiped += libinput_event_gesture_get_dy(event.g);
-			if (fabs(swiped) >= SWIPE_LENGTH && swc.manager->swipe &&
-			    !compositor_locked()) {
-				swc.manager->swipe(swiped < 0 ? 1 : -1);
+			swipex += libinput_event_gesture_get_dx(event.g);
+			swipey += libinput_event_gesture_get_dy(event.g);
+			if (!swc.manager->swipe || compositor_locked()) {
+				break;
+			}
+			if (fabs(swipey) >= SWIPE_LENGTH) {
+				swc.manager->swipe(0, swipey < 0 ? -1 : 1);
+			} else if (fabs(swipex) >= SWIPE_LENGTH) {
+				swc.manager->swipe(swipex < 0 ? -1 : 1, 0);
 			}
 			break;
 		default:

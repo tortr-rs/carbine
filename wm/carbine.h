@@ -76,6 +76,8 @@ struct scr {
 	char	*wallfile;
 };
 
+enum { DESKS = 9 };
+
 /* what zoomed is: nothing, all of the screen's usable part, or a half of it */
 enum { WHOLE = 1, LEFT, RIGHT };
 

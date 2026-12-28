@@ -562,8 +562,8 @@ struct swc_manager {
 	 * once after each change to what is shown. */
 	void (*frame)(uint32_t time);
 
-	/* Three fingers moved up (1) or down (-1). */
-	void (*swipe)(int direction);
+	/* Three fingers moved right (1, 0), left (-1, 0), down (0, 1) or up. */
+	void (*swipe)(int dx, int dy);
 };
 
 /**

@@ -429,10 +429,14 @@ settings_reload(void)
 }
 
 static void
-swipe(int direction)
+swipe(int dx, int dy)
 {
-	if (!alone)
-		spread(direction > 0);
+	if (alone)
+		return;
+	if (dy)
+		spread(dy < 0);
+	else
+		desk_go(MAX(MIN(curdesk - dx, DESKS - 1), 0));
 }
 
 static const struct swc_manager manager = {

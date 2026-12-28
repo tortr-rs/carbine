@@ -26,6 +26,7 @@ static struct {
 	int button;
 	struct win *clicked;		/* on the title, last */
 	uint32_t when;
+	struct swc_rectangle from, back;	/* before a move: where it was, and its size when not zoomed */
 } grab;
 static struct win *kept;		/* had the keyboard before the lock */
 
@@ -861,8 +862,29 @@ press(struct win *w, uint32_t time, int x, int y, enum swc_part part)
 		grab.clicked = w;
 		grab.when = time;
 		grab.what = MOVE;
+		swc_window_get_geometry(w->swc, &grab.from);
+		grab.back = w->zoomed ? w->back : grab.from;
 		swc_window_begin_move(w->swc);
 	}
+}
+
+/* Let go of at the left or right edge of the screen, it takes that half. */
+static void
+drop(struct win *w)
+{
+	struct swc_rectangle *g = &pointer_screen()->geometry, r;
+	int32_t x, y;
+
+	swc_window_get_geometry(w->swc, &r);
+	if (r.x == grab.from.x && r.y == grab.from.y)
+		return;
+	swc_cursor_position(&x, &y);
+	x = wl_fixed_to_int(x);
+	if (x > g->x && x < g->x + (int)g->width - 1)
+		return;
+	win_snap(w, x <= g->x ? LEFT : RIGHT);
+	if (w->zoomed)
+		w->back = grab.back;
 }
 
 static void
@@ -879,6 +901,7 @@ release(void)
 	switch (what) {
 	case MOVE:
 		swc_window_end_move(w->swc);
+		drop(w);
 		break;
 	case SIZE:
 		swc_window_end_resize(w->swc);

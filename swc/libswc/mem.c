@@ -266,7 +266,8 @@ command(char *line, char *reply, size_t size)
 		return NULL;
 	} else if (strcmp(a, "swipe") == 0) {
 		if (swc.manager->swipe) {
-			swc.manager->swipe(strcmp(b, "up") == 0 ? 1 : -1);
+			swc.manager->swipe((strcmp(b, "right") == 0) - (strcmp(b, "left") == 0),
+			                   (strcmp(b, "down") == 0) - (strcmp(b, "up") == 0));
 		}
 		return NULL;
 	} else if (strcmp(a, "shot") == 0) {

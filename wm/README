@@ -41,7 +41,7 @@ Cmd is the Super key.
 	F3, Ctrl+Up		all windows side by side, and back
 	Cmd+H, Cmd+Alt+H	hide the app, or the others
 	Cmd+M, Cmd+W, Cmd+Q	minimise, close, quit
-	Ctrl+Cmd+1 to 9		another desktop
+	Ctrl+Cmd+1 to 9		another desktop; or three fingers left, right
 	Ctrl+Cmd+Shift+1 to 9	the window in front goes there
 	Ctrl+Cmd+Q		lock
 	Ctrl+Alt+F1 to F12	other consoles
@@ -78,7 +78,7 @@ each is answered by a line, "ok" or "error" and why, once it is done:
 	scroll N		wheel steps, negative is up
 	key down|up|tap NAME	xkb names without Shift: a, Tab, F3, grave,
 				Super_L, Shift_L, Control_L, Up, Return
-	swipe up|down		three fingers
+	swipe up|down|left|right	three fingers
 	touch down|move ID X Y	a finger on a touchscreen; ID is any small number
 	touch up ID
 	touch cancel
