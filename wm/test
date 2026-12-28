@@ -518,16 +518,17 @@ if [ -x "$out/files/carbine-files" ] && [ -x "$out/dock/carbine-dock" ]; then
 	"$out/files/carbine-files" $dir/plain >/dev/null 2>&1 & other=$!; sleep 2
 	carry 0 598; sleep 1
 	if [ -e $dir/ran ]; then echo 'ok	a file dropped on an icon is still opened with it'; else echo 'NOT	a file dropped on an icon was not opened'; bad=1; fi
-	kill $other; wait $other 2>/dev/null
+	kill $other 2>/dev/null; wait $other 2>/dev/null
 	if [ -n "$(ls /usr/local/share/applications/*.desktop 2>/dev/null)" ]; then	# Files knows that folder as Applications
 		"$out/files/carbine-files" /usr/local/share/applications >/dev/null 2>&1 & other=$!; sleep 2.5
 		first() { say "move $(icon 0)" 'button click right' >/dev/null; sleep .5; set -- $(icon 0); say "move $(($1 + 40)) $(($2 + 32))" 'button click' >/dev/null; sleep .8; }
 		first; one=$(list)
 		isnow 'Keep in Dock; what others asked for is done, once and only for programs' "$(echo $one | cut -d' ' -f1-3) $(echo $one | wc -w)" 'aa cc dd 4'
 		first; isnow 'and off again' "$(list)" 'aa cc dd '
-		kill $other; wait $other 2>/dev/null
+		kill $other 2>/dev/null; wait $other 2>/dev/null
 	fi
 	unset WAYLAND_DISPLAY
+	export XDG_CONFIG_HOME=$dir/conf
 fi
 
 # The lock, in the build that takes a checker which is not setuid.
