@@ -56,6 +56,7 @@ struct win {
 	struct swc_window *swc;
 	uint32_t id;
 	int	 minimised, zoomed, full;
+	int	 desk;			/* its desktop */
 	int	 scale;			/* of bar */
 	struct swc_screen *on;		/* its screen, while it fills it */
 	struct swc_rectangle back;	/* geometry before zoom or fullscreen */
@@ -117,6 +118,7 @@ extern struct app *front;
 extern struct win *focused;
 extern struct win *hot;			/* pointer on its buttons */
 extern int pressed;			/* and one is held down */
+extern int curdesk;			/* the desktop in front, from 0 */
 extern struct swc_rectangle dockplace;	/* for the next one minimised */
 struct app *app_new(const char *app_id, struct wl_client *, pid_t);
 void	app_describe(struct app *, const char *, const char *, const char *);
@@ -136,6 +138,8 @@ void	win_restore(struct win *);
 void	win_zoom(struct win *);
 void	win_snap(struct win *, int);	/* WHOLE, LEFT, RIGHT, or 0: back */
 void	win_next(struct app *, int);
+void	win_send(struct win *, int);	/* to another desktop */
+void	desk_go(int);
 void	win_adopt(struct app *);
 void	win_fill(struct win *);		/* its screen, once more */
 void	win_usable(struct swc_screen *);	/* the bar or the dock changed */
@@ -156,12 +160,13 @@ int	frame_hit(struct win *, int, int);
 void	names(struct win *);
 void	switcher(struct app *);
 void	overlay_clear(void);
-void	osd_draw(const char *, int, double);	/* symbol, steps of 16, alpha; NULL: away */
+void	osd_draw(const char *, int, double);	/* symbol or number, steps of 16, alpha; NULL: away */
 void	shot_draw(const struct swc_rectangle *, int);
 
 /* osd.c */
-enum { OSD_SOUND, OSD_MIC, OSD_BRIGHT };
+enum { OSD_SOUND, OSD_MIC, OSD_BRIGHT, OSD_DESK };
 void	osd_run(const char *, int);
+void	osd_desk(void);
 
 /* shot.c */
 extern int shooting;

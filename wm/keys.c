@@ -214,6 +214,15 @@ key(uint32_t time, uint32_t code, uint32_t sym, uint32_t mods, uint32_t state)
 		return true;
 	}
 
+	/* by key, as below */
+	if ((mods & ~SWC_MOD_SHIFT) == (SWC_MOD_CTRL | SWC_MOD_LOGO) && code >= KEY_1 && code <= KEY_9) {
+		switched(0);
+		if (!(mods & SWC_MOD_SHIFT))
+			desk_go(code - KEY_1);
+		else if (focused)
+			win_send(focused, code - KEY_1);
+		return true;
+	}
 	if (mods == (SWC_MOD_SHIFT | SWC_MOD_LOGO) && (code == KEY_3 || code == KEY_4)) {
 		switched(0);	/* by key: in French a 3 is typed with Shift */
 		if (code == KEY_3)

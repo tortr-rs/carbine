@@ -16,6 +16,7 @@ struct wl_list apps, wins;
 struct app *front;
 struct win *focused, *hot;
 int pressed = B_NONE;
+int curdesk;
 struct swc_rectangle dockplace;
 
 static uint32_t lastid;
@@ -85,17 +86,17 @@ app_find(struct swc_window *s)
 int
 win_shown(struct win *w)
 {
-	return !w->minimised && !w->app->hidden;
+	return !w->minimised && !w->app->hidden && w->desk == curdesk;
 }
 
-/* The app's window last used, of those not in the dock. */
+/* The app's window last used, of those on this desktop and not in the dock. */
 static struct win *
 first(struct app *a)
 {
 	struct win *w;
 
 	wl_list_for_each(w, &a->wins, alink)
-		if (!w->minimised)
+		if (!w->minimised && w->desk == curdesk)
 			return w;
 	return NULL;
 }
@@ -162,12 +163,15 @@ raise_tree(struct win *w)
 			raise_tree(c);
 }
 
-/* Raise w, with its dialogs, and give it the keyboard; NULL for no window. */
+/* Raise w, with its dialogs, and give it the keyboard, on its desktop; NULL for no window. */
 void
 win_focus(struct win *w)
 {
-	struct win *old = focused, *top, *p;
+	struct win *old, *top, *p;
 
+	if (w)
+		desk_go(w->desk);
+	old = focused;
 	focused = w;
 	/* first: it brings a fullscreen window down to the others */
 	swc_window_focus(w ? w->swc : NULL);
@@ -196,9 +200,15 @@ app_activate(struct app *a)
 
 	if (a->hidden)
 		app_hide(a, 0);
+	if (!first(a))		/* its last one on another desktop */
+		wl_list_for_each(w, &a->wins, alink)
+			if (!w->minimised) {
+				desk_go(w->desk);
+				break;
+			}
 	if (first(a)) {
 		wl_list_for_each_reverse(w, &a->wins, alink)
-			if (!w->minimised)
+			if (win_shown(w))
 				swc_window_raise(w->swc);
 		win_focus(first(a));
 	} else if (!wl_list_empty(&a->wins)) {
@@ -220,7 +230,7 @@ app_hide(struct app *a, int hide)
 		return;
 	a->hidden = hide;
 	wl_list_for_each(w, &a->wins, alink) {
-		if (w->minimised)
+		if (w->minimised || w->desk != curdesk)
 			continue;
 		if (hide)
 			swc_window_hide(w->swc);
@@ -274,7 +284,7 @@ win_next(struct app *a, int back)
 	struct win *w, *found = NULL;
 
 	wl_list_for_each(w, &a->wins, alink) {
-		if (w->minimised || w == focused)
+		if (!win_shown(w) || w == focused)
 			continue;
 		found = w;
 		if (back)
@@ -315,7 +325,8 @@ win_minimise(struct win *w)
 	if (w->docked.width == 0)	/* no dock */
 		w->docked = (struct swc_rectangle){ screen->geometry.x + screen->geometry.width / 2,
 		    screen->geometry.y + screen->geometry.height - 60, 48, 48 };
-	swc_window_genie(w->swc, &w->docked, 0);
+	if (w->desk == curdesk)
+		swc_window_genie(w->swc, &w->docked, 0);
 	shell_minimised(w);
 	if (focused == w) {
 		if (first(w->app))
@@ -335,10 +346,69 @@ win_restore(struct win *w)
 		app_hide(w->app, 0);
 	if (w->minimised) {
 		w->minimised = 0;
+		w->desk = curdesk;		/* the dock is on all of them */
 		swc_window_genie(w->swc, &w->docked, 1);
 		shell_restored(w);
 	}
 	win_focus(w);
+}
+
+/* After curdesk or a window's changed. */
+static void
+desk_show(void)
+{
+	struct win *w;
+
+	wl_list_for_each(w, &wins, link) {
+		if (w->minimised || w->app->hidden)
+			continue;
+		if (w->desk == curdesk)
+			swc_window_show(w->swc);
+		else
+			swc_window_hide(w->swc);
+	}
+	if (!focused || !win_shown(focused))
+		next_app(NULL);
+	shell_changed();
+}
+
+static void
+tree_desk(struct win *w, int n)
+{
+	struct win *c;
+
+	w->desk = n;
+	wl_list_for_each(c, &wins, link)
+		if (c->swc->parent == w->swc)
+			tree_desk(c, n);
+}
+
+/* With its dialogs, or with the window it is a dialog of. */
+void
+win_send(struct win *w, int n)
+{
+	struct win *p;
+
+	if (w->desk == n || alone)
+		return;
+	while (w->swc->parent && (p = win_of(w->swc->parent)))
+		w = p;
+	spread(0);
+	tree_desk(w, n);
+	desk_show();
+}
+
+void
+desk_go(int n)
+{
+	if (n == curdesk || alone)
+		return;
+	spread(0);
+	if (grab.w)		/* what is held comes along */
+		tree_desk(grab.w, n);
+	curdesk = n;
+	desk_show();
+	osd_desk();
 }
 
 /* The releases of what is held will not come to us. */
@@ -645,8 +715,10 @@ win_new(struct swc_window *s)
 {
 	struct win *w = calloc(1, sizeof(*w));
 	struct swc_rectangle o, small;
+	struct win *parent = s->parent ? win_of(s->parent) : NULL;
 
 	w->swc = s;
+	w->desk = parent ? parent->desk : curdesk;
 	w->id = ++lastid;
 	w->on = screen;
 	wl_list_insert(&wins, &w->link);
@@ -654,6 +726,8 @@ win_new(struct swc_window *s)
 	swc_window_set_handler(s, &handler, w);
 	frame_draw(w);
 	place(w);
+	if (!win_shown(w))	/* a dialog on another desktop waits there */
+		return;
 	small = o = win_outer(w);
 	small.x += o.width / 20;
 	small.y += o.height / 20;

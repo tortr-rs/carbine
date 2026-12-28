@@ -23,6 +23,12 @@ static size_t len;
 static const char *
 symbol(void)
 {
+	static char number[2];
+
+	if (kind == OSD_DESK) {
+		number[0] = '1' + curdesk;
+		return number;
+	}
 	if (kind == OSD_BRIGHT)
 		return "brightness";
 	if (kind == OSD_MIC)
@@ -42,6 +48,16 @@ fade(void *data)
 	return 0;
 }
 
+static void
+begin(void)
+{
+	alpha = 10;
+	osd_draw(symbol(), muted ? 0 : level, 1);
+	if (!timer)
+		timer = wl_event_loop_add_timer(wl_display_get_event_loop(server), fade, NULL);
+	wl_event_source_timer_update(timer, HOLD);
+}
+
 /* out: what mixer -o or backlight -q says after the change */
 static void
 show(void)
@@ -58,11 +74,7 @@ show(void)
 	v = strtod(p, NULL) / (kind == OSD_BRIGHT ? 100 : 1);
 	level = lround(MIN(MAX(v, 0), 1) * 16);
 	muted = strstr(out, "mute=on") != NULL;
-	alpha = 10;
-	osd_draw(symbol(), muted ? 0 : level, 1);
-	if (!timer)
-		timer = wl_event_loop_add_timer(wl_display_get_event_loop(server), fade, NULL);
-	wl_event_source_timer_update(timer, HOLD);
+	begin();
 }
 
 static void
@@ -87,6 +99,16 @@ readable(int f, uint32_t mask, void *data)
 	done();
 	show();
 	return 0;
+}
+
+/* The number of the desktop, big. */
+void
+osd_desk(void)
+{
+	if (fd >= 0)
+		done();
+	kind = OSD_DESK;
+	begin();
 }
 
 /* cmd changes something and then prints what it is now. */

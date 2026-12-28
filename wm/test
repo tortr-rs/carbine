@@ -82,6 +82,24 @@ say "move $((x + 36)) $t" 'button click' >/dev/null
 is 'minimise' ''
 say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
 is 'Cmd+Tab restores it' "$x $y $w $h"
+# desktops: Ctrl+Cmd and a number, with Shift for the window in front
+desk() { say 'key down Control_L' 'key down Super_L' "key tap $1" 'key up Super_L' 'key up Control_L' >/dev/null; }
+send() { say 'key down Control_L' 'key down Super_L' 'key down Shift_L' "key tap $1" 'key up Shift_L' 'key up Super_L' 'key up Control_L' >/dev/null; }
+desk 2; is 'the second desktop is empty' ''
+desk 1; is 'and the window is on the first' "$x $y $w $h"
+send 2; is 'sent to the second, it leaves the first' ''
+desk 2; is 'and is there' "$x $y $w $h"
+desk 3; say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
+is 'Cmd+Tab goes to where the window is' "$x $y $w $h"
+desk 3; is 'which was not the third' ''
+desk 2; say "move $((x + 36)) $t" 'button click' >/dev/null; sleep .5
+desk 1; say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
+is 'from the dock it comes to this desktop' "$x $y $w $h"
+desk 2; is 'and only to this one' ''
+desk 1; say "move $mid $t" 'button down' "move $((mid + 5)) $((t + 5))" >/dev/null; desk 2
+say "move $mid $t" 'button up' >/dev/null
+is 'what is dragged comes along' "$x $y $w $h"
+send 1; desk 1; is 'and all is as before' "$x $y $w $h"
 # screenshots: the size of each PNG is in its first chunk
 shots() { ls $dir/home/Pictures 2>/dev/null | grep -c '^Screenshot '; }
 took() {

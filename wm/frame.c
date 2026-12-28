@@ -64,6 +64,7 @@ const int DIM = 120;			/* of what is behind the spread, 0 to 255 */
 #define PAD 20
 #define PANEL .37			/* alpha of its black */
 #define PANEL_FONT "Go,Geist,sans-serif Bold 14px"
+#define DESK_FONT "Go,Geist,sans-serif Bold 110px"
 
 static struct swc_shadow *shadow[2];
 static int osd;				/* the overlay is the level */
@@ -573,8 +574,9 @@ osd_draw(const char *name, int steps, double a)
 	enum { SIDE = 200, UP = 140, ICON = 104 };
 	struct scr *s = screen_main();
 	struct swc_rectangle *g = &screen->geometry;
+	PangoLayout *l;
 	cairo_t *cr;
-	int i;
+	int i, w, h;
 
 	if (s->over && !osd)		/* the switcher or the spread has it */
 		return;
@@ -589,8 +591,16 @@ osd_draw(const char *name, int steps, double a)
 	colour(cr, 0, .55);
 	cairo_fill(cr);
 	colour(cr, 0xffffff, .92);
-	k_symbol(cr, name, (SIDE - ICON) / 2, 36, ICON);
-	for (i = 0; i < 16; i++) {
+	if (*name >= '1' && *name <= '9') {
+		l = text(cr, DESK_FONT, name, SIDE);
+		pango_layout_get_pixel_size(l, &w, &h);
+		cairo_move_to(cr, (SIDE - w) / 2, (SIDE - h) / 2);
+		pango_cairo_show_layout(cr, l);
+		g_object_unref(l);
+		steps = -1;
+	} else
+		k_symbol(cr, name, (SIDE - ICON) / 2, 36, ICON);
+	for (i = 0; i < 16 && steps >= 0; i++) {
 		colour(cr, i < steps ? 0xffffff : 0, i < steps ? .92 : .5);
 		cairo_rectangle(cr, 13 + i * 11, SIDE - 30, 9, 9);
 		cairo_fill(cr);
