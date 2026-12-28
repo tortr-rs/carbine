@@ -44,6 +44,8 @@ app_new(const char *app_id, struct wl_client *client, pid_t pid)
 	name = name && name[1] ? name + 1 : app_id;
 	p = strdup(name);
 	*p = toupper((unsigned char)*p);
+	if (strcasecmp(p, "icecat-default") == 0)	/* -default is Mozilla's, for its profile */
+		strcpy(p, "IceCat");
 	app_describe(a, app_id, p, app_id);
 	free(p);
 	return a;
