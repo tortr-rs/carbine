@@ -29,7 +29,7 @@ done <<E
 0.6 key tap Escape
 0.3 move 20 12
 0 button click
-0.4 move 60 147
+0.4 move 60 166
 0 button click
 0.8 key tap Return
 E
