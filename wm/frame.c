@@ -576,7 +576,7 @@ osd_draw(const char *name, int steps, double a)
 	struct swc_rectangle *g = &screen->geometry;
 	PangoLayout *l;
 	cairo_t *cr;
-	int i, w, h;
+	int i, h;
 
 	if (s->over && !osd)		/* the switcher or the spread has it */
 		return;
@@ -593,8 +593,8 @@ osd_draw(const char *name, int steps, double a)
 	colour(cr, 0xffffff, .92);
 	if (*name >= '1' && *name <= '9') {
 		l = text(cr, DESK_FONT, name, SIDE);
-		pango_layout_get_pixel_size(l, &w, &h);
-		cairo_move_to(cr, (SIDE - w) / 2, (SIDE - h) / 2);
+		pango_layout_get_pixel_size(l, NULL, &h);
+		cairo_move_to(cr, 0, (SIDE - h) / 2);
 		pango_cairo_show_layout(cr, l);
 		g_object_unref(l);
 		steps = -1;
