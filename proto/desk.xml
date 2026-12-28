@@ -42,6 +42,10 @@
       <entry name="close" value="0xff000007"/>
       <entry name="minimise" value="0xff000008"/>
       <entry name="zoom" value="0xff000009"/>
+      <entry name="left_half" value="0xff00000a"/>
+      <entry name="right_half" value="0xff00000b"/>
+      <entry name="fill" value="0xff00000c"/>
+      <entry name="put_back" value="0xff00000d"/>
       <entry name="first_window" value="0xff000100" summary="from here up, one item for each window"/>
     </enum>
 

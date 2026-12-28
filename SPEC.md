@@ -6,8 +6,9 @@ It behaves and looks like Mac OS X 10.6, with the Chamesle arches. Wayland, C, G
 - Windows float. Title bar with three round buttons on the left: close, minimise, zoom.
 - An app is not its windows. Closing the last window leaves the app running; Quit ends it.
 - One menu bar on top, showing the menus of the app in front. The app's own name is its first menu: About, Hide, Hide others, Quit.
-- One dock at the bottom, for apps: kept ones, running ones with a dot, a line, minimised windows, the trash. Icons grow under the pointer and bounce while an app starts. A click brings all of an app's windows forward; an app without windows is asked to open one.
+- One dock at the bottom, for apps: kept ones, running ones with a dot, a line, minimised windows, the trash. A program from Applications dragged there stays where it is dropped, the others make room; Keep in Dock in its menu does the same. The dock alone writes ~/.config/carbine/dock: others put +id or -id into dock.ask beside it and send a reload. Icons grow under the pointer and bounce while an app starts. A click brings all of an app's windows forward; an app without windows is asked to open one.
 - Cmd (Super) does the shortcuts: C X V A Z S O N W Q H M F, Tab for apps, ` for the windows of an app, Space for the launcher. Other systems' programs get theirs translated: Ctrl for most, Ctrl+Shift in terminals.
+- Halves: Ctrl+Cmd+Left and Right give the window in front its half of the screen, Ctrl+Cmd+Up all of it, Ctrl+Cmd+Down the size it had before the first. Also in the Window menu. Moving or resizing it by hand ends that. One that needs more than a half gets it, on its side.
 - All windows spread out: F3, Ctrl+Up, three fingers up. Click one to choose it.
 - Space in the file browser previews a file.
 

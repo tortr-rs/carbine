@@ -59,6 +59,25 @@ sleep .5; set -- $(top)
 if [ "$1 $3" = '0 1440' ]; then echo 'ok	zoom'; else echo "NOT	zoom: $*"; bad=1; fi
 say "move 57 $(($2 - 11))" 'button click' >/dev/null
 is 'zoom back' "$x $y $w $h"
+# halves: Ctrl+Cmd and an arrow
+snap() { say 'key down Control_L' 'key down Super_L' "key tap $1" 'key up Super_L' 'key up Control_L' >/dev/null; sleep .5; }
+snap Left; set -- $(top); sy=$2 sh=$4
+is 'Ctrl+Cmd+Left: the left half' "0 $sy 720 $sh"
+if [ $((sy - 22)) -ge 20 ] && [ $((sy + sh)) -le 900 ] && [ $sh -gt 600 ]; then echo 'ok	from the bar to the dock'; else echo "NOT	from the bar to the dock: $sy $sh"; bad=1; fi
+snap Right; is 'Ctrl+Cmd+Right: the right half' "720 $sy 720 $sh"
+snap Up; is 'Ctrl+Cmd+Up: all of it' "0 $sy 1440 $sh"
+snap Left; snap Right; snap Down; is 'Ctrl+Cmd+Down: as it was before the first' "$x $y $w $h"
+snap Down; is 'and once more changes nothing' "$x $y $w $h"
+snap Right; say "move 1000 $((sy - 11))" 'button down' "move 950 $((sy + 60))" "move 900 $((sy + 89))" 'button up' >/dev/null
+is 'dragging takes a half along' "620 $((sy + 100)) 720 $sh"
+snap Down; is 'and it is a half no more' "620 $((sy + 100)) 720 $sh"
+snap Left; say "move 722 400" 'button down' "move 650 400" "move 622 400" 'button up' >/dev/null
+is 'resizing a half' "0 $sy 620 $sh"
+snap Right; snap Down; is 'which is what it goes back to' "0 $sy 620 $sh"
+snap Left; say "move 36 $((sy - 11))" 'button click' 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null; sleep .7
+is 'a half comes back from the dock' "0 $sy 720 $sh"
+snap Down
+sleep .5; set -- $(top); x=$1 y=$2 w=$3 h=$4 t=$(($2 - 11)) mid=$(($1 + $3 / 2))
 say "move $((x + 36)) $t" 'button click' >/dev/null
 is 'minimise' ''
 say 'key down Super_L' 'key tap Tab' 'key up Super_L' >/dev/null
@@ -346,6 +365,9 @@ isnow 'a screen comes, by its name' "$(ask screens)" \
     'eDP-1 1366x768@60 0 0 1366 768 1; DP-1 1920x1080@60 1366 0 1920 1080 1; HDMI-A-1 1280x1024@60 3286 0 1280 1024 1'
 set -- $(top)
 isnow 'the zoomed window goes along with its own' "$1 $3 $(($2 + $4))" '3286 1280 1024'
+snap Right
+isnow 'the right half of that one' "$(top | cut -d' ' -f1,3)" '3926 640'
+snap Up
 say 'unplug HDMI-A-1' >/dev/null; sleep .7
 set -- $(top)
 if [ "$1 $3" = '0 1366' ] && [ $(($2 + $4)) -lt 768 ]; then echo 'ok	its screen goes: it fills the main one'; else
@@ -465,6 +487,48 @@ if [ $# = 0 ] && [ -z "$far" ]; then echo 'ok	every quarter of it is painted'; e
 	echo "NOT	every quarter of it is painted: \"$two\", not \"$one\""; bad=1; fi
 unset CARBINE_BACKGROUND
 [ "$SHOT" ] && say "shot $SHOT.2" >/dev/null
+
+# Programs into the dock, from Files. The list is a throwaway one.
+if [ -x "$out/files/carbine-files" ] && [ -x "$out/dock/carbine-dock" ]; then
+	kill $pid; wait $pid 2>/dev/null
+	unset CARBINE_SETTINGS WAYLAND_DISPLAY
+	export XDG_CONFIG_HOME=$dir/dockconf SWC_HEADLESS=1440x900
+	mkdir -p $dir/dockconf/carbine $dir/data/applications $dir/plain
+	rm -f $dir/data/applications/* $dir/ran
+	for n in aa bb cc dd; do printf '[Desktop Entry]\nName=%s\nExec=touch %s/ran\n' $n $dir >$dir/data/applications/$n.desktop; done
+	echo hello >$dir/plain/hello.txt
+	list() { tr '\n' ' ' <$dir/dockconf/carbine/dock; }
+	printf 'aa\nbb\n' >$dir/dockconf/carbine/dock
+	"$out/carbine" "$out/files/carbine-files" $dir/data/applications >$dir/log 2>&1 &
+	pid=$!
+	up
+	# two icons, Files, the line, the trash: the middle of the shelf is the third
+	icon() { set -- $(top) $1; echo "$(($1 + 240 + 123 * $5)) $(($2 + 78))"; }
+	carry() {	# icon number, to x
+		set -- $(icon $1) $2
+		say "move $1 $2" 'button down' "move $(($1 + 15)) $(($2 + 20))" "move $(($1 + 30)) $(($2 + 60))" "move $3 790" "move $3 850" "move $(($3 + 1)) 850" >/dev/null
+		sleep .6; say 'button up' >/dev/null; sleep .8
+	}
+	carry 2 598; isnow 'a program dragged to the dock stays there' "$(list)" 'cc aa bb '
+	carry 2 900; isnow 'again: it moves, and is there once' "$(list)" 'aa bb cc '
+	if [ -e $dir/ran ] || [ $(ls $dir/data/applications | wc -l) != 4 ]; then echo 'NOT	it started something, or went to the trash'; bad=1; else
+		echo 'ok	nothing was started, nothing is in the trash'; fi
+	export WAYLAND_DISPLAY=$(cd $dir && ls -d wayland-? | head -1)
+	printf -- '-bb\n+dd\n+nonsense\n+aa\n' >$dir/dockconf/carbine/dock.ask
+	"$out/files/carbine-files" $dir/plain >/dev/null 2>&1 & other=$!; sleep 2
+	carry 0 598; sleep 1
+	if [ -e $dir/ran ]; then echo 'ok	a file dropped on an icon is still opened with it'; else echo 'NOT	a file dropped on an icon was not opened'; bad=1; fi
+	kill $other; wait $other 2>/dev/null
+	if [ -n "$(ls /usr/local/share/applications/*.desktop 2>/dev/null)" ]; then	# Files knows that folder as Applications
+		"$out/files/carbine-files" /usr/local/share/applications >/dev/null 2>&1 & other=$!; sleep 2.5
+		first() { say "move $(icon 0)" 'button click right' >/dev/null; sleep .5; set -- $(icon 0); say "move $(($1 + 40)) $(($2 + 32))" 'button click' >/dev/null; sleep .8; }
+		first; one=$(list)
+		isnow 'Keep in Dock; what others asked for is done, once and only for programs' "$(echo $one | cut -d' ' -f1-3) $(echo $one | wc -w)" 'aa cc dd 4'
+		first; isnow 'and off again' "$(list)" 'aa cc dd '
+		kill $other; wait $other 2>/dev/null
+	fi
+	unset WAYLAND_DISPLAY
+fi
 
 # The lock, in the build that takes a checker which is not setuid.
 if [ -x "$out/locktest/carbine" ]; then

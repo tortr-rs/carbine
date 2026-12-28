@@ -15,13 +15,14 @@
 
 #define TEXT	"text/plain;charset=utf-8"
 #define URIS	"text/uri-list"
+#define PROGRAMS	"application/x-carbine-programs"	/* only its being there says something */
 
 typedef struct zwp_primary_selection_source_v1 psource;
 typedef struct zwp_primary_selection_offer_v1 poffer;
 
 /* either wl or p; p: what is only selected, for the middle button */
 struct src { struct wl_data_source *wl; psource *p; char *text, *uris; };
-struct offer { struct wl_data_offer *wl; poffer *p; int text, uris; uint32_t actions; };
+struct offer { struct wl_data_offer *wl; poffer *p; int text, uris, programs; uint32_t actions; };
 struct writer { char *buf; size_t n, at; };
 struct reader {
 	char	*buf;
@@ -180,6 +181,19 @@ static const struct wl_data_source_listener src_listener = {
 	src_target, src_send, src_cancelled, src_dropped, src_finished, src_action
 };
 
+int
+k_programs(char **paths)
+{
+	size_t n;
+
+	if (paths == NULL || *paths == NULL)
+		return 0;
+	for (; *paths; paths++)
+		if ((n = strlen(*paths)) < 9 || strcmp(*paths + n - 8, ".desktop") != 0)
+			return 0;
+	return 1;
+}
+
 static struct src *
 src_new(const char *text, char **paths)
 {
@@ -190,6 +204,8 @@ src_new(const char *text, char **paths)
 	if (paths) {
 		s->uris = uri_list(paths);
 		wl_data_source_offer(s->wl, URIS);
+		if (k_programs(paths))
+			wl_data_source_offer(s->wl, PROGRAMS);
 	}
 	if (text)
 		s->text = xstrdup(text);
@@ -393,6 +409,8 @@ add_mime(struct offer *o, const char *mime)
 		o->text = 2;
 	else if (strcmp(mime, URIS) == 0)
 		o->uris = 1;
+	else if (strcmp(mime, PROGRAMS) == 0)
+		o->programs = 1;
 }
 
 static void offer_mime(void *u, struct wl_data_offer *wl, const char *mime) { add_mime(u, mime); }
@@ -459,6 +477,7 @@ drag_at(wl_fixed_t x, wl_fixed_t y)
 	at.x = wl_fixed_to_double(x);
 	at.y = wl_fixed_to_double(y);
 	at.mods = seat.mods;
+	at.programs = drag->programs;
 	at.move = !(seat.mods & KALT) && drag->actions & WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE;
 	ok = drag->uris && over && over->win && win_drag(over->win, &at);
 	act = !ok ? 0 : at.move ? WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE : WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
@@ -505,6 +524,7 @@ dropped(char **paths, void *u)
 
 	at.type = KDROP;
 	at.paths = paths;
+	at.programs = k_programs(paths);
 	if (paths && over && over->win)
 		win_drag(over->win, &at);
 	at.paths = NULL;

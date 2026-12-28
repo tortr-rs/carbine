@@ -309,6 +309,24 @@ extract(struct fwin *w)
 
 /* menus */
 
+/* the program under the menu, by its .desktop file */
+static void
+mi_keep(struct kitem *i)
+{
+	static int shell;
+	struct fwin *w = onfiles();
+	char **v = w ? win_selected(w) : NULL, id[NAME_MAX + 1];
+
+	if (v && k_programs(v)) {
+		if (!shell)
+			shell = sh_init(NULL, NULL);
+		strlcpy(id, strrchr(v[0], '/') + 1, sizeof id);
+		id[strlen(id) - 8] = 0;
+		dock_ask(id, !(i->flags & KTICK));
+	}
+	k_freepaths(v);
+}
+
 static void mi_new(struct kitem *i) { win_new(home()); }
 static void mi_folder(struct kitem *i) { if (cur()) new_folder(cur()); }
 static void mi_open(struct kitem *i) { if (onfiles()) open_selection(onfiles()); }
@@ -477,6 +495,11 @@ context_menu(struct fwin *w, int row, int x, int y)
 		add(&m, "Open", mi_open, 0);
 		if (!S_ISDIR(w->v[row].mode) && !apps && (sub = open_with(path)))
 			*m++ = (struct kitem){ "Open With", .sub = sub };
+		if (apps && strlen(w->v[row].name) > 8) {
+			strlcpy(path, w->v[row].name, sizeof path);
+			path[strlen(path) - 8] = 0;
+			*m++ = (struct kitem){ "Keep in Dock", NULL, mi_keep, .flags = !one || !entry_find(path) ? KOFF : dock_kept(path) ? KTICK : 0 };
+		}
 		add(&m, "-", NULL, 0);
 		if (intrash(w)) {
 			add(&m, "Put Back", mi_putback, 0);

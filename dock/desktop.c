@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <sys/stat.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -219,4 +220,64 @@ entry_run(struct entry *e, char **files)
 		argv[n++] = files[i];
 	argv[n] = NULL;
 	return n ? k_spawn(argv) : -1;
+}
+
+/* the dock's list, for who only reads it */
+
+const char *const dock_first[] = {
+	"carbine-files", "icecat", "thunderbird", "libreoffice-startcenter", "org.xfce.ristretto", "audacious",
+	"mpv", "featherpad", "emacs", "galculator", "org.chamesle.barrel", "magazine", "carbine-settings", NULL
+};
+
+const char *
+dock_dir(void)
+{
+	static char path[1024];
+	const char *home = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
+
+	if (xdg && *xdg)
+		snprintf(path, sizeof path, "%s/carbine", xdg);
+	else
+		snprintf(path, sizeof path, "%s/.config/carbine", home ? home : "");
+	return path;
+}
+
+int
+dock_kept(const char *id)
+{
+	char path[1100], line[256];
+	struct entry *e;
+	int i, yes = 0;
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/dock", dock_dir());
+	if ((f = fopen(path, "r")) == NULL) {
+		for (i = 0; dock_first[i] && !yes; i++)
+			yes = strcmp(dock_first[i], id) == 0;
+		return yes;
+	}
+	while (!yes && fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\n")] = 0;
+		yes = strcmp(line, id) == 0 || ((e = entry_find(line)) && strcmp(e->id, id) == 0);
+	}
+	fclose(f);
+	return yes;
+}
+
+void
+dock_ask(const char *id, int keep)
+{
+	char path[1100], *s;
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/dock.ask", dock_dir());
+	for (s = path + 1; (s = strchr(s, '/')); *s++ = '/') {
+		*s = 0;
+		mkdir(path, 0755);
+	}
+	if ((f = fopen(path, "a")) == NULL)
+		return;
+	fprintf(f, "%c%s\n", keep ? '+' : '-', id);
+	fclose(f);
+	sh_reload();
 }

@@ -126,6 +126,11 @@ menu_of(struct app *a)
 		add(&m, I(CLOSE), I(WINDOW_MENU), "Close", has_tabs(a) ? "" : "w", none);
 	add(&m, I(MINIMISE), I(WINDOW_MENU), "Minimise", "m", none);
 	add(&m, I(ZOOM), I(WINDOW_MENU), "Zoom", "", none);
+	add(&m, 0, I(WINDOW_MENU), "", "", LINE);
+	add(&m, I(LEFT_HALF), I(WINDOW_MENU), "Left Half", "Ctrl+Left", none);
+	add(&m, I(RIGHT_HALF), I(WINDOW_MENU), "Right Half", "Ctrl+Right", none);
+	add(&m, I(FILL), I(WINDOW_MENU), "Fill", "Ctrl+Up", none);
+	add(&m, I(PUT_BACK), I(WINDOW_MENU), "Put Back", "Ctrl+Down", none);
 	if (!wl_list_empty(&a->wins))
 		add(&m, 0, I(WINDOW_MENU), "", "", LINE);
 	wl_list_for_each(w, &a->wins, alink)
@@ -164,6 +169,13 @@ choose(struct app *a, uint32_t id)
 	case I(ZOOM):
 		if (w)
 			win_zoom(w);
+		return;
+	case I(LEFT_HALF):
+	case I(RIGHT_HALF):
+	case I(FILL):
+	case I(PUT_BACK):
+		if (w)
+			win_snap(w, id == I(LEFT_HALF) ? LEFT : id == I(RIGHT_HALF) ? RIGHT : id == I(FILL) ? WHOLE : 0);
 		return;
 	}
 	if (id > I(FIRST_WINDOW)) {

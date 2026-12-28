@@ -9,6 +9,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 
 #include "dock.h"
@@ -18,7 +19,7 @@
 #define REACH	150.0		/* how far from the pointer icons still grow */
 #define BOUNCE	620.0		/* ms, up and down */
 
-enum { APP, LINE, MIN_, TRASH };
+enum { APP, LINE, MIN_, TRASH, HOLE };	/* HOLE: where what is dragged would land */
 
 struct item {
 	int	kind, kept, gone;
@@ -35,7 +36,7 @@ struct item {
 
 static struct kwin *win, *askwin;
 static struct kw *dock;
-static struct item *items, *hot, *held, *menuof, *dropon;
+static struct item *items, *hot, *held, *menuof, *dropon, *hole;
 static int base, inside, menuopen, moved, dragoff, full, hide;
 static double up = 1;		/* 0: hidden below the edge */
 static int icon, big;		/* the settings' sizes: at rest, under the pointer */
@@ -45,6 +46,7 @@ static uint32_t last;
 static struct kitem menu[8];
 
 static void wake(void) { k_animate(dock); }
+static void arrange(void);
 
 static void
 set(char **p, const char *s)
@@ -98,19 +100,6 @@ trash(void)
 	return i;
 }
 
-static const char *
-conf(void)
-{
-	static char path[1024];
-	const char *home = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
-
-	if (xdg && *xdg)
-		snprintf(path, sizeof path, "%s/carbine", xdg);
-	else
-		snprintf(path, sizeof path, "%s/.config/carbine", home ? home : "");
-	return path;
-}
-
 static void
 save(void)
 {
@@ -118,7 +107,7 @@ save(void)
 	struct item *i;
 	FILE *f;
 
-	snprintf(path, sizeof path, "%s/dock", conf());
+	snprintf(path, sizeof path, "%s/dock", dock_dir());
 	snprintf(tmp, sizeof tmp, "%s.new", path);
 	for (s = path + 1; (s = strchr(s, '/')); *s++ = '/') {
 		*s = 0;
@@ -135,13 +124,80 @@ save(void)
 		rename(tmp, path);
 }
 
+/* i to the place before that one */
+static void
+put(struct item *i, struct item *before)
+{
+	struct item **p;
+
+	if (i == before)
+		return;
+	for (p = &items; *p != i; p = &(*p)->next)
+		;
+	*p = i->next;
+	for (p = &items; *p && *p != before; p = &(*p)->next)
+		;
+	i->next = *p;
+	*p = i;
+}
+
+/* The program id in the dock for good, once; before NULL: where it is, or last. */
+static int
+keep(const char *id, struct item *before)
+{
+	struct entry *e = entry_find(id);
+	struct item *i;
+	double was;
+
+	if (e == NULL || strcmp(e->id, id) != 0)
+		return 0;
+	for (i = items; i && (i->kind != APP || i->e == NULL || strcmp(i->e->id, id) != 0); i = i->next)
+		;
+	if (i == NULL)
+		i = item_new(APP, id, before ? before : line());
+	else if (before) {
+		was = i->x;
+		put(i, before);
+		arrange();
+		i->slide = was - i->x;
+	}
+	i->kept = 1;
+	i->gone = 0;
+	return 1;
+}
+
+/* Others do not write the list, they leave a line "+id" or "-id" here and send a reload. */
+static void
+asked(void)
+{
+	char path[1100], mine[1100], id[256];
+	struct item *i;
+	FILE *f;
+
+	snprintf(path, sizeof path, "%s/dock.ask", dock_dir());
+	snprintf(mine, sizeof mine, "%s/dock.asked", dock_dir());
+	if (rename(path, mine) < 0 || (f = fopen(mine, "r")) == NULL)
+		return;
+	while (fgets(id, sizeof id, f)) {
+		id[strcspn(id, "\n")] = 0;
+		if (id[0] == '+')
+			keep(id + 1, NULL);
+		else if (id[0] == '-')
+			for (i = items; i; i = i->next)
+				if (i->kind == APP && i->e && strcmp(i->e->id, id + 1) == 0) {
+					i->kept = 0;
+					i->gone = !i->app;
+				}
+	}
+	fclose(f);
+	unlink(mine);
+	save();
+	wake();
+}
+
 static void
 start(void)
 {
-	static const char *const first[] = {
-		"carbine-files", "icecat", "thunderbird", "libreoffice-startcenter", "org.xfce.ristretto", "audacious",
-		"mpv", "featherpad", "emacs", "galculator", "org.chamesle.barrel", "magazine", "carbine-settings"
-	};
 	char path[1100], id[256];
 	struct item *i;
 	size_t n;
@@ -151,7 +207,7 @@ start(void)
 	i = item_new(TRASH, "", NULL);
 	set(&i->name, "Trash");
 	i->grow = 1;
-	snprintf(path, sizeof path, "%s/dock", conf());
+	snprintf(path, sizeof path, "%s/dock", dock_dir());
 	if ((f = fopen(path, "r"))) {
 		while (fgets(id, sizeof id, f)) {
 			id[strcspn(id, "\n")] = 0;
@@ -160,9 +216,10 @@ start(void)
 		}
 		fclose(f);
 	} else
-		for (n = 0; n < sizeof first / sizeof first[0]; n++)
-			if (entry_find(first[n]))
-				item_new(APP, first[n], line())->kept = 1;
+		for (n = 0; dock_first[n]; n++)
+			if (entry_find(dock_first[n]))
+				item_new(APP, dock_first[n], line())->kept = 1;
+	asked();
 	for (i = items; i; i = i->next)
 		i->grow = 1;
 }
@@ -324,7 +381,7 @@ at(double x, double y)
 	struct item *i;
 
 	for (i = items; i; i = i->next)
-		if (i->kind != LINE && !i->gone && fabs(x - i->x) <= i->w / 2 && y > top() - MAX(big - base, 0) * zoom - 8)
+		if (i->kind != LINE && i->kind != HOLE && !i->gone && fabs(x - i->x) <= i->w / 2 && y > top() - MAX(big - base, 0) * zoom - 8)
 			return i;
 	return NULL;
 }
@@ -349,13 +406,13 @@ frame(uint32_t now)
 	int busy = 0, x, y, w;
 
 	last = now;
-	goal = !hide || inside || menuopen || dropon || held;
+	goal = !hide || inside || menuopen || dropon || hole || held;
 	if (fabs(goal - up) > 0.01) {
 		up += (goal - up) * k;
 		busy = 1;
 	} else
 		up = goal;
-	goal = (inside || menuopen || dropon) && !dragoff ? 1 : 0;
+	goal = (inside || menuopen || dropon || hole) && !dragoff ? 1 : 0;
 	if (fabs(goal - zoom) > 0.004) {
 		zoom += (goal - zoom) * k;
 		busy = 1;
@@ -397,7 +454,7 @@ frame(uint32_t now)
 	x = px - look_shelfside(base);
 	w = pw + 2 * look_shelfside(base);
 	y = top() - (zoom > 0.02 ? MAX(big - base, 0) * zoom + 6 : 0);
-	if (hide && !inside && !menuopen && !dropon && !held)
+	if (hide && !inside && !menuopen && !dropon && !hole && !held)
 		y = dock->h - 2;
 	if (x != ix || w != iw || y != iy)
 		k_input(win, ix = x, iy = y, iw = w, dock->h);
@@ -440,7 +497,7 @@ draw_item(cairo_t *cr, struct item *i, uint32_t now)
 {
 	double s = size(i), x = i->x + i->slide - s / 2, y = dock->h - look.dockfoot - s - hop(i, now);
 
-	if (i->kind == LINE || (i == held && moved))
+	if (i->kind == LINE || i->kind == HOLE || (i == held && moved))
 		return;
 	if (i->w == base + look.dockgap) {
 		x = round(x);
@@ -667,6 +724,16 @@ told(int n, void *u)
 	askwin = NULL;
 }
 
+/* a program out of a folder of applications, and no file of somebody's */
+static int
+installed(const char *path)
+{
+	const char *s = strrchr(path, '/');
+
+	return s && s - path >= 13 && strncmp(s - 13, "/applications", 13) == 0 &&
+	    strlen(s) > 9 && strcmp(s + strlen(s) - 8, ".desktop") == 0;
+}
+
 static void
 bin(char **paths)
 {
@@ -675,7 +742,7 @@ bin(char **paths)
 	const char *why;
 
 	for (; *paths; paths++) {
-		if (k_trash(*paths) == 0)
+		if (installed(*paths) || k_trash(*paths) == 0)
 			continue;
 		why = errno == EXDEV ? "It is on another disk, which has no Trash." : strerror(errno);
 		snprintf(msg, sizeof msg, "“%s” did not go to the Trash", strrchr(*paths, '/') + 1);
@@ -686,6 +753,48 @@ bin(char **paths)
 		break;
 	}
 	full = k_trashcount() > 0;
+}
+
+/* A program is dragged over the dock: the others make room where it would land, on the left of the line. */
+static void
+room(int on)
+{
+	struct item *i;
+
+	if (!on) {
+		if (hole)
+			hole->gone = 1;
+		hole = NULL;
+		return;
+	}
+	for (i = items; i->kind != LINE && (i->kind != APP || i->gone || i->x < mx); i = i->next)
+		;
+	if (hole == NULL)
+		hole = item_new(HOLE, "", i);
+	else if (hole->next != i) {
+		put(hole, i);
+		arrange();
+	}
+}
+
+/* they land there; what is no program the dock knows does not */
+static void
+land(char **paths)
+{
+	char id[256];
+	int n = 0;
+
+	room(1);
+	for (; *paths; paths++) {
+		strlcpy(id, strrchr(*paths, '/') + 1, sizeof id);
+		id[strlen(id) - 8] = 0;
+		n += keep(id, hole);
+	}
+	if (n) {
+		hole->grow = 0;		/* its room is theirs */
+		save();
+	}
+	room(0);
 }
 
 static int
@@ -751,6 +860,15 @@ event(struct kw *w, struct kev *e)
 		mx = e->x;
 		my = e->y;
 		i = at(mx, my);
+		if (e->programs && !(e->type == KDROP && i && i->kind == TRASH && !installed(e->paths[0]))) {
+			dropon = NULL;
+			room(my > top() - base);
+			if (e->type == KDROP && hole)
+				land(e->paths);
+			wake();
+			return hole != NULL || e->type == KDROP;
+		}
+		room(0);
 		dropon = i && (i->kind == TRASH || (i->kind == APP && i->e)) ? i : NULL;
 		i = dropon;
 		if (e->type == KDROP) {
@@ -764,6 +882,7 @@ event(struct kw *w, struct kev *e)
 		return i != NULL;
 	case KDRAGLEAVE:
 		dropon = NULL;
+		room(0);
 		wake();
 		return 1;
 	}
@@ -794,6 +913,7 @@ reloaded(void)
 	struct item *i;
 
 	sizes();
+	asked();
 	for (i = items; i; i = i->next)
 		i->told = 0;
 	k_layer_size(win, 0, TALL, hide ? 0 : icon + look.dockfoot + 4);

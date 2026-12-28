@@ -102,6 +102,7 @@ struct kev {
 	uint32_t time;
 	char	**paths;		/* KDROP only; ends with NULL */
 	int	move;
+	int	programs;		/* drags: .desktop files and nothing else */
 };
 
 /*
@@ -287,6 +288,7 @@ void	k_select(const char *text);			/* what the middle button pastes */
 void	k_pasteselected(void (*f)(const char *text, void *u), void *u);
 void	k_pastefiles(void (*f)(char **paths, void *u), void *u);	/* NULL: none */
 int	k_drag(struct kw *, char **paths, const char *icon);
+int	k_programs(char **paths);	/* .desktop files and nothing else */
 void	k_freepaths(char **);
 
 /* the trash; k_trash() wants a whole path, and fails with EXDEV for one on another disk */

@@ -358,14 +358,29 @@ win_unlock(void)
 	kept = NULL;
 }
 
+/* Where it goes, title bar and all: a half gives way to what the window needs, on its own side. */
+static struct swc_rectangle
+filled(struct win *w)
+{
+	struct swc_rectangle r = w->on->usable_geometry;
+	uint32_t half = r.width / 2, all = r.width;
+
+	if (w->full)
+		return w->on->geometry;
+	if (w->zoomed == LEFT || w->zoomed == RIGHT) {
+		r.width = MIN(MAX(w->zoomed == LEFT ? half : all - half, w->swc->min_width), all);
+		if (w->zoomed == RIGHT)
+			r.x += all - r.width;
+	}
+	return r;
+}
+
 void
 win_fill(struct win *w)
 {
-	struct swc_rectangle r = w->on->usable_geometry;
+	struct swc_rectangle r = filled(w);
 
-	if (w->full)
-		r = w->on->geometry;
-	else if (w->bar) {
+	if (!w->full && w->bar) {
 		r.y += TITLE;
 		r.height -= TITLE;
 	}
@@ -398,7 +413,7 @@ set_size(struct win *w, int zoomed, int full)
 		swc_window_set_geometry(w->swc, &w->back);
 	if (!win_shown(w) || spreading)
 		return;
-	to = full ? w->on->geometry : zoomed ? *u : w->back;
+	to = full || zoomed ? filled(w) : w->back;
 	if (!full && !zoomed && w->bar) {
 		to.y -= TITLE;
 		to.height += TITLE;
@@ -410,7 +425,19 @@ void
 win_zoom(struct win *w)
 {
 	if (!w->full)
-		set_size(w, !w->zoomed, 0);
+		set_size(w, w->zoomed == WHOLE ? 0 : WHOLE, 0);
+}
+
+void
+win_snap(struct win *w, int how)
+{
+	struct swc_window *s = w->swc;
+
+	if (w->full || w->zoomed == how)
+		return;
+	if (s->max_width && s->max_width == s->min_width && s->max_height == s->min_height)
+		return;		/* its size is not for us */
+	set_size(w, how, 0);
 }
 
 void

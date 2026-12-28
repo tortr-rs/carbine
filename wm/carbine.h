@@ -75,6 +75,9 @@ struct scr {
 	char	*wallfile;
 };
 
+/* what zoomed is: nothing, all of the screen's usable part, or a half of it */
+enum { WHOLE = 1, LEFT, RIGHT };
+
 /* what the pointer is on in a title bar */
 enum { B_NONE = -1, B_CLOSE, B_MINIMISE, B_ZOOM, B_LAST };
 
@@ -131,6 +134,7 @@ void	win_focus(struct win *);
 void	win_minimise(struct win *);
 void	win_restore(struct win *);
 void	win_zoom(struct win *);
+void	win_snap(struct win *, int);	/* WHOLE, LEFT, RIGHT, or 0: back */
 void	win_next(struct app *, int);
 void	win_adopt(struct app *);
 void	win_fill(struct win *);		/* its screen, once more */
