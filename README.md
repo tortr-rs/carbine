@@ -3,7 +3,7 @@ Carbine
 
 The desktop of [Chamesle GNU/Noel](https://chamesle.org): the future we were promised.
 
-![Carbine with Firefox, Files and Barrel](art/shots/desktop.png)
+![Carbine with IceCat, Files and Barrel](art/shots/desktop.png)
 
 A menu bar, a dock, windows that float, and programs made for each other. All of it is C, on Wayland, with one small
 toolkit of its own. It runs on Noel, Chamesle's kernel.
